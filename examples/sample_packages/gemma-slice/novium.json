@@ -1,0 +1,16 @@
+{
+  "name": "gemma_slice",
+  "version": "2.6.0",
+  "edition": "2024",
+  "kind": "model",
+  "description": "4-bit quantized Gemma LLM checkpoint for local inference",
+  "model_dependencies": [
+    {
+      "name": "gemma-2b-health-edge",
+      "version": "2.6.0",
+      "format": "gguf",
+      "quantization": "q4_k_m",
+      "ctx_len": 4096
+    }
+  ]
+}

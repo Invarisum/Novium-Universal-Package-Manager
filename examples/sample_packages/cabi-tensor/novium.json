@@ -1,0 +1,19 @@
+{
+  "name": "cabi_tensor",
+  "version": "1.0.0",
+  "edition": "2024",
+  "kind": "cabi",
+  "description": "High-performance SIMD/AVX tensor accelerator C ABI package",
+  "c_dependencies": [
+    {
+      "name": "libnovium_runtime",
+      "version": "^1.0.0",
+      "include": "include",
+      "library": "build/libnovium_runtime.dll"
+    }
+  ],
+  "exports": {
+    "include": "include",
+    "library": "build/libcabi_tensor.dll"
+  }
+}

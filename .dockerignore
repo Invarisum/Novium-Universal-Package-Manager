@@ -1,0 +1,10 @@
+.git
+.gitignore
+.github
+.novium
+**/__pycache__
+**/*.pyc
+dist
+build
+target
+*.nupkg

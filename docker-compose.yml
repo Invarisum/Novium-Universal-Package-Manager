@@ -1,0 +1,56 @@
+# Novium Universal Package Manager — declarative dev/CI environments.
+#
+#   docker compose run --rm upm test          # full unit suite
+#   docker compose run --rm upm harden        # security & consistency gate
+#   docker compose run --rm upm lock verify
+#   docker compose up registry                # serve the sample registry
+#
+# Verify the configuration parses without building:
+#   docker compose config --quiet
+name: novium-upm
+
+services:
+  # Build/test the manager itself in an isolated, reproducible container.
+  upm:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: novium/upm:1.0.0
+    working_dir: /workspace
+    environment:
+      NOVIUM_OFFLINE: "1"
+      PYTHONPATH: /workspace
+    volumes:
+      - ./:/workspace
+    command: ["python", "-m", "unittest", "discover", "-s", "tests", "-v"]
+
+  # Run a named CI task as a one-shot container.
+  ci:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: novium/upm:1.0.0
+    working_dir: /workspace
+    environment:
+      NOVIUM_OFFLINE: "1"
+      PYTHONPATH: /workspace
+    volumes:
+      - ./:/workspace
+    entrypoint: ["sh", "-c"]
+    command: >
+      python -m unittest discover -s tests &&
+      python novium-upm.py h --path . --no-workspace &&
+      python novium-upm.py lock verify
+
+  # Embedded HTTP package registry, serving the bundled sample index.
+  registry:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: novium/upm:1.0.0
+    entrypoint: ["python", "-m", "nupm.cli"]
+    command: ["serve", "--host", "0.0.0.0", "--port", "8900", "--dir", "/registry"]
+    ports:
+      - "8900:8900"
+    volumes:
+      - ./examples/sample_registry:/registry:ro

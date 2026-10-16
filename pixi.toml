@@ -1,0 +1,36 @@
+# Pixi — declarative, cross-platform dev environment for NUPM.
+#
+#   pixi run test        # full unit suite
+#   pixi run harden      # security & consistency gate
+#   pixi run lock-verify # deterministic lockfile integrity
+#   pixi run env-create  # materialize an isolated project environment
+#
+# Install pixi: https://pixi.sh  (pixi install && pixi run test)
+[project]
+name = "novium-upm"
+version = "1.1.0"
+description = "Novium Universal Package Manager — unified package, dependency and asset manager for the Novium stack"
+channels = ["conda-forge"]
+platforms = ["win-64", "linux-64", "osx-64", "osx-arm64"]
+
+[dependencies]
+python = ">=3.9"
+
+[feature.dev.dependencies]
+cmake = "*"
+ninja = "*"
+tomli = "*"          # TOML reader for the IaC validator on Python < 3.11
+
+[environments]
+default = { solve-group = "default" }
+dev = { features = ["dev"], solve-group = "default" }
+
+[tasks]
+test = "python -m unittest discover -s tests -v"
+harden = "python novium-upm.py h --path . --no-workspace"
+manifest = "python novium-upm.py manifest --json"
+lock-verify = "python novium-upm.py lock verify"
+lock-hash = "python novium-upm.py lock hash"
+env-create = "python novium-upm.py env create"
+pack = "python novium-upm.py pack --out dist"
+serve = "python novium-upm.py serve --port 8900"

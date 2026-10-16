@@ -1,0 +1,86 @@
+{
+  "registry_version": "1.0",
+  "name": "Novium Official Ecosystem Registry",
+  "packages": {
+    "std-math": {
+      "1.0.0": {
+        "name": "std-math",
+        "version": "1.0.0",
+        "kind": "lang",
+        "description": "Standard mathematical operations and matrix linear algebra in Novium bytecode",
+        "url": "file:///std-math-1.0.0.nupkg",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "dependencies": {}
+      }
+    },
+    "libnovium_runtime": {
+      "1.0.0": {
+        "name": "libnovium_runtime",
+        "version": "1.0.0",
+        "kind": "cabi",
+        "description": "C++20 Host Runtime for Novium — JIT/GC/DAG/IO/Sandbox/Pkg",
+        "url": "file:///libnovium_runtime-1.0.0.nupkg",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "include": "include",
+        "library": "build/libnovium_runtime.dll",
+        "symbols": ["novium_runtime_init", "novium_eval_bytecode", "novium_alloc", "novium_dispatch"],
+        "dependencies": {}
+      }
+    },
+    "libaism_emulator": {
+      "1.0.0": {
+        "name": "libaism_emulator",
+        "version": "1.0.0",
+        "kind": "cabi",
+        "description": "AI-ISA cycle emulator and execution engine backend",
+        "url": "file:///libaism_emulator-1.0.0.nupkg",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "include": "include",
+        "library": "build/libaism_emulator.dll",
+        "symbols": ["aism_create_system", "aism_step", "aism_destroy_system"],
+        "dependencies": {"libnovium_runtime": "1.0.0"}
+      }
+    },
+    "gemma-2b-health-edge": {
+      "2.6.0": {
+        "name": "gemma-2b-health-edge",
+        "version": "2.6.0",
+        "kind": "model",
+        "description": "Quantized Gemma 2B local edge checkpoint for Lifestyle health intelligence",
+        "format": "gguf",
+        "quantization": "q4_k_m",
+        "ctx_len": 4096,
+        "url": "file:///gemma-2b-q4.gguf",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "dependencies": {}
+      }
+    },
+    "novium-rag-medical": {
+      "1.0.0": {
+        "name": "novium-rag-medical",
+        "version": "1.0.0",
+        "kind": "dataset",
+        "description": "Pre-computed 768-dim medical embeddings and chunk index for RAG compiler",
+        "chunks": 25000,
+        "dim": 768,
+        "metric": "cosine",
+        "url": "file:///medical-rag-1.0.0.nupkg",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "dependencies": {}
+      }
+    },
+    "hermes-agent-skills": {
+      "1.2.0": {
+        "name": "hermes-agent-skills",
+        "version": "1.2.0",
+        "kind": "skill",
+        "description": "MCP-compatible reasoning and multi-step tool skills for NoviumMind",
+        "protocol": "mcp",
+        "entry": "skills/hermes.py",
+        "url": "file:///hermes-skills-1.2.0.nupkg",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "dependencies": {}
+      }
+    }
+  }
+}
