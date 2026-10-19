@@ -770,7 +770,7 @@ dependencies) as Graphviz `dot`, a Mermaid diagram, or JSON.
 
 ## 10. Running Tests
 
-NUPM v1.0 ships **402 unit tests** across thirty-one suites covering manifests,
+NUPM v1.0 ships **403 unit tests** across thirty-one suites covering manifests,
 security, SemVer + backtracking resolution, deterministic lockfiles, handlers,
 CLI, workspace integration, the smart build/run engine, the hardening gate,
 isolated environments, platform-tag artifact selection, the generic downloader
@@ -819,7 +819,7 @@ python -m unittest discover -s tests -v
 
 Output:
 ```
-Ran 402 tests in ~42s
+Ran 403 tests in ~41s
 
 OK
 ```

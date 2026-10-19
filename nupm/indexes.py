@@ -467,7 +467,8 @@ class PyPIIndex:
             if not url:
                 continue
             if filename.lower().endswith(".whl"):
-                artifacts.append(_wheel_artifact(url, sha, filename))
+                if wheel_tags(filename):  # ignore unparseable wheel names
+                    artifacts.append(_wheel_artifact(url, sha, filename))
             else:
                 artifacts.append({"kind": "sdist", "url": url, "sha256": sha})
 

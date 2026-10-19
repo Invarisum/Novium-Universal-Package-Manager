@@ -265,6 +265,20 @@ class TestPyPITranslate(unittest.TestCase):
         self.assertEqual(kinds, ["sdist", "wheel", "wheel"])
 
 
+    def test_malformed_wheel_is_skipped(self):
+        doc = {
+            "info": {"version": "1.0"},
+            "urls": [
+                {"filename": "bogus.whl", "url": "https://f/b.whl",
+                 "digests": {"sha256": "0" * 64}, "yanked": False},
+                {"filename": "demo-1.0.tar.gz", "url": "https://f/d.tar.gz",
+                 "digests": {"sha256": "1" * 64}, "yanked": False},
+            ],
+        }
+        artifacts = PyPIIndex.translate(doc)["artifacts"]
+        self.assertEqual([a["kind"] for a in artifacts], ["sdist"])
+
+
 class TestPyPIClient(unittest.TestCase):
     def setUp(self):
         self.fixture = _HttpFixture(_routes())
