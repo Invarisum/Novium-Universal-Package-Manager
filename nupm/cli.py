@@ -25,6 +25,7 @@ from .commands import (
     cmd_export_cdeps,
     cmd_fetch,
     cmd_harden,
+    cmd_index,
     cmd_info,
     cmd_init,
     cmd_install,
@@ -70,6 +71,7 @@ __all__ = [
     "cmd_export_cdeps",
     "cmd_fetch",
     "cmd_harden",
+    "cmd_index",
     "cmd_info",
     "cmd_init",
     "cmd_install",
@@ -382,6 +384,17 @@ def build_parser() -> argparse.ArgumentParser:
                              help="Stream to stdout (single URL)")
         p_fetch.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
         p_fetch.set_defaults(func=cmd_fetch)
+
+    # index: query an upstream ecosystem index and translate it to a NUPM entry
+    p_index = subparsers.add_parser(
+        "index", help="Query a PyPI/crates.io package and translate its metadata")
+    p_index.add_argument("ecosystem", choices=["pypi", "crates"])
+    p_index.add_argument("package", help="Package name")
+    p_index.add_argument("--version", default="", help="Specific version (default: latest)")
+    p_index.add_argument("--no-deps", action="store_true",
+                         help="Skip dependency lookup (crates.io makes a second request)")
+    p_index.add_argument("--json", action="store_true", help="Emit the raw NUPM entry as JSON")
+    p_index.set_defaults(func=cmd_index)
 
     p_i = subparsers.add_parser("i", help="Alias for install (sync deps)")
     p_i.add_argument("--no-source", action="store_true", help="Never build from source")

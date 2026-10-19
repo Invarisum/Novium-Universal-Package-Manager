@@ -50,6 +50,7 @@ __all__ = [
     "download_to_stream",
     "guess_filename",
     "max_bytes_default",
+    "read_bytes",
 ]
 
 USER_AGENT = f"novium-upm/{__version__}"
@@ -394,6 +395,76 @@ def download_to_stream(url: str, stream: Any = None, *,
             return _copy(resp)
 
     raise DownloadError(f"Unsupported URL scheme: {scheme!r}")
+
+
+def read_bytes(
+    url: str,
+    *,
+    timeout: float = DEFAULT_TIMEOUT,
+    retries: int = DEFAULT_RETRIES,
+    max_bytes: int | None = None,
+    headers: dict[str, str] | None = None,
+) -> bytes:
+    """Fetch ``url`` fully into memory (bounded size, transient retries).
+
+    Intended for small metadata documents (registry indexes, ecosystem JSON).
+    For large archives use :func:`download` so the payload is streamed to disk
+    rather than buffered. Size caps are enforced against ``Content-Length`` and
+    while reading; cap violations and non-retryable HTTP statuses raise
+    :class:`DownloadError` immediately, while network errors / ``5xx`` retry.
+    """
+    cap = max_bytes if max_bytes is not None else max_bytes_default()
+    scheme = _scheme(url)
+
+    if scheme in ("", "file"):
+        source = _local_path(url)
+        if not source.is_file():
+            raise DownloadError(f"Source file not found: {source}")
+        size = source.stat().st_size
+        if size > cap:
+            raise DownloadError(f"{source}: size {size} exceeds cap {cap}")
+        return source.read_bytes()
+
+    if scheme not in ("http", "https"):
+        raise DownloadError(f"Unsupported URL scheme: {scheme!r}")
+
+    last_exc: Exception | None = None
+    attempts = max(1, retries)
+    for attempt in range(attempts):
+        req_headers = {"User-Agent": USER_AGENT}
+        req_headers.update(headers or {})
+        try:
+            req = urllib.request.Request(url, headers=req_headers)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                declared = resp.headers.get("Content-Length")
+                if declared is not None and declared.isdigit() and int(declared) > cap:
+                    raise DownloadError(
+                        f"{url}: declared size {declared} exceeds cap {cap}")
+                buf = bytearray()
+                while True:
+                    chunk = resp.read(CHUNK_SIZE)
+                    if not chunk:
+                        break
+                    buf.extend(chunk)
+                    if len(buf) > cap:
+                        raise DownloadError(
+                            f"{url}: download exceeded cap {cap} bytes")
+                return bytes(buf)
+        except urllib.error.HTTPError as exc:
+            if not _retryable_status(exc.code):
+                raise DownloadError(f"{url}: HTTP {exc.code} {exc.reason}") from exc
+            last_exc = exc
+            if attempt < attempts - 1:
+                time.sleep(0.5 * (2 ** attempt))
+                continue
+        except DownloadError:
+            raise
+        except _TRANSIENT as exc:
+            last_exc = exc
+            if attempt < attempts - 1:
+                time.sleep(0.5 * (2 ** attempt))
+                continue
+    raise DownloadError(f"Failed to download {url}: {last_exc}") from last_exc
 
 
 def download_many(

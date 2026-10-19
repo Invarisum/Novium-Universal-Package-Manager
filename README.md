@@ -228,7 +228,7 @@ nupm self-update
 stamped with a manifest fingerprint so a stale `novium.json` automatically
 triggers `install` before the build/run — no manual sync ever needed.
 
-### 4.1 Full Command Reference (v1.0, 42 commands)
+### 4.1 Full Command Reference (v1.0, 43 commands)
 
 > See [`docs/COMMANDS.md`](docs/COMMANDS.md) for the exhaustive, per-command
 > reference (every option, argument and exit code).
@@ -258,6 +258,7 @@ triggers `install` before the build/run — no manual sync ever needed.
 | — | `serve` | registry | run the embedded HTTP registry |
 | — | `export-c-deps` | build | regenerate `.novium-cdeps.json` for the C/C++ toolchain |
 | — | `fetch` (alias `download`) | download | fetch files from file/http(s) URLs with checksum + resume (§4.9) |
+| — | `index pypi\|crates <name>` | download | query an upstream ecosystem index and translate its metadata (§4.9) |
 
 ### 4.2 Self-Sync, Self-Update & Hardening (v1.0 mechanisms)
 
@@ -287,6 +288,7 @@ Applying an update reinstalls the manager source (`pip install -e .`).
 | `NOVIUM_CACHE_DIR` / `NOVIUM_PKG_CACHE` | override the global package cache root |
 | `NOVIUM_MAX_DOWNLOAD_BYTES` | per-file size cap for `nupm fetch` and handler downloads |
 | `NOVIUM_LIBC` | force the Linux libc tag reported by `host_platform()` (`glibc`/`musl`) |
+| `NOVIUM_PYPI_URL` / `NOVIUM_CRATES_URL` | override the upstream index base for `nupm index` |
 
 ### 4.3 The Four Pillars (v1.0)
 
@@ -595,6 +597,24 @@ consumers get correct include/library paths on every OS. Cross-platform host
 detection (`nupm/platform_tag.py`) also reports the Linux libc (glibc/musl) and
 the running macOS version, and expands the manylinux/musllinux/macosx tag matrix.
 
+**Upstream ecosystem indexes (`nupm/indexes.py`).** NUPM can also speak directly
+to Python and Rust package indexes: `PyPIIndex` (PyPI JSON API) and `CratesIndex`
+(crates.io API) translate an upstream release into a NUPM registry entry —
+kind, source URL, sha256, dependencies, and a platform-tagged `artifacts` list
+for wheels — so the same resolver and artifact selection handle CPython wheels
+and crates. Requirements are best-effort mapped to NUPM constraint syntax
+(`~=`→`~`, `===`→`==`). Query them with `nupm index`:
+
+```powershell
+nupm index pypi requests --version 2.31.0 --json
+nupm index crates serde            # latest release + normal dependencies
+```
+
+Mirrors / offline caches are supported via `NOVIUM_PYPI_URL` and
+`NOVIUM_CRATES_URL`. Registry index and archive fetches also delegate to the
+shared downloader transport (`nupm.downloader.read_bytes`), so the same
+size-cap, retry and HTTP-status policy applies everywhere.
+
 ---
 
 ## 5. Universal Manifest (`novium.json`) Specification
@@ -744,11 +764,12 @@ dependencies) as Graphviz `dot`, a Mermaid diagram, or JSON.
 
 ## 10. Running Tests
 
-NUPM v1.0 ships **342 unit tests** across thirty suites covering manifests,
+NUPM v1.0 ships **374 unit tests** across thirty-one suites covering manifests,
 security, SemVer + backtracking resolution, deterministic lockfiles, handlers,
 CLI, workspace integration, the smart build/run engine, the hardening gate,
 isolated environments, platform-tag artifact selection, the generic downloader
-(resume/checksum/size-cap), the C/C++ package backend, registry integrity,
+(resume/checksum/size-cap), the C/C++ package backend, upstream PyPI/crates.io
+index clients, registry integrity,
 supply-chain signing (incl. trust rotation), search/dry-run/isolated-run
 features, transactional `add`, property-based (SemVer/constraint/solver)
 invariants, end-to-end HTTP signing, SBOM/licenses (CycloneDX + SPDX, policies,
@@ -766,7 +787,8 @@ conformance invariants, and Infrastructure-as-Code + pre-commit validation:
 | **lockfile** | `tests/test_lockfile.py` | timestamp-independent contentHash, tamper detection, host markers, `nupm lock` |
 | **environment** | `tests/test_env.py` | `nupm env create/show/clean`, activation scripts, `apply_to_environ` |
 | **platform** | `tests/test_platform.py` | host identity, libc/macOS detection, wheel-tag matrix, artifact ranking (binary > universal > sdist) |
-| **downloader** | `tests/test_downloader.py` | `nupm fetch` (file/http, checksum atomicity, size caps, `Range` resume, retries), `nupm download` CLI |
+| **downloader** | `tests/test_downloader.py` | `nupm fetch` (file/http, checksum atomicity, size caps, `Range`/`If-Range` resume, retries, `read_bytes`), `nupm download` CLI |
+| **indexes** | `tests/test_indexes.py` | PyPI/crates.io translation, wheel-tag parsing, PEP 440/cargo constraint mapping, registry download delegation |
 | **cpp** | `tests/test_cpp.py` | C/C++ layout discovery, link-name normalisation, `pkg-config` emit, `cabi` `.novium-cdeps.json` |
 | **registry** | `tests/test_registry.py` | bounded downloads, retry/backoff, atomic locked index writes, embedded HTTP server |
 | **signing** | `tests/test_signing.py` | keygen/verify roundtrip, tamper detection, fail-closed `--require-signature`, TOFU key-change rejection, `keygen`/`sign-index`/`trust` CLI |
@@ -791,7 +813,7 @@ python -m unittest discover -s tests -v
 
 Output:
 ```
-Ran 342 tests in ~23.5s
+Ran 374 tests in ~37s
 
 OK
 ```

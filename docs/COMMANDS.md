@@ -101,6 +101,7 @@ Memorable one-letter aliases, each auto-syncing dependencies first. They work in
 | `serve` | registry | Run the embedded HTTP registry. |
 | `cache` | cache | Manage the global package cache. |
 | `fetch` / `download` | download | Download files from file/http(s) URLs. |
+| `index` | download | Query a PyPI/crates.io package and translate its metadata. |
 | `workspace` | workspace | Multi-project workspace operations. |
 | `export-c-deps` | build | Regenerate `.novium-cdeps.json`. |
 | `lock` | lockfile | Deterministic lockfile utilities. |
@@ -452,6 +453,20 @@ file (default: the URL basename). With several URLs, `-o` is a target directory
   unlimited); `--timeout` is per-attempt seconds (default 30).
 - `--stdout` streams a single URL to standard output; `--json` emits
   `[{"url","path","size","digest","ok"}]`.
+
+### `nupm index`
+
+```
+nupm index {pypi|crates} NAME [--version V] [--no-deps] [--json]
+```
+
+Query an upstream ecosystem index and print the package's metadata translated
+into a NUPM registry entry (kind, source URL, sha256, dependencies, and — for
+wheels — a platform-tagged `artifacts` list). `pypi` uses the PyPI JSON API;
+`crates` uses the crates.io API (`--no-deps` skips its second dependency
+request). `--version` pins a release (default: latest). Mirrors are supported
+via `NOVIUM_PYPI_URL` / `NOVIUM_CRATES_URL`. Exits `1` when the package cannot
+be fetched.
 
 ---
 

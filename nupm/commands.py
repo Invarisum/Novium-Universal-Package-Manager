@@ -738,6 +738,48 @@ def cmd_fetch(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def cmd_index(args: argparse.Namespace) -> int:
+    """Query an upstream ecosystem index (PyPI / crates.io) and translate it."""
+    from . import indexes
+
+    ecosystem = args.ecosystem
+    name = args.package
+    version = args.version or None
+
+    try:
+        if ecosystem == "pypi":
+            entry = indexes.PyPIIndex().release(name, version)
+        elif ecosystem == "crates":
+            entry = indexes.CratesIndex().release(
+                name, version, with_dependencies=not args.no_deps)
+        else:
+            print(f"nupm index: unknown ecosystem {ecosystem!r}", file=sys.stderr)
+            return 2
+    except indexes.IndexClientError as exc:
+        print(f"nupm index: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(entry, indent=2, sort_keys=True))
+        return 0
+
+    print(f"{ecosystem}:{entry['kind']} {name}@{entry['version']}")
+    if entry.get("source"):
+        print(f"  source: {entry['source']}")
+    if entry.get("checksum"):
+        print(f"  sha256: {entry['checksum']}")
+    arts = entry.get("artifacts") or []
+    if arts:
+        print(f"  artifacts: {len(arts)} "
+              f"({', '.join(sorted({str(a.get('kind', '?')) for a in arts}))})")
+    deps = entry.get("dependencies") or {}
+    if deps:
+        print(f"  dependencies: {len(deps)}")
+        for dep_name, req in sorted(deps.items()):
+            print(f"    - {dep_name} {req}")
+    return 0
+
+
 def cmd_export_cdeps(args: argparse.Namespace) -> int:
     p_dir = Path.cwd()
     lock = Lockfile.load(p_dir)

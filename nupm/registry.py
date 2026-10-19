@@ -8,15 +8,14 @@ import json
 import os
 import socketserver
 import tempfile
-import time
-import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
 from typing import Any
 
-from . import __version__
+from .downloader import DownloadError as _DownloadError
+from .downloader import read_bytes as _read_bytes
 from .locking import FileLock
 from .manifest import NoviumManifest
 from .security import hash_file, verify_checksum
@@ -31,7 +30,6 @@ class RegistrySignatureError(RegistryError):
     """A signature/trust failure — always fatal, never silently degraded."""
 
 
-_USER_AGENT = f"novium-upm/{__version__}"
 #: Default HTTP timeout (seconds) for index/metadata and archive reads.
 HTTP_TIMEOUT = 30.0
 #: Transient-failure retry policy for HTTP GETs.
@@ -50,42 +48,15 @@ def _max_download_bytes() -> int:
 
 def _http_get_bytes(url: str, timeout: float, max_bytes: int,
                     retries: int = HTTP_RETRIES) -> bytes:
-    """GET ``url`` with bounded size, retries and exponential backoff.
+    """GET ``url`` with bounded size and transient retries (see downloader).
 
-    Size is enforced against ``Content-Length`` (when advertised) and while
-    streaming. Size violations raise :class:`RegistryError` immediately and are
-    **not** retried; transient network errors are retried with backoff.
+    Delegates to :func:`nupm.downloader.read_bytes` so the registry shares one
+    hardened fetch implementation; failures surface as :class:`RegistryError`.
     """
-    last_exc: Exception | None = None
-    for attempt in range(max(1, retries)):
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                declared = resp.headers.get("Content-Length")
-                if declared is not None:
-                    try:
-                        if int(declared) > max_bytes:
-                            raise RegistryError(
-                                f"{url}: declared size {declared} exceeds cap {max_bytes}")
-                    except ValueError:
-                        pass
-                buf = bytearray()
-                while True:
-                    chunk = resp.read(65536)
-                    if not chunk:
-                        break
-                    buf.extend(chunk)
-                    if len(buf) > max_bytes:
-                        raise RegistryError(
-                            f"{url}: download exceeded cap {max_bytes} bytes")
-                return bytes(buf)
-        except RegistryError:
-            raise
-        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
-            last_exc = exc
-            if attempt < retries - 1:
-                time.sleep(0.5 * (2 ** attempt))
-    raise RegistryError(f"Failed to fetch {url}: {last_exc}") from last_exc
+    try:
+        return _read_bytes(url, timeout=timeout, retries=retries, max_bytes=max_bytes)
+    except _DownloadError as exc:
+        raise RegistryError(str(exc)) from exc
 
 
 class PackageRegistry:
@@ -154,21 +125,12 @@ class PackageRegistry:
         """Download/read a package archive (bounded), verify checksum and, if
         provided, its Ed25519 signature (fail-closed under ``require_signature``).
         """
-        parsed = urllib.parse.urlparse(url)
-        payload: bytes
-
-        if parsed.scheme in ("", "file"):
-            p = Path(urllib.request.url2pathname(parsed.path if parsed.scheme else url))
-            if not p.is_file():
-                raise RegistryError(f"Package file not found: {p}")
-            cap = _max_download_bytes()
-            if p.stat().st_size > cap:
-                raise RegistryError(f"Package file {p} exceeds cap {cap} bytes")
-            payload = p.read_bytes()
-        elif parsed.scheme in ("http", "https"):
-            payload = _http_get_bytes(url, HTTP_TIMEOUT, _max_download_bytes())
-        else:
-            raise RegistryError(f"Unsupported download scheme: {parsed.scheme}")
+        try:
+            payload = _read_bytes(url, timeout=HTTP_TIMEOUT,
+                                  retries=HTTP_RETRIES,
+                                  max_bytes=_max_download_bytes())
+        except _DownloadError as exc:
+            raise RegistryError(str(exc)) from exc
 
         if expected_sha256:
             verify_checksum(payload, expected_sha256)

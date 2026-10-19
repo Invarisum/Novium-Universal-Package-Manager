@@ -462,5 +462,48 @@ class TestFetchCli(unittest.TestCase):
         self.assertEqual(rc, 2)
 
 
+class TestReadBytes(unittest.TestCase):
+    def test_local(self):
+        from nupm.downloader import read_bytes
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "in.bin"
+            src.write_bytes(PAYLOAD)
+            self.assertEqual(read_bytes(src.as_uri()), PAYLOAD)
+
+    def test_local_over_cap(self):
+        from nupm.downloader import read_bytes
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "in.bin"
+            src.write_bytes(b"x" * 50)
+            with self.assertRaises(DownloadError):
+                read_bytes(src.as_uri(), max_bytes=10)
+
+    def test_http(self):
+        from nupm.downloader import read_bytes
+        with _http() as base:
+            self.assertEqual(read_bytes(f"{base}/pkg.bin"), PAYLOAD)
+
+    def test_http_over_cap(self):
+        from nupm.downloader import read_bytes
+        with _http() as base, self.assertRaises(DownloadError):
+            read_bytes(f"{base}/pkg.bin", max_bytes=10)
+
+    def test_http_404_is_fatal(self):
+        from nupm.downloader import read_bytes
+        with _http(mode="notfound") as base, mock.patch("nupm.downloader.time.sleep"), \
+                    self.assertRaises(DownloadError):
+            read_bytes(f"{base}/pkg.bin", retries=3)
+
+    def test_missing_local(self):
+        from nupm.downloader import read_bytes
+        with self.assertRaises(DownloadError):
+            read_bytes("file:///definitely/not/here.bin")
+
+    def test_unsupported_scheme(self):
+        from nupm.downloader import read_bytes
+        with self.assertRaises(DownloadError):
+            read_bytes("ftp://example/x")
+
+
 if __name__ == "__main__":
     unittest.main()

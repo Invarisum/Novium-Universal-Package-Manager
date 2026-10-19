@@ -76,6 +76,21 @@ gate, workspace-aware task dispatch everywhere, and portable/shared caches.
   HTTP statuses (4xx other than 408/409/425/429) fail fast without retrying,
   `5xx`/network errors retry with backoff, and a `416` mid-resume restarts the
   file from scratch.
+- `nupm.downloader.read_bytes()` fetches a small document fully into memory
+  (bounded, retried); the registry client (`_http_get_bytes` /
+  `download_package`) now delegates to it so index reads, archive fetches and
+  `nupm fetch` share one hardened transport implementation.
+
+### Added — Upstream ecosystem index clients
+- `nupm/indexes.py`: `PyPIIndex` (PyPI JSON API) and `CratesIndex` (crates.io
+  API) translate an upstream package's published metadata into NUPM's
+  registry-entry shape (kind, source, sha256, dependencies, and — for wheels —
+  a platform-tagged `artifacts` list), so the existing resolver/artifact
+  selection can consume Python and Rust packages.
+- `nupm index pypi|crates NAME [--version V] [--no-deps] [--json]` queries an
+  ecosystem index and prints the translated entry. Mirrors are supported via
+  `NOVIUM_PYPI_URL` / `NOVIUM_CRATES_URL`; PEP 440 / cargo requirements are
+  best-effort mapped to NUPM constraint syntax (`~=`→`~`, `===`→`==`).
 
 ### Added — C/C++ backend
 - `nupm/cpp.py` discovers a package's headers/style (`discover_layout()`),
@@ -104,8 +119,9 @@ gate, workspace-aware task dispatch everywhere, and portable/shared caches.
   handler, and `test_properties.py` property-tests workspace topological order.
   New suites cover the downloader (`tests/test_downloader.py`, including an
   in-process `Range` HTTP server), the C/C++ backend (`tests/test_cpp.py`) and
-  the expanded platform tags.
-  Full suite is **342 tests, all passing**, with total coverage raised to
+  the upstream ecosystem clients (`tests/test_indexes.py`), plus the expanded
+  platform tags.
+  Full suite is **374 tests, all passing**, with total coverage raised to
   **77%** (`fail_under = 74`).
 - README §4.1/§4.6/§4.7/§8/§10 and `docs/COMMANDS.md` document the new commands;
   version set to 1.0.0 across `pyproject.toml`, `nupm/__init__.py` and
