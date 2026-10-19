@@ -15,7 +15,9 @@ from nupm.indexes import (
     CratesIndex,
     IndexClientError,
     PyPIIndex,
+    _wheel_artifact,
     sanitize_constraint,
+    sanitize_crate_constraint,
     wheel_tags,
 )
 
@@ -62,6 +64,7 @@ CRATES_DOC = {
 CRATES_DEPS = {
     "dependencies": [
         {"crate_id": "serde", "req": "^1.0", "kind": "normal", "optional": False},
+        {"crate_id": "tokio", "req": "0.8", "kind": "normal", "optional": False},
         {"crate_id": "rand", "req": "0.8", "kind": "dev", "optional": False},
         {"crate_id": "log", "req": ">=0.4", "kind": "normal", "optional": True},
     ]
@@ -123,7 +126,6 @@ class TestSanitizeConstraint(unittest.TestCase):
 
     def test_arbitrary_equality(self):
         self.assertEqual(sanitize_constraint("===1.0"), "==1.0")
-        self.assertEqual(sanitize_constraint("===1.0"), "==1.0")
 
     def test_empty_is_any(self):
         self.assertEqual(sanitize_constraint(""), "*")
@@ -131,6 +133,48 @@ class TestSanitizeConstraint(unittest.TestCase):
 
     def test_garbage_degrades_to_any(self):
         self.assertEqual(sanitize_constraint("not-a-version"), "*")
+
+
+class TestCrateConstraint(unittest.TestCase):
+    def test_bare_version_is_caret(self):
+        self.assertEqual(sanitize_crate_constraint("0.8"), "^0.8")
+        self.assertEqual(sanitize_crate_constraint("1.2.3"), "^1.2.3")
+
+    def test_major_wildcard(self):
+        self.assertEqual(sanitize_crate_constraint("1.*"), "^1")
+        self.assertEqual(sanitize_crate_constraint("1.2.*"), "~1.2")
+
+    def test_operators_pass_through(self):
+        self.assertEqual(sanitize_crate_constraint(">=1.0,<2"), ">=1.0,<2")
+        self.assertEqual(sanitize_crate_constraint("=1.2.3"), "=1.2.3")
+        self.assertEqual(sanitize_crate_constraint("~0.4"), "~0.4")
+        self.assertEqual(sanitize_crate_constraint("^1.0"), "^1.0")
+
+    def test_any_and_garbage(self):
+        self.assertEqual(sanitize_crate_constraint("*"), "*")
+        self.assertEqual(sanitize_crate_constraint(""), "*")
+        self.assertEqual(sanitize_crate_constraint("not-a-version"), "*")
+
+
+class TestWheelArtifact(unittest.TestCase):
+    def test_universal_wheel_prefers_host_interpreter(self):
+        artifact = _wheel_artifact("u", "", "demo-1.2.3-py2.py3-none-any.whl")
+        self.assertEqual(artifact["python"], "py3")
+        self.assertEqual(artifact["platform"], "any")
+
+    def test_cp_tag_preserved(self):
+        artifact = _wheel_artifact("w", "", "demo-1.2.3-cp313-cp313-win_amd64.whl")
+        self.assertEqual(artifact["python"], "cp313")
+        self.assertEqual(artifact["platform"], "win_amd64")
+
+    def test_foreign_interpreter_kept(self):
+        artifact = _wheel_artifact("w", "", "demo-1.2.3-py2-none-any.whl")
+        self.assertEqual(artifact["python"], "py2")
+
+    def test_malformed_has_no_python(self):
+        artifact = _wheel_artifact("w", "", "notawheel.whl")
+        self.assertNotIn("python", artifact)
+        self.assertEqual(artifact["platform"], "any")
 
 
 class TestWheelTags(unittest.TestCase):
@@ -214,7 +258,8 @@ class TestCratesClient(unittest.TestCase):
                          self.fixture.base
                          + "/api/v1/crates/demo/1.2.3/download")
         self.assertEqual(entry["checksum"], "d" * 64)
-        self.assertEqual(entry["dependencies"], {"serde": "^1.0"})
+        self.assertEqual(entry["dependencies"],
+                         {"serde": "^1.0", "tokio": "^0.8"})
 
     def test_release_specific_version_no_deps(self):
         entry = self.client.release("demo", "1.2.2", with_dependencies=False)

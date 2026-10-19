@@ -94,6 +94,13 @@ gate, workspace-aware task dispatch everywhere, and portable/shared caches.
   ecosystem index and prints the translated entry. Mirrors are supported via
   `NOVIUM_PYPI_URL` / `NOVIUM_CRATES_URL`; PEP 440 / cargo requirements are
   best-effort mapped to NUPM constraint syntax (`~=`→`~`, `===`→`==`).
+- Cargo version requirements are translated with cargo semantics: a bare
+  version is a **caret** range (`0.8` → `^0.8`) and `1.2.*` → `~1.2` (exact /
+  operator requirements pass through), so crate dependency ranges are neither
+  over-tightened nor silently widened.
+- Multi-interpreter wheels (`py2.py3-none-any`) are tagged with the running
+  interpreter family (`py3`) rather than the first filename tag, so a universal
+  wheel is never mis-flagged as incompatible during artifact selection.
 
 ### Added — C/C++ backend
 - `nupm/cpp.py` discovers a package's headers/style (`discover_layout()`),
@@ -124,7 +131,7 @@ gate, workspace-aware task dispatch everywhere, and portable/shared caches.
   in-process `Range` HTTP server), the C/C++ backend (`tests/test_cpp.py`) and
   the upstream ecosystem clients (`tests/test_indexes.py`), plus the expanded
   platform tags.
-  Full suite is **380 tests, all passing**, with total coverage raised to
+  Full suite is **388 tests, all passing**, with total coverage raised to
   **78%** (`fail_under = 74`).
 - README §4.1/§4.6/§4.7/§8/§10 and `docs/COMMANDS.md` document the new commands;
   version set to 1.0.0 across `pyproject.toml`, `nupm/__init__.py` and

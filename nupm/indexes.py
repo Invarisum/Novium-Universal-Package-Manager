@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import urllib.parse
 from typing import Any
 
@@ -39,6 +40,7 @@ __all__ = [
     "IndexClientError",
     "PyPIIndex",
     "sanitize_constraint",
+    "sanitize_crate_constraint",
     "wheel_tags",
 ]
 
@@ -93,6 +95,45 @@ def sanitize_constraint(raw: str) -> str:
     return combined
 
 
+def _crate_atom(atom: str) -> str:
+    """Translate one cargo version atom to NUPM syntax (caret by default)."""
+    if atom in ("", "*"):
+        return "*"
+    if atom.startswith("^"):
+        return atom
+    if atom.endswith(".*"):
+        core = atom[:-2]
+        # ``1.*`` -> any 1.x (``^1``); ``1.2.*`` -> any 1.2.x (``~1.2``).
+        return ("^" + core) if "." not in core else ("~" + core)
+    if atom.startswith("=="):
+        return "=" + atom[2:]
+    if atom[0] in "=<>!":
+        return atom
+    if atom.startswith("~"):
+        return atom
+    # A bare cargo requirement (``0.8``, ``1.2.3``) means the compatible range.
+    return "^" + atom
+
+
+def sanitize_crate_constraint(raw: str) -> str:
+    """Translate a cargo version requirement to NUPM syntax.
+
+    Unlike PEP 440, cargo treats a bare version as a *caret* requirement
+    (``0.8`` means ``>=0.8.0, <0.9.0``) and ``1.2.*`` as ``>=1.2.0, <1.3.0``.
+    Anything NUPM's :class:`VersionConstraint` rejects degrades to ``*``.
+    """
+    expr = (raw or "").strip()
+    if not expr or expr == "*":
+        return "*"
+    atoms = [_crate_atom(a) for a in expr.replace(" ", "").split(",") if a]
+    combined = ",".join(atoms) or "*"
+    try:
+        VersionConstraint(combined)
+    except ManifestError:
+        return "*"
+    return combined
+
+
 def _parse_requirement(req: str) -> tuple[str, str] | None:
     """Split a PEP 508 requirement into ``(name, constraint)`` (or ``None``)."""
     body, _, marker = req.partition(";")
@@ -122,6 +163,24 @@ def wheel_tags(filename: str) -> dict[str, Any]:
     }
 
 
+def _preferred_python(pythons: list[str]) -> str:
+    """Pick the single interpreter tag to expose to artifact matching.
+
+    Multi-tag wheels (``py2.py3``) must not be labelled with an interpreter the
+    running host cannot use, so prefer a tag for the current interpreter family.
+    """
+    if not pythons:
+        return ""
+    major = sys.version_info.major
+    for candidate in (f"py{major}{sys.version_info.minor}", f"py{major}"):
+        if candidate in pythons:
+            return candidate
+    for tag in pythons:
+        if tag.startswith(f"py{major}") or tag.startswith(f"cp{major}"):
+            return tag
+    return pythons[0]
+
+
 def _wheel_artifact(url: str, sha256: str, filename: str) -> dict[str, Any]:
     info = wheel_tags(filename)
     platforms = info.get("platforms") or []
@@ -130,11 +189,12 @@ def _wheel_artifact(url: str, sha256: str, filename: str) -> dict[str, Any]:
         "kind": "wheel",
         "url": url,
         "sha256": sha256,
-        "platform": platforms[0] if platforms else "any",
+        "platform": platforms[0].lower() if platforms else "any",
         "tags": [p.lower() for p in platforms],
     }
-    if pythons:
-        artifact["python"] = pythons[0]
+    python = _preferred_python(pythons)
+    if python:
+        artifact["python"] = python
     return artifact
 
 
@@ -182,9 +242,11 @@ class PyPIIndex:
             url = str(file.get("url", ""))
             sha = str((file.get("digests") or {}).get("sha256", ""))
             filename = str(file.get("filename", ""))
+            if not url:
+                continue
             if filename.lower().endswith(".whl"):
                 artifacts.append(_wheel_artifact(url, sha, filename))
-            elif url:
+            else:
                 artifacts.append({"kind": "sdist", "url": url, "sha256": sha})
 
         sdist = next((a for a in artifacts if a["kind"] == "sdist"), None)
@@ -247,7 +309,7 @@ class CratesIndex:
                 continue
             crate = dep.get("crate_id")
             if crate:
-                deps[str(crate)] = sanitize_constraint(str(dep.get("req", "*")))
+                deps[str(crate)] = sanitize_crate_constraint(str(dep.get("req", "*")))
         return deps
 
     def release(self, name: str, version: str | None = None, *,
