@@ -6,7 +6,7 @@ Thanks for helping improve the Novium Universal Package Manager.
 
 ```powershell
 python -m pip install -e ".[dev,signing]"   # ruff, mypy, coverage, hypothesis, pre-commit, cryptography
-python -m unittest discover -s tests        # 374 tests
+python -m unittest discover -s tests        # 380 tests
 pre-commit install                          # wire the same gates into git
 ```
 

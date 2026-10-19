@@ -681,7 +681,8 @@ def cmd_fetch(args: argparse.Namespace) -> int:
         try:
             written = downloader.download_to_stream(
                 urls[0], timeout=args.timeout,
-                max_bytes=(args.max_bytes or None))
+                max_bytes=(args.max_bytes or None),
+                expected_hash=expected, algorithm=algo)
         except Exception as exc:
             print(f"nupm fetch: {exc}", file=sys.stderr)
             return 1

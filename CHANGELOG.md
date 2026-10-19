@@ -80,6 +80,9 @@ gate, workspace-aware task dispatch everywhere, and portable/shared caches.
   (bounded, retried); the registry client (`_http_get_bytes` /
   `download_package`) now delegates to it so index reads, archive fetches and
   `nupm fetch` share one hardened transport implementation.
+- `--stdout` now honours `--checksum`/`--sha256`: the payload is buffered and
+  verified **before** a byte is emitted (a mismatch exits non-zero having
+  written nothing), instead of silently ignoring the checksum.
 
 ### Added — Upstream ecosystem index clients
 - `nupm/indexes.py`: `PyPIIndex` (PyPI JSON API) and `CratesIndex` (crates.io
@@ -121,8 +124,8 @@ gate, workspace-aware task dispatch everywhere, and portable/shared caches.
   in-process `Range` HTTP server), the C/C++ backend (`tests/test_cpp.py`) and
   the upstream ecosystem clients (`tests/test_indexes.py`), plus the expanded
   platform tags.
-  Full suite is **374 tests, all passing**, with total coverage raised to
-  **77%** (`fail_under = 74`).
+  Full suite is **380 tests, all passing**, with total coverage raised to
+  **78%** (`fail_under = 74`).
 - README §4.1/§4.6/§4.7/§8/§10 and `docs/COMMANDS.md` document the new commands;
   version set to 1.0.0 across `pyproject.toml`, `nupm/__init__.py` and
   `novium.json`.

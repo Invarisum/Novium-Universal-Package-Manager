@@ -582,7 +582,9 @@ also act as a plain, cross-platform downloader:
   as `If-Range`, stored in a `<dest>.part.meta` sidecar), so a changed remote
   object is re-fetched rather than spliced. Transient failures (`5xx`, network)
   retry with backoff; non-retryable `4xx` statuses fail fast; the per-file size
-  cap is enforced. `--stdout` streams a single URL; `--json` reports results.
+  cap is enforced. `--stdout` streams a single URL (combined with
+  `--checksum`/`--sha256` it buffers, then verifies **before** emitting, so no
+  unverified bytes are ever written); `--json` reports results.
 
 ```powershell
 nupm fetch https://example.com/tool.tar.gz -o tool.tar.gz --sha256 <hex>
@@ -764,7 +766,7 @@ dependencies) as Graphviz `dot`, a Mermaid diagram, or JSON.
 
 ## 10. Running Tests
 
-NUPM v1.0 ships **374 unit tests** across thirty-one suites covering manifests,
+NUPM v1.0 ships **380 unit tests** across thirty-one suites covering manifests,
 security, SemVer + backtracking resolution, deterministic lockfiles, handlers,
 CLI, workspace integration, the smart build/run engine, the hardening gate,
 isolated environments, platform-tag artifact selection, the generic downloader
@@ -813,7 +815,7 @@ python -m unittest discover -s tests -v
 
 Output:
 ```
-Ran 374 tests in ~37s
+Ran 380 tests in ~40s
 
 OK
 ```

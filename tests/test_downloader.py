@@ -31,6 +31,19 @@ PAYLOAD = bytes(range(256)) * 40  # 10240 bytes
 SHA = hashlib.sha256(PAYLOAD).hexdigest()
 
 
+class _FakeStdout:
+    def __init__(self):
+        self.buffer = io.BytesIO()
+        self.text = ""
+
+    def write(self, s):
+        self.text += s
+        return len(s)
+
+    def flush(self):
+        return None
+
+
 class _RangeHandler(http.server.BaseHTTPRequestHandler):
     payload = b""
     honor_range = True
@@ -351,6 +364,41 @@ class TestStreamAndBatch(unittest.TestCase):
         with self.assertRaises(DownloadError):
             download_to_stream("file:///definitely/not/here.bin", io.BytesIO())
 
+    def test_stream_verified_ok(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "in.bin"
+            src.write_bytes(PAYLOAD)
+            buf = io.BytesIO()
+            n = download_to_stream(src.as_uri(), buf, expected_hash=SHA)
+            self.assertEqual(n, len(PAYLOAD))
+            self.assertEqual(buf.getvalue(), PAYLOAD)
+
+    def test_stream_verified_mismatch_emits_nothing(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "in.bin"
+            src.write_bytes(PAYLOAD)
+            buf = io.BytesIO()
+            with self.assertRaises(ChecksumMismatch):
+                download_to_stream(src.as_uri(), buf, expected_hash="0" * 64)
+            self.assertEqual(buf.getvalue(), b"")
+
+    def test_stream_verified_http(self):
+        with _http() as base:
+            buf = io.BytesIO()
+            n = download_to_stream(f"{base}/pkg.bin", buf, expected_hash=SHA)
+            self.assertEqual(n, len(PAYLOAD))
+            self.assertEqual(buf.getvalue(), PAYLOAD)
+
+    def test_stream_verified_sha512(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "in.bin"
+            src.write_bytes(PAYLOAD)
+            digest = hashlib.sha512(PAYLOAD).hexdigest()
+            buf = io.BytesIO()
+            download_to_stream(src.as_uri(), buf, expected_hash=digest,
+                               algorithm="sha512")
+            self.assertEqual(buf.getvalue(), PAYLOAD)
+
     def test_download_many_mixed(self):
         with tempfile.TemporaryDirectory() as td:
             good = Path(td) / "good.bin"
@@ -437,25 +485,34 @@ class TestFetchCli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             src = Path(td) / "in.bin"
             src.write_bytes(PAYLOAD)
-
-            class _Fake:
-                def __init__(self):
-                    self.buffer = io.BytesIO()
-                    self.text = ""
-
-                def write(self, s):
-                    self.text += s
-                    return len(s)
-
-                def flush(self):
-                    return None
-
-            fake = _Fake()
+            fake = _FakeStdout()
             with mock.patch("sys.stdout", fake), \
                     contextlib.redirect_stderr(io.StringIO()):
                 rc = main(["fetch", src.as_uri(), "--stdout"])
             self.assertEqual(rc, 0)
             self.assertEqual(fake.buffer.getvalue(), PAYLOAD)
+
+    def test_fetch_stdout_verifies_checksum(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "in.bin"
+            src.write_bytes(PAYLOAD)
+            fake = _FakeStdout()
+            with mock.patch("sys.stdout", fake), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                rc = main(["fetch", src.as_uri(), "--stdout", "--sha256", SHA])
+            self.assertEqual(rc, 0)
+            self.assertEqual(fake.buffer.getvalue(), PAYLOAD)
+
+    def test_fetch_stdout_bad_checksum_emits_nothing(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "in.bin"
+            src.write_bytes(PAYLOAD)
+            fake = _FakeStdout()
+            with mock.patch("sys.stdout", fake), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                rc = main(["fetch", src.as_uri(), "--stdout", "--sha256", "0" * 64])
+            self.assertEqual(rc, 1)
+            self.assertEqual(fake.buffer.getvalue(), b"")
 
     def test_fetch_stdout_multiple_rejected(self):
         rc, _out = self._run(["fetch", "http://a/x", "http://b/y", "--stdout"])

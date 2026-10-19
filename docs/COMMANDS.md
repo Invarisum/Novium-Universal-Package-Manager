@@ -452,7 +452,11 @@ file (default: the URL basename). With several URLs, `-o` is a target directory
 - `--max-bytes` bounds each file (default `NOVIUM_MAX_DOWNLOAD_BYTES`, else
   unlimited); `--timeout` is per-attempt seconds (default 30).
 - `--stdout` streams a single URL to standard output; `--json` emits
-  `[{"url","path","size","digest","ok"}]`.
+  `[{"url","path","size","digest","ok"}]`. When a `--checksum`/`--sha256` is
+  combined with `--stdout`, the payload is buffered (bounded by `--max-bytes`)
+  and verified **before** anything is written, so a mismatch exits `1` having
+  emitted no unverified bytes. `--checksum` with multiple URLs is rejected
+  (exit `2`).
 
 ### `nupm index`
 

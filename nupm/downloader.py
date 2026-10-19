@@ -360,15 +360,34 @@ def _download_http(url: str, destination: Path, algorithm: str, cap: int,
 def download_to_stream(url: str, stream: Any = None, *,
                        timeout: float = DEFAULT_TIMEOUT,
                        max_bytes: int | None = None,
-                       headers: dict[str, str] | None = None) -> int:
+                       headers: dict[str, str] | None = None,
+                       expected_hash: str = "",
+                       algorithm: str = "sha256") -> int:
     """Stream ``url`` to a binary stream (default ``sys.stdout.buffer``).
 
     Returns the number of bytes written. Only ``file://`` and ``http(s)://``
     are supported; nothing is buffered beyond ``CHUNK_SIZE``.
+
+    When ``expected_hash`` is given the payload is buffered (bounded by
+    ``max_bytes``) and verified **before** a single byte reaches ``stream``, so
+    a mismatch never emits unverified data (raises :class:`ChecksumMismatch`).
     """
     out = stream if stream is not None else sys.stdout.buffer
     cap = max_bytes if max_bytes is not None else max_bytes_default()
     scheme = _scheme(url)
+
+    if expected_hash:
+        # Verify-before-emit: nothing is written until the digest matches.
+        payload = read_bytes(url, timeout=timeout, max_bytes=cap, headers=headers)
+        digest = hashlib.new(algorithm, payload).hexdigest()
+        expected = expected_hash.strip().lower()
+        if digest.lower() != expected:
+            raise ChecksumMismatch(
+                f"checksum verification failed ({algorithm}) for {url}\n"
+                f"  expected: {expected}\n  actual:   {digest}")
+        out.write(payload)
+        return len(payload)
+
     total = 0
 
     def _copy(reader: Any) -> int:
