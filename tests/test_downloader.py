@@ -34,17 +34,42 @@ SHA = hashlib.sha256(PAYLOAD).hexdigest()
 class _RangeHandler(http.server.BaseHTTPRequestHandler):
     payload = b""
     honor_range = True
+    etag = '"v1"'
+    last_modified = "Wed, 21 Oct 2015 07:28:00 GMT"
+    mode = "ok"
+    hits = 0
 
     def log_message(self, *args):  # silence test server
         pass
 
+    def _validators(self):
+        self.send_header("ETag", type(self).etag)
+        self.send_header("Last-Modified", type(self).last_modified)
+
     def do_GET(self):  # noqa: N802 (http.server API)
-        data = type(self).payload
+        cls = type(self)
+        cls.hits += 1
+        if cls.mode == "notfound" or self.path.endswith("/missing"):
+            self.send_error(404, "Not Found")
+            return
+        if cls.mode == "servererror" or self.path.endswith("/flaky"):
+            self.send_error(503, "Service Unavailable")
+            return
+        data = cls.payload
         rng = self.headers.get("Range")
-        if rng and type(self).honor_range and rng.startswith("bytes="):
+        if_range = self.headers.get("If-Range")
+        if cls.mode == "range416" and rng:
+            self.send_error(416, "Range Not Satisfiable")
+            return
+        fresh = if_range is None or if_range == cls.etag
+        if rng and cls.honor_range and fresh and rng.startswith("bytes="):
             start = int(rng.split("=", 1)[1].split("-", 1)[0])
+            if start >= len(data):
+                self.send_error(416, "Range Not Satisfiable")
+                return
             body = data[start:]
             self.send_response(206)
+            self._validators()
             self.send_header("Content-Range",
                              f"bytes {start}-{len(data) - 1}/{len(data)}")
             self.send_header("Content-Length", str(len(body)))
@@ -52,6 +77,7 @@ class _RangeHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body)
         else:
             self.send_response(200)
+            self._validators()
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -63,9 +89,10 @@ class _Server(socketserver.ThreadingTCPServer):
 
 
 @contextlib.contextmanager
-def _http(payload=PAYLOAD, honor_range=True):
+def _http(payload=PAYLOAD, honor_range=True, etag='"v1"', mode="ok"):
     handler = type("_H", (_RangeHandler,),
-                   {"payload": payload, "honor_range": honor_range})
+                   {"payload": payload, "honor_range": honor_range,
+                    "etag": etag, "mode": mode, "hits": 0})
     server = _Server(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -155,35 +182,80 @@ class TestLocalDownload(unittest.TestCase):
 
 
 class TestHttpDownload(unittest.TestCase):
+    def _seed_partial(self, td, base, nbytes, *, etag='"v1"', url=None):
+        part = Path(td) / "out.bin.part"
+        part.write_bytes(PAYLOAD[:nbytes])
+        meta = part.with_name(part.name + ".meta")
+        meta.write_text(json.dumps(
+            {"url": url if url is not None else f"{base}/pkg.bin",
+             "etag": etag, "lastModified": None}), encoding="utf-8")
+        return part
+
     def test_full_download(self):
         with tempfile.TemporaryDirectory() as td, _http() as base:
             dest = Path(td) / "out.bin"
             res = download(f"{base}/pkg.bin", dest, expected_hash=SHA)
             self.assertEqual(dest.read_bytes(), PAYLOAD)
             self.assertEqual(res.digest, SHA)
+            self.assertFalse((Path(td) / "out.bin.part.meta").exists())
 
     def test_resume_uses_range(self):
         with tempfile.TemporaryDirectory() as td, _http() as base:
             dest = Path(td) / "out.bin"
-            part = Path(td) / "out.bin.part"
-            part.write_bytes(PAYLOAD[:100])
+            part = self._seed_partial(td, base, 100)
             res = download(f"{base}/pkg.bin", dest, expected_hash=SHA)
             self.assertEqual(res.resumed_from, 100)
             self.assertEqual(dest.read_bytes(), PAYLOAD)
             self.assertFalse(part.exists())
+            self.assertFalse((Path(td) / "out.bin.part.meta").exists())
+
+    def test_resume_without_validator_restarts(self):
+        with tempfile.TemporaryDirectory() as td, _http() as base:
+            dest = Path(td) / "out.bin"
+            part = Path(td) / "out.bin.part"
+            part.write_bytes(PAYLOAD[:100])  # no sidecar validators
+            res = download(f"{base}/pkg.bin", dest, expected_hash=SHA)
+            self.assertEqual(res.resumed_from, 0)
+            self.assertEqual(dest.read_bytes(), PAYLOAD)
+
+    def test_resume_url_mismatch_restarts(self):
+        with tempfile.TemporaryDirectory() as td, _http() as base:
+            dest = Path(td) / "out.bin"
+            self._seed_partial(td, base, 100, url="http://other/pkg.bin")
+            res = download(f"{base}/pkg.bin", dest, expected_hash=SHA)
+            self.assertEqual(res.resumed_from, 0)
+            self.assertEqual(dest.read_bytes(), PAYLOAD)
+
+    def test_resume_detects_changed_etag(self):
+        with tempfile.TemporaryDirectory() as td, _http(etag='"v2"') as base:
+            dest = Path(td) / "out.bin"
+            self._seed_partial(td, base, 100, etag='"v1"')
+            res = download(f"{base}/pkg.bin", dest, expected_hash=SHA)
+            self.assertEqual(res.resumed_from, 0)
+            self.assertEqual(dest.read_bytes(), PAYLOAD)
+            self.assertEqual(res.digest, SHA)
 
     def test_range_ignored_restarts(self):
         with tempfile.TemporaryDirectory() as td, _http(honor_range=False) as base:
             dest = Path(td) / "out.bin"
-            (Path(td) / "out.bin.part").write_bytes(PAYLOAD[:100])
+            self._seed_partial(td, base, 100)
             res = download(f"{base}/pkg.bin", dest, expected_hash=SHA)
+            self.assertEqual(res.resumed_from, 0)
+            self.assertEqual(dest.read_bytes(), PAYLOAD)
+
+    def test_range_416_restarts(self):
+        with tempfile.TemporaryDirectory() as td, _http(mode="range416") as base:
+            dest = Path(td) / "out.bin"
+            self._seed_partial(td, base, 100)
+            with mock.patch("nupm.downloader.time.sleep"):
+                res = download(f"{base}/pkg.bin", dest, expected_hash=SHA)
             self.assertEqual(res.resumed_from, 0)
             self.assertEqual(dest.read_bytes(), PAYLOAD)
 
     def test_no_resume_flag(self):
         with tempfile.TemporaryDirectory() as td, _http() as base:
             dest = Path(td) / "out.bin"
-            (Path(td) / "out.bin.part").write_bytes(PAYLOAD[:100])
+            self._seed_partial(td, base, 100)
             res = download(f"{base}/pkg.bin", dest, resume=False)
             self.assertEqual(res.resumed_from, 0)
             self.assertEqual(dest.read_bytes(), PAYLOAD)
@@ -194,6 +266,41 @@ class TestHttpDownload(unittest.TestCase):
             with self.assertRaises(DownloadError):
                 download(f"{base}/pkg.bin", dest, max_bytes=100)
             self.assertFalse((Path(td) / "out.bin.part").exists())
+            self.assertFalse((Path(td) / "out.bin.part.meta").exists())
+
+    def test_not_found_is_fatal_single_attempt(self):
+        with tempfile.TemporaryDirectory() as td, _http(mode="notfound") as base:
+            dest = Path(td) / "out.bin"
+            real = urllib.request.urlopen
+            calls = {"n": 0}
+
+            def counting(*args, **kwargs):
+                calls["n"] += 1
+                return real(*args, **kwargs)
+
+            with mock.patch("nupm.downloader.urllib.request.urlopen",
+                            side_effect=counting), \
+                    mock.patch("nupm.downloader.time.sleep"), \
+                    self.assertRaises(DownloadError):
+                download(f"{base}/pkg.bin", dest, retries=3)
+            self.assertEqual(calls["n"], 1)
+
+    def test_server_error_is_retried(self):
+        with tempfile.TemporaryDirectory() as td, _http(mode="servererror") as base:
+            dest = Path(td) / "out.bin"
+            real = urllib.request.urlopen
+            calls = {"n": 0}
+
+            def counting(*args, **kwargs):
+                calls["n"] += 1
+                return real(*args, **kwargs)
+
+            with mock.patch("nupm.downloader.urllib.request.urlopen",
+                            side_effect=counting), \
+                    mock.patch("nupm.downloader.time.sleep"), \
+                    self.assertRaises(DownloadError):
+                download(f"{base}/pkg.bin", dest, retries=2)
+            self.assertEqual(calls["n"], 2)
 
     def test_retry_recovers_from_transient_error(self):
         real = urllib.request.urlopen

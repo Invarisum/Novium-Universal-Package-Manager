@@ -69,6 +69,13 @@ gate, workspace-aware task dispatch everywhere, and portable/shared caches.
   resume via a `<dest>.part` sidecar published with an atomic `os.replace`.
   Checksum/size verification runs **before** the rename, so a bad digest never
   publishes the destination (raises `ChecksumMismatch`, a `SecurityError`).
+- Resume is **validator-guarded**: the response `ETag`/`Last-Modified` is stored
+  in a `<dest>.part.meta` sidecar and replayed as `If-Range`, so a changed
+  remote object can never be spliced onto a stale partial (a partial with no
+  validator, or a mismatching URL, is discarded and re-fetched). Non-retryable
+  HTTP statuses (4xx other than 408/409/425/429) fail fast without retrying,
+  `5xx`/network errors retry with backoff, and a `416` mid-resume restarts the
+  file from scratch.
 
 ### Added — C/C++ backend
 - `nupm/cpp.py` discovers a package's headers/style (`discover_layout()`),
@@ -98,7 +105,7 @@ gate, workspace-aware task dispatch everywhere, and portable/shared caches.
   New suites cover the downloader (`tests/test_downloader.py`, including an
   in-process `Range` HTTP server), the C/C++ backend (`tests/test_cpp.py`) and
   the expanded platform tags.
-  Full suite is **336 tests, all passing**, with total coverage raised to
+  Full suite is **342 tests, all passing**, with total coverage raised to
   **77%** (`fail_under = 74`).
 - README §4.1/§4.6/§4.7/§8/§10 and `docs/COMMANDS.md` document the new commands;
   version set to 1.0.0 across `pyproject.toml`, `nupm/__init__.py` and

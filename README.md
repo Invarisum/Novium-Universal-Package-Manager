@@ -576,8 +576,11 @@ also act as a plain, cross-platform downloader:
   destination (atomic `os.replace`), so a mismatch fails closed and leaves
   nothing behind.
 - Resumes a partial `<dest>.part` via an HTTP `Range` request (`--no-resume` to
-  disable), enforces a per-file size cap and retries transient failures with
-  backoff. `--stdout` streams a single URL; `--json` reports results.
+  disable). Resume is guarded by the server's `ETag`/`Last-Modified` (replayed
+  as `If-Range`, stored in a `<dest>.part.meta` sidecar), so a changed remote
+  object is re-fetched rather than spliced. Transient failures (`5xx`, network)
+  retry with backoff; non-retryable `4xx` statuses fail fast; the per-file size
+  cap is enforced. `--stdout` streams a single URL; `--json` reports results.
 
 ```powershell
 nupm fetch https://example.com/tool.tar.gz -o tool.tar.gz --sha256 <hex>
@@ -741,7 +744,7 @@ dependencies) as Graphviz `dot`, a Mermaid diagram, or JSON.
 
 ## 10. Running Tests
 
-NUPM v1.0 ships **336 unit tests** across thirty suites covering manifests,
+NUPM v1.0 ships **342 unit tests** across thirty suites covering manifests,
 security, SemVer + backtracking resolution, deterministic lockfiles, handlers,
 CLI, workspace integration, the smart build/run engine, the hardening gate,
 isolated environments, platform-tag artifact selection, the generic downloader
@@ -788,7 +791,7 @@ python -m unittest discover -s tests -v
 
 Output:
 ```
-Ran 336 tests in ~23.2s
+Ran 342 tests in ~23.5s
 
 OK
 ```

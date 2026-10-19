@@ -8,8 +8,12 @@ command. Features:
 * streaming to disk (never buffers the whole payload in memory);
 * incremental checksum (``sha256`` by default, any ``hashlib`` algorithm);
 * hard size caps (defence against hostile/oversized responses);
-* automatic retries with exponential backoff for transient network errors;
-* **resumable** HTTP downloads via ``Range`` (writes a ``<dest>.part`` file);
+* automatic retries with exponential backoff for transient network errors
+  (5xx / 408 / 429); non-retryable HTTP statuses fail fast;
+* **resumable** HTTP downloads via ``Range`` (writes a ``<dest>.part`` file),
+  guarded by ``ETag``/``Last-Modified`` validators persisted in a
+  ``<dest>.part.meta`` sidecar and replayed as ``If-Range`` so a changed remote
+  object can never be spliced onto a stale partial;
 * **atomic** publish: the destination only appears once fully written and
   verified (``os.replace`` — atomic on Windows and POSIX);
 * optional progress callback and ``--stdout`` streaming.
@@ -20,7 +24,9 @@ This module is intentionally free of any Novium-specific imports beyond
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import json
 import os
 import sys
 import time
@@ -53,6 +59,8 @@ DEFAULT_MAX_BYTES = 8 << 30  # 8 GiB
 CHUNK_SIZE = 1 << 16
 _TRANSIENT = (urllib.error.URLError, TimeoutError, ConnectionError,
               ConnectionResetError, OSError)
+#: HTTP statuses worth another attempt (the rest of the 4xx range is fatal).
+_RETRYABLE_STATUS = frozenset({408, 409, 425, 429})
 
 ProgressFn = Callable[[int, "int | None"], None]
 
@@ -132,6 +140,56 @@ def _reseed_hash(part: Path, algorithm: str) -> tuple[Any, int]:
     return h, size
 
 
+def _meta_path(part: Path) -> Path:
+    return part.with_name(part.name + ".meta")
+
+
+def _read_meta(part: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(_meta_path(part).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_meta(part: Path, url: str, etag: str | None,
+                last_modified: str | None) -> None:
+    """Record the response validators so a later resume can prove freshness."""
+    with contextlib.suppress(OSError):
+        _meta_path(part).write_text(
+            json.dumps({"url": url, "etag": etag, "lastModified": last_modified}),
+            encoding="utf-8")
+
+
+def _discard_partial(part: Path) -> None:
+    """Remove a partial download and its validator sidecar."""
+    part.unlink(missing_ok=True)
+    _meta_path(part).unlink(missing_ok=True)
+
+
+def _resume_offset(part: Path, url: str) -> tuple[int, str]:
+    """Return ``(offset, if_range)`` for a safe ``Range`` resume, else ``(0, "")``.
+
+    A partial is only trustworthy when its sidecar names the same ``url`` and
+    carries at least one validator (``ETag``/``Last-Modified``); otherwise the
+    bytes are discarded rather than risk splicing a changed remote object.
+    """
+    meta = _read_meta(part)
+    if meta.get("url") != url:
+        _discard_partial(part)
+        return 0, ""
+    validator = meta.get("etag") or meta.get("lastModified") or ""
+    offset = part.stat().st_size if part.exists() else 0
+    if not validator or offset == 0:
+        _discard_partial(part)
+        return 0, ""
+    return offset, validator
+
+
+def _retryable_status(code: int) -> bool:
+    return code >= 500 or code in _RETRYABLE_STATUS
+
+
 def download(
     url: str,
     dest: os.PathLike[str] | str,
@@ -168,18 +226,19 @@ def download(
         raise DownloadError(f"Unsupported URL scheme: {scheme!r}")
 
     if expected_size is not None and size != expected_size:
-        part.unlink(missing_ok=True)
+        _discard_partial(part)
         raise DownloadError(f"{url}: size {size} != expected {expected_size}")
 
     if expected_hash:
         expected = expected_hash.strip().lower()
         if digest.lower() != expected:
-            part.unlink(missing_ok=True)
+            _discard_partial(part)
             raise ChecksumMismatch(
                 f"checksum verification failed ({algorithm}) for {url}\n"
                 f"  expected: {expected}\n  actual:   {digest}")
 
     os.replace(part, destination)
+    _meta_path(part).unlink(missing_ok=True)
     return DownloadResult(url, destination, size, digest, algorithm,
                           resumed_from=resumed,
                           elapsed=time.monotonic() - started)
@@ -211,11 +270,13 @@ def _download_http(url: str, destination: Path, algorithm: str, cap: int,
                    headers: dict[str, str] | None,
                    progress: ProgressFn | None) -> tuple[Path, str, int, int]:
     part = destination.with_name(destination.name + ".part")
+    if not resume:
+        _discard_partial(part)
     last_exc: Exception | None = None
     attempts = max(1, retries)
 
     for attempt in range(attempts):
-        resumed_from = part.stat().st_size if (resume and part.exists()) else 0
+        resumed_from, if_range = _resume_offset(part, url) if resume else (0, "")
         h = hashlib.new(algorithm)
         written = resumed_from
         if resumed_from:
@@ -223,21 +284,23 @@ def _download_http(url: str, destination: Path, algorithm: str, cap: int,
             if seen != resumed_from:  # file changed underneath us
                 resumed_from = 0
                 written = 0
+                if_range = ""
                 h = hashlib.new(algorithm)
-            else:
-                written = seen
 
         req_headers = {"User-Agent": USER_AGENT}
         req_headers.update(headers or {})
         if resumed_from:
             req_headers["Range"] = f"bytes={resumed_from}-"
+            if if_range:
+                req_headers["If-Range"] = if_range
 
         try:
             req = urllib.request.Request(url, headers=req_headers)
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 status = getattr(resp, "status", None) or resp.getcode()
                 if resumed_from and status != 206:
-                    # Server ignored Range: restart from scratch.
+                    # Range ignored, or ``If-Range`` told the server our copy is
+                    # stale: restart the whole file from scratch.
                     resumed_from = 0
                     written = 0
                     h = hashlib.new(algorithm)
@@ -250,6 +313,8 @@ def _download_http(url: str, destination: Path, algorithm: str, cap: int,
                         raise DownloadError(
                             f"{url}: declared size {total} exceeds cap {cap}")
 
+                _write_meta(part, url, resp.headers.get("ETag"),
+                            resp.headers.get("Last-Modified"))
                 mode = "ab" if resumed_from else "wb"
                 with open(part, mode) as dst:
                     while True:
@@ -265,9 +330,23 @@ def _download_http(url: str, destination: Path, algorithm: str, cap: int,
                         if progress:
                             progress(written, total)
                 return part, h.hexdigest(), written, resumed_from
+        except urllib.error.HTTPError as exc:
+            # ``HTTPError`` is also a ``URLError`` (transient); decide by code.
+            if exc.code == 416 and resumed_from:
+                # Range no longer satisfiable -> stale partial, retry fresh.
+                _discard_partial(part)
+                continue
+            if not _retryable_status(exc.code):
+                _discard_partial(part)
+                raise DownloadError(
+                    f"{url}: HTTP {exc.code} {exc.reason}") from exc
+            last_exc = exc
+            if attempt < attempts - 1:
+                time.sleep(0.5 * (2 ** attempt))
+                continue
         except DownloadError:
             # Size cap: fatal, never retried, partial removed.
-            part.unlink(missing_ok=True)
+            _discard_partial(part)
             raise
         except _TRANSIENT as exc:
             last_exc = exc

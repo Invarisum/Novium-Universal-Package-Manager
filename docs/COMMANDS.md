@@ -442,8 +442,12 @@ file (default: the URL basename). With several URLs, `-o` is a target directory
 - Verification happens **before** the destination is published, so a mismatch
   fails closed (exit `1`) and never leaves a bad file behind.
 - Downloads resume automatically from a `<dest>.part` sidecar using an HTTP
-  `Range` request; pass `--no-resume` to start clean. The partial is renamed
-  atomically on success.
+  `Range` request; the response `ETag`/`Last-Modified` is stored in a
+  `<dest>.part.meta` sidecar and replayed as `If-Range`, so a changed remote
+  object is re-fetched instead of being spliced onto a stale partial. Pass
+  `--no-resume` to start clean. The partial is renamed atomically on success.
+- Transient failures (network errors, `5xx`, `408`/`429`) retry with backoff;
+  non-retryable `4xx` statuses fail fast (exit `1`).
 - `--max-bytes` bounds each file (default `NOVIUM_MAX_DOWNLOAD_BYTES`, else
   unlimited); `--timeout` is per-attempt seconds (default 30).
 - `--stdout` streams a single URL to standard output; `--json` emits
