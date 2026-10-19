@@ -161,7 +161,8 @@ def _collect_commands(manifest_dict: dict) -> dict[str, str]:
     cmds: dict[str, str] = {}
     eco = manifest_dict.get("ecosystem", {}) or {}
     nupm = eco.get("nupm", {}) or {}
-    for key in ("build", "run", "start", "sync", "install", "stress", "test"):
+    for key in ("build", "run", "start", "sync", "install", "stress",
+                "test", "lint", "clean", "docs"):
         val = nupm.get(key, "")
         if isinstance(val, str) and val:
             cmds[f"ecosystem.nupm.{key}"] = val

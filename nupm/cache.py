@@ -7,17 +7,20 @@ Strictly follows the Novium Workspace Contract:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
+from .cas import ContentStore, hash_tree
+from .locking import FileLock
 from .manifest import SemVer
-from .security import safe_extract, safe_join, hash_file, hash_bytes
-
+from .security import hash_bytes, safe_extract, safe_join
 
 #: Canonical ``<project>/.novium/<subdir>`` for every package domain.
 #:
@@ -62,6 +65,8 @@ class PackageCache:
         self.root = self._resolve_cache_root(custom_root)
         self.downloads_dir = self.root / "downloads"
         self.packages_dir = self.root / "packages"
+        self.lock_path = self.root / ".novium-cache.lock"
+        self.content = ContentStore(self.root)
         self._init_dirs()
 
     @staticmethod
@@ -101,7 +106,7 @@ class PackageCache:
         p = self.package_path(name, version, kind)
         return p.is_dir() and (p / ".novium-package.json").is_file()
 
-    def get(self, name: str, version: str | SemVer, kind: str = "lang") -> Optional[CachedPackage]:
+    def get(self, name: str, version: str | SemVer, kind: str = "lang") -> CachedPackage | None:
         p = self.package_path(name, version, kind)
         meta_file = p / ".novium-package.json"
         if not meta_file.is_file():
@@ -128,22 +133,33 @@ class PackageCache:
         metadata: dict[str, Any] | None = None,
         checksum: str = "",
     ) -> CachedPackage:
-        """Extract and store a package zip into cache atomically."""
+        """Extract a package zip into the content store and link it into place.
+
+        The extracted tree is content-addressed (one copy globally) and
+        hardlinked into this package's store directory.
+        """
         dest = self.package_path(name, version, kind)
-        if dest.exists():
-            shutil.rmtree(dest, ignore_errors=True)
+        with FileLock(self.lock_path):
+            tmp = Path(tempfile.mkdtemp(prefix="nupm-cas-", dir=self.root))
+            try:
+                safe_extract(archive_data, tmp)
+                digest = self.content.put_tree(tmp)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
 
-        dest.mkdir(parents=True, exist_ok=True)
-        safe_extract(archive_data, dest)
+            if dest.exists():
+                shutil.rmtree(dest, ignore_errors=True)
+            self.content.link_into(dest, digest)
 
-        meta = metadata.copy() if metadata else {}
-        meta["name"] = name
-        meta["version"] = str(version)
-        meta["kind"] = kind
-        meta["checksum"] = checksum or hash_bytes(archive_data)
+            meta = metadata.copy() if metadata else {}
+            meta["name"] = name
+            meta["version"] = str(version)
+            meta["kind"] = kind
+            meta["checksum"] = checksum or hash_bytes(archive_data)
+            meta["contentHash"] = digest
 
-        meta_path = dest / ".novium-package.json"
-        meta_path.write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            meta_path = dest / ".novium-package.json"
+            meta_path.write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
         return CachedPackage(
             name=name,
@@ -162,21 +178,24 @@ class PackageCache:
         kind: str = "lang",
         metadata: dict[str, Any] | None = None,
     ) -> CachedPackage:
-        """Copy a local directory into cache."""
+        """Content-address a local directory and hardlink it into the store."""
         dest = self.package_path(name, version, kind)
-        if dest.exists():
-            shutil.rmtree(dest, ignore_errors=True)
+        with FileLock(self.lock_path):
+            digest = self.content.put_tree(source_dir)
 
-        shutil.copytree(source_dir, dest, ignore=shutil.ignore_patterns(".git", "__pycache__", "build", "target"))
+            if dest.exists():
+                shutil.rmtree(dest, ignore_errors=True)
+            self.content.link_into(dest, digest)
 
-        meta = metadata.copy() if metadata else {}
-        meta["name"] = name
-        meta["version"] = str(version)
-        meta["kind"] = kind
-        meta["checksum"] = meta.get("checksum", "local-dev")
+            meta = metadata.copy() if metadata else {}
+            meta["name"] = name
+            meta["version"] = str(version)
+            meta["kind"] = kind
+            meta["checksum"] = meta.get("checksum", "local-dev")
+            meta["contentHash"] = digest
 
-        meta_path = dest / ".novium-package.json"
-        meta_path.write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            meta_path = dest / ".novium-package.json"
+            meta_path.write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
         return CachedPackage(
             name=name,
@@ -236,49 +255,110 @@ class PackageCache:
             label = f"{p.kind}:{p.name}@{p.version}"
             try:
                 meta = p.metadata or {}
+                content_hash = str(meta.get("contentHash", ""))
+                if content_hash:
+                    # Content-addressed store: re-hash the tree and compare to
+                    # the recorded digest — a true integrity check.
+                    if hash_tree(p.path) == content_hash:
+                        ok.append(label)
+                    else:
+                        corrupt.append(f"{label}: content hash mismatch")
+                    continue
                 recorded = str(meta.get("checksum", ""))
                 if not recorded or recorded == "local-dev":
                     missing_meta.append(label)
                     continue
-                # Archives stored via store_archive keep payload bytes out of the
-                # metadata; re-hash the extracted tree deterministically instead.
-                digest = self.hash_tree(p.path)
+                # Legacy store: recorded the *archive* hash, not the tree hash,
+                # so a tree mismatch means "cannot re-verify", not corruption.
+                digest = hash_tree(p.path)
                 if digest == recorded.lower() or recorded.lower() == "local-dev":
                     ok.append(label)
                 else:
-                    # store_archive records the *archive* hash, not the tree hash,
-                    # so a mismatch here means "cannot re-verify from tree" rather
-                    # than corruption. Report honestly instead of crying wolf.
                     missing_meta.append(f"{label} (archive-hash; tree re-hash differs)")
             except Exception as exc:
                 corrupt.append(f"{label}: {exc}")
         return {"ok": ok, "corrupt": corrupt, "missing_meta": missing_meta}
 
+    def verify_objects(self) -> dict[str, list[str]]:
+        """Re-hash every content object; report any whose digest drifted."""
+        return self.content.verify()
+
+    def gc(self, dry_run: bool = False) -> dict[str, Any]:
+        """Mark-and-sweep the content store against cached-package references.
+
+        An object is kept when some cached package's ``.novium-package.json``
+        records it as its ``contentHash``. Orphans (removed packages, aborted
+        installs) are pruned. Hardlinked project stores are unaffected — their
+        files survive on their own links.
+        """
+        referenced: set[str] = set()
+        if self.packages_dir.exists():
+            for meta_file in self.packages_dir.rglob(".novium-package.json"):
+                with contextlib.suppress(OSError, json.JSONDecodeError):
+                    data = json.loads(meta_file.read_text(encoding="utf-8"))
+                    digest = str(data.get("contentHash", ""))
+                    if digest:
+                        referenced.add(digest.lower())
+        with FileLock(self.lock_path):
+            return self.content.prune(referenced, dry_run=dry_run)
+
+    def export_archive(self, out_path: Path | str) -> Path:
+        """Write the whole cache (packages + objects) to a gzip tarball.
+
+        Seeds a hermetic/offline CI cache: import it on the build host, then
+        install with ``--offline``/``--frozen`` and touch no network.
+        """
+        import tarfile
+
+        out = Path(out_path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with FileLock(self.lock_path), tarfile.open(out, "w:gz") as tar:
+            for sub in ("packages", "objects"):
+                d = self.root / sub
+                if d.is_dir():
+                    tar.add(d, arcname=sub)
+        return out
+
+    def import_archive(self, path: Path | str) -> dict[str, int]:
+        """Extract a cache tarball into this cache root; return entry counts.
+
+        Members are confined to ``packages/`` and ``objects/`` (no absolute or
+        ``..`` paths), so a hostile archive cannot escape the cache root.
+        """
+        import tarfile
+
+        src = Path(path)
+        if not src.is_file():
+            raise FileNotFoundError(f"cache archive not found: {src}")
+        with FileLock(self.lock_path), tarfile.open(src, "r:*") as tar:
+            for member in tar.getmembers():
+                parts = [p for p in member.name.replace("\\", "/").split("/")
+                         if p not in ("", ".")]
+                if not parts or parts[0] not in ("packages", "objects") or ".." in parts:
+                    raise ValueError(f"refusing unsafe archive member: {member.name}")
+            try:
+                tar.extractall(self.root, filter="data")  # Python >= 3.12
+            except TypeError:  # pragma: no cover - older interpreters
+                tar.extractall(self.root)
+        return {"packages": len(self.list_packages()),
+                "objects": len(self.content.iter_objects())}
+
     @staticmethod
     def hash_tree(root: Path) -> str:
-        """Deterministic SHA-256 over a directory tree (sorted relpaths + bytes)."""
-        import hashlib
-
-        h = hashlib.sha256()
-        base = Path(root).resolve()
-        files = sorted((p for p in base.rglob("*") if p.is_file()),
-                       key=lambda p: p.relative_to(base).as_posix())
-        for f in files:
-            rel = f.relative_to(base).as_posix()
-            if rel == ".novium-package.json":
-                continue
-            h.update(rel.encode("utf-8") + b"\x00")
-            with open(f, "rb") as fh:
-                while chunk := fh.read(65536):
-                    h.update(chunk)
-            h.update(b"\x00")
-        return h.hexdigest()
+        """Deterministic SHA-256 over a directory tree (see :func:`nupm.cas.hash_tree`)."""
+        return hash_tree(root)
 
     def clean(self) -> int:
-        """Remove all cached packages and downloaded archives."""
+        """Remove cached packages, content objects and downloaded archives."""
         count = 0
         if self.packages_dir.exists():
             for item in self.packages_dir.iterdir():
+                if item.is_dir():
+                    shutil.rmtree(item, ignore_errors=True)
+                    count += 1
+        objects_root = self.content.objects_dir.parent
+        if objects_root.exists():
+            for item in objects_root.iterdir():
                 if item.is_dir():
                     shutil.rmtree(item, ignore_errors=True)
                     count += 1

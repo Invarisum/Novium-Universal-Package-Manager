@@ -1,17 +1,25 @@
 """Smart build/run + self-update engine for NUPM (part 1: sync + plans)."""
 from __future__ import annotations
-import hashlib, json, os, subprocess, sys
-from pathlib import Path
-from typing import Any, Optional
 
-def _manifest_path(project_dir: Path) -> Optional[Path]:
+import contextlib
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+
+def _manifest_path(project_dir: Path) -> Path | None:
     for cand in ("novium.json", "nupm.json"):
         p = project_dir / cand
         if p.is_file():
             return p
     return None
 
-def _lock_path(project_dir: Path) -> Optional[Path]:
+def _lock_path(project_dir: Path) -> Path | None:
     for cand in ("novium.lock.json", "novium.lock", "nupm.lock.json"):
         p = project_dir / cand
         if p.is_file():
@@ -64,13 +72,11 @@ def stamp_lockfile(project_dir: Path) -> None:
             tmp = Path(tf.name)
         tmp.replace(lp)
     except Exception:
-        try:
+        with contextlib.suppress(Exception):
             tmp.unlink(missing_ok=True)  # type: ignore[possibly-undefined]
-        except Exception:
-            pass
 
 def ensure_synced(project_dir: Path, registry_url: str = "") -> int:
-    from .cli import execute_install
+    from .install import execute_install
     need, reason = needs_sync(project_dir)
     if not need:
         return 0
@@ -88,6 +94,30 @@ def _load_manifest_dict(project_dir: Path) -> dict[str, Any]:
         except Exception:
             return {}
     return {}
+
+
+#: Task name -> manifest ``ecosystem.nupm`` keys that can satisfy it.
+TASK_ALIASES: dict[str, tuple[str, ...]] = {
+    "run": ("run", "start"),
+    "test": ("test", "stress"),
+}
+
+
+def declared_task(project_dir: Path, task: str) -> str:
+    """Return a manifest-declared task command (``ecosystem.nupm.<task>``).
+
+    Supports per-project/workspace-member dispatch for ``build``, ``run``,
+    ``sync``, ``poll``, ``test``, ``stress``, ``lint``, ``clean`` and ``docs``.
+    """
+    m = _load_manifest_dict(project_dir)
+    eco_nupm = (m.get("ecosystem", {}) or {}).get("nupm", {}) or {}
+    if not isinstance(eco_nupm, dict):
+        return ""
+    for key in TASK_ALIASES.get(task, (task,)):
+        val = eco_nupm.get(key, "")
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return ""
 
 def detect_run_plan(project_dir: Path) -> dict[str, Any]:
     m = _load_manifest_dict(project_dir)
@@ -113,11 +143,66 @@ def detect_run_plan(project_dir: Path) -> dict[str, Any]:
         plan["system"] = "novium-lang"
     return plan
 
-def _run_shell(cmd: str, cwd: Path) -> int:
+def _nupm_launcher_argv() -> list[str] | None:
+    """Return an argv that re-invokes this NUPM, or ``None`` when unknown."""
+    found = shutil.which("nupm")
+    if found:
+        return [found]
+    # Source checkout: the launcher scripts sit beside the ``nupm`` package.
+    pkg_dir = Path(__file__).resolve().parent
+    for cand in (pkg_dir.parent / "novium-upm.py", pkg_dir.parent / "nupm.py"):
+        if cand.is_file():
+            return [sys.executable, str(cand)]
+    return None
+
+
+def ensure_nupm_launcher() -> str:
+    """Make ``nupm`` resolvable on ``PATH`` for member-declared commands.
+
+    Workspace members declare build/run commands such as
+    ``nupm workspace build``. When NUPM is itself only run from a source
+    checkout (no installed console script) those calls would fail with
+    "not recognized". We materialise a small ``nupm`` shim into a stable user
+    bin dir and return that dir so callers can prepend it to ``PATH``. Returns
+    ``""`` when nothing needs doing (already on PATH, or no launcher found).
+    """
+    if shutil.which("nupm"):
+        return ""
+    argv = _nupm_launcher_argv()
+    if not argv:
+        return ""
+    try:
+        from .cache import PackageCache
+        bindir = PackageCache.default_cache_root().parent / "bin"
+        bindir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return ""
+    try:
+        if os.name == "nt":
+            body = "@echo off\r\n" + " ".join(f'"{a}"' for a in argv) + " %*\r\n"
+            for name in ("nupm.cmd", "nupm.bat"):
+                shim = bindir / name
+                if not shim.is_file():
+                    shim.write_text(body, encoding="utf-8")
+        else:
+            import shlex
+            body = ("#!/bin/sh\nexec "
+                    + " ".join(shlex.quote(a) for a in argv) + ' "$@"\n')
+            shim = bindir / "nupm"
+            if not shim.is_file():
+                shim.write_text(body, encoding="utf-8")
+                shim.chmod(0o755)
+    except OSError:
+        return ""
+    return str(bindir)
+
+
+def _run_shell(cmd: str, cwd: Path, env: dict[str, str] | None = None) -> int:
     """Execute a manifest-declared command with v1.0 hardening.
 
     Rejects NUL bytes, embedded newlines and oversized commands; enforces a
     wall-clock timeout (NOVIUM_CMD_TIMEOUT, default 600s, clamped 10..86400).
+    ``env`` (optional) runs the command inside an isolated environment.
     """
     if not isinstance(cmd, str) or not cmd.strip():
         print("nupm: empty command rejected", file=sys.stderr)
@@ -137,9 +222,14 @@ def _run_shell(cmd: str, cwd: Path) -> int:
         timeout = 600
     timeout = max(10, min(timeout, 86400))
     print(f"$ {cmd}")
+    shim_dir = ensure_nupm_launcher()
+    if shim_dir:
+        base = dict(env) if env is not None else dict(os.environ)
+        base["PATH"] = shim_dir + os.pathsep + base.get("PATH", "")
+        env = base
     try:
         return subprocess.run(cmd, cwd=cwd, shell=True,
-                              timeout=timeout).returncode
+                              timeout=timeout, env=env).returncode
     except subprocess.TimeoutExpired:
         print(f"nupm: command timed out after {timeout}s", file=sys.stderr)
         return 124

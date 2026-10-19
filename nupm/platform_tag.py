@@ -25,8 +25,8 @@ from __future__ import annotations
 
 import platform as _platform
 import sys
-from dataclasses import dataclass, field
-from typing import Any, Optional
+from dataclasses import dataclass
+from typing import Any
 
 #: Platform tag that matches every host (pure-Python / universal binary).
 UNIVERSAL_TAG = "any"
@@ -164,7 +164,7 @@ def _artifact_tags(artifact: dict[str, Any]) -> set[str]:
     return tags
 
 
-def match_artifact(artifact: dict[str, Any], host: set[str]) -> Optional[ArtifactMatch]:
+def match_artifact(artifact: dict[str, Any], host: set[str]) -> ArtifactMatch | None:
     """Score a single artifact against the host tag set (``None`` = unusable)."""
     kind = _kind_of(artifact)
     if kind == SDIST:
@@ -204,7 +204,7 @@ def select_artifact(
     artifacts: list[dict[str, Any]] | None,
     host: set[str] | None = None,
     allow_source: bool = True,
-) -> Optional[ArtifactMatch]:
+) -> ArtifactMatch | None:
     """Choose the best artifact for the host.
 
     Priority: exact platform binary/wheel > universal wheel > source distribution
@@ -213,7 +213,7 @@ def select_artifact(
     if not artifacts:
         return None
     tags = host if host is not None else host_tags()
-    best: Optional[ArtifactMatch] = None
+    best: ArtifactMatch | None = None
     for art in artifacts:
         if not isinstance(art, dict):
             continue

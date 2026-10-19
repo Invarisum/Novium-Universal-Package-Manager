@@ -1,7 +1,8 @@
+import tempfile
 import unittest
 from pathlib import Path
-import tempfile
-from nupm.manifest import SemVer, VersionConstraint, NoviumManifest, DependencySpec
+
+from nupm.manifest import NoviumManifest, SemVer, VersionConstraint
 
 
 class TestManifest(unittest.TestCase):

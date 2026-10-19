@@ -7,8 +7,8 @@ from pathlib import Path
 
 from nupm.cli import main
 from nupm.manifest import NoviumManifest
-from nupm.smart import detect_run_plan, manifest_fingerprint, needs_sync, stamp_lockfile
 from nupm.selfupdate import _current_version, _parse_ver, check_self_update
+from nupm.smart import detect_run_plan, manifest_fingerprint, needs_sync, stamp_lockfile
 
 
 class TestSmartSync(unittest.TestCase):

@@ -1,12 +1,35 @@
 """Smart build + run actions (auto-sync deps first)."""
 from __future__ import annotations
-import subprocess, sys
+
+import json
+import subprocess
+import sys
 from pathlib import Path
+
+
+def _isolated_env(project_dir: Path, use_env: bool) -> dict[str, str] | None:
+    """Return the project's isolated environment, or None if unavailable.
+
+    Uses the descriptor materialized by ``nupm env create`` (``.novium/env``);
+    when absent, callers fall back to the ambient process environment.
+    """
+    if not use_env:
+        return None
+    try:
+        from .env import DESCRIPTOR_NAME, EnvironmentManager, apply_to_environ
+        env_json = EnvironmentManager(project_dir).env_dir / DESCRIPTOR_NAME
+        if not env_json.is_file():
+            return None
+        descriptor = json.loads(env_json.read_text(encoding="utf-8"))
+        return apply_to_environ(descriptor)
+    except Exception:
+        return None
+
 
 def do_build(project_dir: Path, profile: str = "release", registry_url: str = "",
              no_sync: bool = False) -> int:
-    from .smart import ensure_synced, detect_run_plan, stamp_lockfile, _run_shell
     from .builders import ProjectBuilder
+    from .smart import _run_shell, detect_run_plan, ensure_synced, stamp_lockfile
     if profile not in ("release", "debug"):
         print(f"nupm b: invalid profile {profile!r} (use 'release' or 'debug')",
               file=sys.stderr)
@@ -39,13 +62,16 @@ def _python_entry(project_dir: Path, extra: list[str]):
     return [sys.executable, "-m", m.get("name", "app"), *extra]
 
 def do_run(project_dir: Path, extra_args: list[str] | None = None,
-           registry_url: str = "", no_sync: bool = False) -> int:
-    from .smart import ensure_synced, detect_run_plan, _run_shell
+           registry_url: str = "", no_sync: bool = False, use_env: bool = True) -> int:
+    from .smart import _run_shell, detect_run_plan, ensure_synced
     extra_args = extra_args or []
     if not no_sync:
         rc = ensure_synced(project_dir, registry_url)
         if rc != 0:
             return rc
+    child_env = _isolated_env(project_dir, use_env)
+    if child_env is not None:
+        print("nupm r: using isolated environment (.novium/env)")
     plan = detect_run_plan(project_dir)
     if plan.get("run_cmd"):
         base = plan["run_cmd"]
@@ -56,21 +82,21 @@ def do_run(project_dir: Path, extra_args: list[str] | None = None,
             except ValueError as exc:
                 print(f"nupm r: rejected argument: {exc}", file=sys.stderr)
                 return 2
-        return _run_shell(base, project_dir)
+        return _run_shell(base, project_dir, env=child_env)
     system = plan.get("system", "")
     try:
         if system == "python":
             cmd = _python_entry(project_dir, extra_args)
             print(f"$ {' '.join(cmd)}")
-            return subprocess.run(cmd, cwd=project_dir).returncode
+            return subprocess.run(cmd, cwd=project_dir, env=child_env).returncode
         if system == "go":
             cmd = ["go", "run", ".", *extra_args]
             print(f"$ {' '.join(cmd)}")
-            return subprocess.run(cmd, cwd=project_dir).returncode
+            return subprocess.run(cmd, cwd=project_dir, env=child_env).returncode
         if system == "cargo":
             cmd = ["cargo", "run", "--release", *extra_args]
             print(f"$ {' '.join(cmd)}")
-            return subprocess.run(cmd, cwd=project_dir).returncode
+            return subprocess.run(cmd, cwd=project_dir, env=child_env).returncode
         if system == "cmake":
             from .builders import ProjectBuilder
             res = ProjectBuilder.build(project_dir, profile="release")
@@ -94,7 +120,7 @@ def do_run(project_dir: Path, extra_args: list[str] | None = None,
                              reverse=True)[0]
                 cmd = [str(exe), *extra_args]
                 print(f"$ {' '.join(cmd)}")
-                return subprocess.run(cmd, cwd=project_dir).returncode
+                return subprocess.run(cmd, cwd=project_dir, env=child_env).returncode
             print("nupm r: built, no .exe under build/ - set ecosystem.nupm.run")
             return 0
     except Exception as exc:

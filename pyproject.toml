@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "novium-upm"
-version = "1.1.0"
-description = "Novium Universal Package Manager v1.1 for the entire Novium software stack"
+version = "1.0.0"
+description = "Novium Universal Package Manager v1.0 for the entire Novium software stack"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 authors = [{ name = "Novium Core Engineering", email = "core@novium.org" }]
 license = { text = "MIT" }
 keywords = ["novium", "package-manager", "ai-compiler", "runtime", "emulator", "rag", "agents"]
@@ -16,9 +16,52 @@ keywords = ["novium", "package-manager", "ai-compiler", "runtime", "emulator", "
 nupm = "nupm.cli:main"
 novium-upm = "nupm.cli:main"
 
+[project.optional-dependencies]
+# Supply-chain signing (Ed25519 index/package signatures + TOFU trust store).
+signing = ["cryptography>=41"]
+# Development & CI gates.
+dev = ["ruff>=0.6", "mypy>=1.10", "coverage[toml]>=7", "hypothesis>=6", "pre-commit>=3"]
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["nupm*"]
 
 [tool.setuptools.package-data]
-nupm = ["bridge/*.h"]
+nupm = ["bridge/*.h", "py.typed"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+extend-exclude = ["examples", "build", ".novium"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "C4", "SIM", "RUF"]
+ignore = [
+    "E501",    # line length is enforced by the formatter, not the linter
+    "B008",    # argparse/Path defaults are intentional
+    "SIM108",  # ternaries are not always clearer
+    "RUF012",  # mutable class attrs are fine here
+]
+
+[tool.ruff.lint.per-file-ignores]
+"nupm/__init__.py" = ["E402"]  # re-exports intentionally follow PackageError
+"tests/*" = ["E402", "RUF059", "F841", "RUF100"]
+
+[tool.mypy]
+python_version = "3.10"
+files = ["nupm"]
+ignore_missing_imports = true
+warn_redundant_casts = true
+warn_unused_configs = true
+
+[tool.coverage.run]
+source = ["nupm"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+# Floor kept conservative so a coverage run never flakes across the Python
+# 3.10–3.13 CI matrix; raise it as the suite grows.
+fail_under = 74
+exclude_lines = ["pragma: no cover", "if TYPE_CHECKING:", "raise NotImplementedError"]

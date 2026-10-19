@@ -94,6 +94,115 @@ building from source deterministically.
 - Source fallback is explicit (`--source`/`--no-source`) and never silent about
   failure.
 
+## Cross-cutting — Supply chain & integrity (`nupm/signing.py`, `nupm/registry.py`)
+
+**Guarantee:** an artifact that reaches an install path has been authenticated
+end-to-end when the consumer asks for it, and a signature failure is *fatal*.
+
+**Invariants**
+- Trust flows from a **signed registry index**: the signature covers a canonical
+  JSON serialization of every package's `sha256`, so the catalog (and therefore
+  each downloaded archive's hash) is tamper-evident.
+- `--require-signature` **fails closed** — an unsigned/invalid index raises
+  `RegistrySignatureError`, which `_load_registry_index` re-raises rather than
+  degrading to the cache (`tests/test_signing.py::TestRegistryFailClosed`).
+- A per-package `signature` is verified when present (defense-in-depth); the
+  index signature is the authority, so packages need not carry their own.
+- The `TrustStore` is **TOFU**: the first key for a publisher is pinned and a
+  later key change is refused unless explicitly trusted (`keygen`/`sign-index`/
+  `trust`). A legitimate rotation is an explicit, audited action
+  (`TrustStore.rotate_publisher` / `nupm trust rotate`) that **will not**
+  establish a pin for an unknown publisher — rotation can never bootstrap trust
+  it did not already have (`tests/test_signing.py`).
+- Downloads are size-bounded and retried; cache and registry writes are
+  advisory-locked (`nupm/locking.py`) and atomic.
+
+Signing is optional (`nupm[signing]`); without `cryptography` NUPM degrades
+cleanly to checksum-only verification.
+
+## Cross-cutting — Content-addressed store & provenance (`nupm/cas.py`, `nupm/sbom.py`)
+
+**Guarantee:** identical package content is stored once globally and shared by
+hardlink, and the resolved dependency set can be exported as a reproducible,
+standards-based SBOM.
+
+**Invariants**
+- `ContentStore` addresses extracted trees by `hash_tree()` (deterministic
+  sorted-relpath SHA-256). `put_tree` is idempotent and atomic (private temp +
+  rename); `link_into` hardlinks every file and transparently falls back to a
+  byte copy when linking is impossible (cross-volume/non-NTFS).
+- Objects are immutable by convention and written under the cache `FileLock`,
+  so concurrent installs cannot corrupt or half-write one
+  (`tests/test_cas.py`).
+- Store directories record `contentHash`, so `nupm cache verify` can re-hash the
+  tree and *detect* tampering rather than only checking a checksum is present.
+- `nupm sbom` derives a **CycloneDX 1.5** or **SPDX 2.3** document from the
+  lockfile; the serial/nonce is a deterministic hash of the pins (no random
+  UUID, no timestamp unless `--timestamp`), so the SBOM is byte-reproducible and
+  diffable. `--workspace` merges per-member documents into one, linking members
+  from a workspace root; `licenses --allow/--deny` gates a license policy over
+  the same inventory (`tests/test_sbom.py`).
+- `ContentStore.prune()` / `PackageCache.gc()` implement mark-and-sweep GC:
+  objects referenced by no store's `contentHash` (and incomplete `.tmp-*`
+  fetches) are removed, with a `--dry-run` preview (`tests/test_cas.py`).
+
+## Cross-cutting — Hermetic installs & vulnerability audit (`nupm/install.py`, `nupm/audit.py`)
+
+**Guarantee:** the resolved set can be installed with no re-resolution and no
+network, and every locked package is checked against offline advisory data.
+
+**Invariants**
+- `nupm install --frozen` rebuilds the plan straight from the lockfile in
+  dependency order (`_nodes_from_lock`) and performs **no** re-resolution; it
+  refuses to run when `_frozen_problems()` finds manifest drift (fingerprint or
+  `contentHash` mismatch, or a declared dependency absent from the lock).
+- `--offline` skips the registry index and every fetch; the install fails loudly
+  on any artifact not already in the cache (`NOVIUM_FROZEN` / `NOVIUM_OFFLINE`
+  are honoured too). `--frozen --offline` together are hermetic.
+- `nupm/audit.py` matches locked packages against bundled advisory records
+  (OSV-inspired) plus any supplied via `--advisories`/`NOVIUM_ADVISORIES`, using
+  the same `VersionConstraint` matcher as resolution; a match fails the audit
+  (`tests/test_audit.py`).
+
+## Infrastructure as Code
+
+The dev/CI environment is declared in `pixi.toml`, `pyproject.toml`,
+`docker-compose.yml` and `Dockerfile`. It is **validated in-tree** by
+`nupm/harden.py::audit_iac()` (run as part of `nupm h`) and by
+`tests/test_iac.py`, so the IaC is machine-checked even where the `pixi` and
+`docker` binaries are absent. The checks assert required structure and keep the
+`pixi.toml` and `pyproject.toml` versions in lockstep; `docker compose config`
+remains the authoritative Docker check when available.
+
+## Module layout
+
+The CLI is split so the install core has no dependency on argparse:
+
+- `nupm/cli.py` — argparse front-end (`main`), re-exports `execute_install`,
+  `parse_package_spec` and every `cmd_*` for backwards compatibility.
+- `nupm/commands.py` — one `cmd_*` handler per subcommand.
+- `nupm/install.py` — the engine: `execute_install` plus artifact selection and
+  the registry-index loader. `nupm/smart.py` and the `b`/`r`/`t` actions call
+  it directly.
+- `nupm/cas.py` — content-addressed object store (`hash_tree`, `ContentStore`)
+  used by `nupm/cache.py`; `nupm/sbom.py` — CycloneDX/SPDX SBOM + license
+  inventory & policy; `nupm/audit.py` — offline advisory scan;
+  `nupm/signing.py` — Ed25519 + TOFU trust store.
+
+Version has a **single source of truth**: `nupm.__version__` is read from the
+installed distribution metadata (`importlib.metadata`) with a fallback for
+source checkouts; `pyproject.toml` is the canonical declaration (kept in
+lockstep with `pixi.toml` by `tests/test_iac.py`).
+
+Static quality gates: `ruff` (lint), `mypy` (`nupm` package) and `coverage`,
+all configured in `pyproject.toml` and enforced by `.github/workflows/ci.yml`;
+`.pre-commit-config.yaml` reproduces the same gates as local commit/push hooks.
+
+**Transactional installs.** `nupm add` applies the new requirement to an
+in-memory manifest, resolves and installs, and only then writes `novium.json`
+and the lockfile (`nupm/install.py`). A failure at any earlier step leaves the
+on-disk manifest unchanged — manifests are never partially edited.
+
 ## Adding a pillar-conformant feature
 
 1. New package domain? Add it to `LOCAL_STORE_DIRS` **and** register a handler;

@@ -1,0 +1,40 @@
+# Local pre-commit hooks that run the *same* gates as CI, using the tools from
+# the `dev` extra (no network install of hook environments required):
+#     python -m pip install -e ".[dev,signing]"
+#     pre-commit install
+minimum_pre_commit_version: "3.0.0"
+default_language_version:
+  python: python3
+
+repos:
+  - repo: local
+    hooks:
+      - id: ruff
+        name: ruff (lint)
+        entry: python -m ruff check --force-exclude
+        language: system
+        types: [python]
+      - id: mypy
+        name: mypy (nupm package)
+        entry: python -m mypy
+        language: system
+        pass_filenames: false
+        files: ^nupm/
+      - id: lock-verify
+        name: lockfile integrity
+        entry: python novium-upm.py lock verify
+        language: system
+        pass_filenames: false
+        files: ^novium\.lock\.json$
+      - id: harden
+        name: hardening gate
+        entry: python novium-upm.py h --path . --no-workspace
+        language: system
+        pass_filenames: false
+        stages: [pre-push]
+      - id: tests
+        name: unittest suite
+        entry: python -m unittest discover -s tests
+        language: system
+        pass_filenames: false
+        stages: [pre-push]

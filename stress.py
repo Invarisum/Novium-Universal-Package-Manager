@@ -1,5 +1,6 @@
 """Per-folder stress entry: `python stress.py [tier] [extra...]` delegates to the Universal Stress Framework."""
 from __future__ import annotations
+
 import os
 import sys
 from pathlib import Path

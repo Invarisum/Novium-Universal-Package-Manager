@@ -1,4 +1,5 @@
 import unittest
+
 from nupm.manifest import DependencySpec, SemVer
 from nupm.resolver import DependencyResolver, ResolverError
 

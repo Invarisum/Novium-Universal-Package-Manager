@@ -1,6 +1,6 @@
 """Cryptographic and deterministic lockfile (novium.lock.json) for NUPM.
 
-v1.1 makes the lockfile *byte-reproducible* and self-verifying:
+v1.0 makes the lockfile *byte-reproducible* and self-verifying:
 
 * ``contentHash`` — a sha256 over the resolved pins only (package name, version,
   kind, source, checksum, dependencies, options). It deliberately **excludes**
@@ -26,11 +26,10 @@ import os
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from .manifest import SemVer
 from .platform_tag import host_arch, host_platform, python_tag
-
 
 LOCKFILE_NAMES = ["novium.lock.json", "novium.lock", "nupm.lock.json"]
 
@@ -116,9 +115,7 @@ class Lockfile:
             return flag
         if os.environ.get("NOVIUM_LOCK_DETERMINISTIC", "") == "1":
             return True
-        if os.environ.get("NOVIUM_LOCK_TIMESTAMP", "") == "1":
-            return False
-        return True
+        return os.environ.get("NOVIUM_LOCK_TIMESTAMP", "") != "1"
 
     def to_json(self, indent: int = 2, reproducible: bool | None = None) -> str:
         return json.dumps(self.to_dict(reproducible), indent=indent, sort_keys=True) + "\n"
@@ -172,7 +169,7 @@ class Lockfile:
         )
 
     @classmethod
-    def load(cls, file_or_dir: Path | str) -> Optional[Lockfile]:
+    def load(cls, file_or_dir: Path | str) -> Lockfile | None:
         p = Path(file_or_dir).resolve()
         if p.is_dir():
             for name in LOCKFILE_NAMES:

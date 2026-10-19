@@ -1,6 +1,6 @@
 """Topological and SemVer dependency resolver for NUPM across all stack domains.
 
-Since v1.1 the resolution itself is delegated to :mod:`nupm.solver`, which
+Since v1.0 the resolution itself is delegated to :mod:`nupm.solver`, which
 performs depth-first search with chronological backtracking. This module keeps
 the long-standing public surface (``DependencyResolver``, ``ResolvedNode``,
 ``ResolutionPlan``, ``ResolverError``, ``node_key``) so callers and tests are
@@ -12,11 +12,12 @@ can coexist; plain-name lookups keep working for single-domain graphs.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Any
 
 from .manifest import DependencySpec, SemVer
-from .solver import SolveResult, SolverError, SolvedPackage, node_key, solve
+from .solver import SolvedPackage, SolverError, SolveResult, node_key, solve
 
 
 class ResolverError(RuntimeError):
@@ -47,13 +48,13 @@ class ResolutionPlan:
     #: human-readable provenance notes (multiple constraints on one package)
     notes: list[str] = field(default_factory=list)
 
-    def by_name(self, name: str) -> Optional[ResolvedNode]:
+    def by_name(self, name: str) -> ResolvedNode | None:
         for n in self.nodes:
             if n.name == name:
                 return n
         return None
 
-    def by_key(self, kind: str, name: str) -> Optional[ResolvedNode]:
+    def by_key(self, kind: str, name: str) -> ResolvedNode | None:
         want = node_key(kind, name)
         for n in self.nodes:
             if n.key == want:

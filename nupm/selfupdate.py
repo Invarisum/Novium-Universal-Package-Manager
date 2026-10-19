@@ -6,22 +6,20 @@ Trust rules for a registry release entry (all must hold, else it is ignored):
 - NOVIUM_OFFLINE=1 disables all network/registry contact.
 """
 from __future__ import annotations
-import os, re, subprocess, sys
+
+import os
+import re
+import subprocess
+import sys
 from pathlib import Path
 
 _RELEASE_RE = re.compile(r"^v?\d+(?:\.\d+){0,3}(?:[-+][0-9A-Za-z.-]+)?$")
 
 
 def _current_version() -> str:
-    try:
-        pp = Path(__file__).resolve().parent.parent / "pyproject.toml"
-        for line in pp.read_text(encoding="utf-8").splitlines():
-            s = line.strip()
-            if s.startswith("version"):
-                return s.split("=", 1)[1].strip().strip('"').strip("'")
-    except Exception:
-        pass
-    return "1.0.0"
+    # Single source of truth: nupm.__version__ (installed metadata / pyproject).
+    from . import __version__
+    return __version__
 
 def _parse_ver(v: str) -> tuple[int, ...]:
     parts = re.findall(r"\d+", str(v))

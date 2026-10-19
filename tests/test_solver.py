@@ -1,4 +1,4 @@
-"""Tests for the v1.1 backtracking dependency solver (Pillar 1)."""
+"""Tests for the v1.0 backtracking dependency solver (Pillar 1)."""
 import unittest
 
 from nupm.manifest import DependencySpec, SemVer

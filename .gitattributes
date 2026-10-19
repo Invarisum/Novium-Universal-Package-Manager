@@ -1,0 +1,17 @@
+# Default: normalise text to LF in the repository; checkout honours core.autocrlf.
+* text=auto
+
+# Never munge binary artefacts.
+*.nupkg binary
+*.whl binary
+*.gz binary
+*.zip binary
+*.tar binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.so binary
+*.dylib binary
+*.dll binary
+*.exe binary

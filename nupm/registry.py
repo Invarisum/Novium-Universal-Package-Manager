@@ -2,36 +2,105 @@
 
 from __future__ import annotations
 
+import contextlib
 import http.server
 import json
 import os
-import shutil
 import socketserver
 import tempfile
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
+from . import __version__
+from .locking import FileLock
 from .manifest import NoviumManifest
-from .security import hash_file, safe_join, verify_checksum
+from .security import hash_file, verify_checksum
+from .signing import TrustStore, verify_index_signature, verify_package_signature
 
 
 class RegistryError(RuntimeError):
     pass
 
 
+class RegistrySignatureError(RegistryError):
+    """A signature/trust failure — always fatal, never silently degraded."""
+
+
+_USER_AGENT = f"novium-upm/{__version__}"
+#: Default HTTP timeout (seconds) for index/metadata and archive reads.
+HTTP_TIMEOUT = 30.0
+#: Transient-failure retry policy for HTTP GETs.
+HTTP_RETRIES = 3
+#: Hard caps (bytes) so a hostile/broken registry cannot exhaust memory.
+INDEX_MAX_BYTES = 64 << 20          # 64 MiB index
+DEFAULT_MAX_DOWNLOAD_BYTES = 8 << 30  # 8 GiB archive (override: NOVIUM_MAX_DOWNLOAD_BYTES)
+
+
+def _max_download_bytes() -> int:
+    raw = os.environ.get("NOVIUM_MAX_DOWNLOAD_BYTES", "")
+    if raw.isdigit():
+        return int(raw)
+    return DEFAULT_MAX_DOWNLOAD_BYTES
+
+
+def _http_get_bytes(url: str, timeout: float, max_bytes: int,
+                    retries: int = HTTP_RETRIES) -> bytes:
+    """GET ``url`` with bounded size, retries and exponential backoff.
+
+    Size is enforced against ``Content-Length`` (when advertised) and while
+    streaming. Size violations raise :class:`RegistryError` immediately and are
+    **not** retried; transient network errors are retried with backoff.
+    """
+    last_exc: Exception | None = None
+    for attempt in range(max(1, retries)):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                declared = resp.headers.get("Content-Length")
+                if declared is not None:
+                    try:
+                        if int(declared) > max_bytes:
+                            raise RegistryError(
+                                f"{url}: declared size {declared} exceeds cap {max_bytes}")
+                    except ValueError:
+                        pass
+                buf = bytearray()
+                while True:
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    buf.extend(chunk)
+                    if len(buf) > max_bytes:
+                        raise RegistryError(
+                            f"{url}: download exceeded cap {max_bytes} bytes")
+                return bytes(buf)
+        except RegistryError:
+            raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
+            last_exc = exc
+            if attempt < retries - 1:
+                time.sleep(0.5 * (2 ** attempt))
+    raise RegistryError(f"Failed to fetch {url}: {last_exc}") from last_exc
+
+
 class PackageRegistry:
     """Manages connections to local and remote package registries."""
 
-    def __init__(self, registry_url: str | None = None):
+    def __init__(self, registry_url: str | None = None,
+                 trust_store: TrustStore | None = None,
+                 require_signature: bool = False):
         self.url = registry_url or os.environ.get("NOVIUM_REGISTRY", "")
-        self._cached_index: Optional[dict[str, Any]] = None
+        self.trust_store = trust_store
+        self.require_signature = require_signature
+        self._cached_index: dict[str, Any] | None = None
 
     def load_index(self) -> dict[str, Any]:
-        """Fetch and parse registry JSON index."""
+        """Fetch and parse registry JSON index (bounded size, retried)."""
         if self._cached_index:
             return self._cached_index
 
@@ -45,14 +114,11 @@ class PackageRegistry:
             file_path = Path(urllib.request.url2pathname(parsed.path if parsed.scheme else self.url))
             if not file_path.exists():
                 raise RegistryError(f"Registry index file not found: {file_path}")
+            if file_path.stat().st_size > INDEX_MAX_BYTES:
+                raise RegistryError(f"Registry index {file_path} exceeds {INDEX_MAX_BYTES} bytes")
             content_bytes = file_path.read_bytes()
         elif parsed.scheme in ("http", "https"):
-            req = urllib.request.Request(self.url, headers={"User-Agent": "novium-upm/1.0"})
-            try:
-                with urllib.request.urlopen(req, timeout=15) as resp:
-                    content_bytes = resp.read()
-            except Exception as e:
-                raise RegistryError(f"Failed to fetch registry index from {self.url}: {e}") from e
+            content_bytes = _http_get_bytes(self.url, HTTP_TIMEOUT, INDEX_MAX_BYTES)
         else:
             raise RegistryError(f"Unsupported registry protocol: {parsed.scheme}")
 
@@ -64,6 +130,17 @@ class PackageRegistry:
         if not isinstance(data.get("packages"), dict):
             raise RegistryError("Registry index must contain a 'packages' dictionary.")
 
+        # Supply-chain gate: fail closed when a signature is required.
+        signature = data.get("signature")
+        if signature is None:
+            if self.require_signature:
+                raise RegistrySignatureError(
+                    f"registry {self.url!r} index is unsigned but --require-signature is set")
+        else:
+            ok, reason = verify_index_signature(data, self.trust_store)
+            if not ok:
+                raise RegistrySignatureError(f"registry {self.url!r} index signature rejected: {reason}")
+
         self._cached_index = data
         return data
 
@@ -72,8 +149,11 @@ class PackageRegistry:
         index = self.load_index()
         return index.get("packages", {}).get(name, {})
 
-    def download_package(self, url: str, expected_sha256: str = "") -> bytes:
-        """Download or read a package archive and verify its checksum."""
+    def download_package(self, url: str, expected_sha256: str = "",
+                         signature: Any = None) -> bytes:
+        """Download/read a package archive (bounded), verify checksum and, if
+        provided, its Ed25519 signature (fail-closed under ``require_signature``).
+        """
         parsed = urllib.parse.urlparse(url)
         payload: bytes
 
@@ -81,16 +161,25 @@ class PackageRegistry:
             p = Path(urllib.request.url2pathname(parsed.path if parsed.scheme else url))
             if not p.is_file():
                 raise RegistryError(f"Package file not found: {p}")
+            cap = _max_download_bytes()
+            if p.stat().st_size > cap:
+                raise RegistryError(f"Package file {p} exceeds cap {cap} bytes")
             payload = p.read_bytes()
         elif parsed.scheme in ("http", "https"):
-            req = urllib.request.Request(url, headers={"User-Agent": "novium-upm/1.0"})
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                payload = resp.read()
+            payload = _http_get_bytes(url, HTTP_TIMEOUT, _max_download_bytes())
         else:
             raise RegistryError(f"Unsupported download scheme: {parsed.scheme}")
 
         if expected_sha256:
             verify_checksum(payload, expected_sha256)
+
+        # A per-package signature is defense-in-depth on top of the (signed)
+        # index, which already authenticates this package's sha256. Verify it
+        # when present; the index signature is what `require_signature` gates.
+        if signature is not None:
+            ok, reason = verify_package_signature(payload, signature, self.trust_store)
+            if not ok:
+                raise RegistrySignatureError(f"package {url!r} signature rejected: {reason}")
 
         return payload
 
@@ -134,45 +223,79 @@ class PackageRegistry:
         return archive_path, meta_entry
 
     @staticmethod
-    def publish_local(project_dir: Path, registry_dir: Path, version_override: str | None = None) -> dict[str, Any]:
-        """Pack and publish to a local directory-based registry."""
+    def publish_local(project_dir: Path, registry_dir: Path, version_override: str | None = None,
+                      sign_key: str = "", publisher: str = "") -> dict[str, Any]:
+        """Pack and publish to a local directory-based registry.
+
+        The index is updated under an exclusive file lock and written
+        atomically (temp file + replace), so concurrent publishers cannot
+        corrupt ``registry.json``. With ``sign_key`` each archive is
+        additionally signed (defense-in-depth on top of the signed index).
+        """
         registry_dir = registry_dir.resolve()
         registry_dir.mkdir(parents=True, exist_ok=True)
         index_file = registry_dir / "registry.json"
+        lock_file = registry_dir / ".registry.lock"
 
-        index: dict[str, Any] = {"registry_version": "1.0", "packages": {}}
-        if index_file.is_file():
-            try:
-                index = json.loads(index_file.read_text(encoding="utf-8"))
-            except Exception:
-                pass
-
-        pkgs_dir = registry_dir / "pkgs"
-        pkgs_dir.mkdir(parents=True, exist_ok=True)
-
-        archive, meta = PackageRegistry.pack(project_dir, pkgs_dir, version_override=version_override)
+        archive, meta = PackageRegistry.pack(project_dir, registry_dir / "pkgs", version_override=version_override)
         meta["url"] = archive.as_uri()
+        if sign_key:
+            from .signing import key_id as _key_id
+            from .signing import public_from_private, sign_bytes
+            pub = public_from_private(sign_key)
+            meta["signature"] = {
+                "algo": "ed25519",
+                "key_id": _key_id(pub),
+                "publisher": publisher,
+                "public_key": pub,
+                "value": sign_bytes(archive.read_bytes(), sign_key),
+            }
 
-        pkg_name = meta["name"]
-        pkg_ver = meta["version"]
-        index.setdefault("packages", {}).setdefault(pkg_name, {})[pkg_ver] = meta
+        with FileLock(lock_file):
+            index: dict[str, Any] = {"registry_version": "1.0", "packages": {}}
+            if index_file.is_file():
+                with contextlib.suppress(Exception):
+                    index = json.loads(index_file.read_text(encoding="utf-8"))
 
-        index_file.write_text(json.dumps(index, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            index.setdefault("packages", {}).setdefault(meta["name"], {})[meta["version"]] = meta
+
+            with tempfile.NamedTemporaryFile(
+                    "w", encoding="utf-8", dir=registry_dir, delete=False) as tf:
+                tf.write(json.dumps(index, indent=2, sort_keys=True) + "\n")
+                temp_path = Path(tf.name)
+            temp_path.replace(index_file)
         return meta
 
     @staticmethod
     def serve(registry_dir: Path, host: str = "127.0.0.1", port: int = 8900) -> None:
-        """Run an embedded HTTP registry server for local development and sharing."""
-        class RegistryHTTPHandler(http.server.SimpleHTTPRequestHandler):
-            def __init__(self, *args: Any, **kwargs: Any):
-                super().__init__(*args, directory=str(registry_dir), **kwargs)
-
+        """Run a threaded HTTP registry server (directory listing disabled)."""
         print(f"Novium Universal Package Registry running at http://{host}:{port}/")
         print(f"Serving packages from {registry_dir}")
         print("Press Ctrl+C to stop.")
 
-        with socketserver.TCPServer((host, port), RegistryHTTPHandler) as httpd:
-            try:
-                httpd.serve_forever()
-            except KeyboardInterrupt:
-                pass
+        with (
+            RegistryHTTPServer((host, port), _make_registry_handler(registry_dir)) as httpd,
+            contextlib.suppress(KeyboardInterrupt),
+        ):
+            httpd.serve_forever()
+
+
+class RegistryHTTPServer(socketserver.ThreadingTCPServer):
+    """Threaded so one slow client cannot block the whole registry."""
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+def _make_registry_handler(registry_dir: Path) -> type[http.server.SimpleHTTPRequestHandler]:
+    """HTTP handler that serves files but refuses directory listings."""
+
+    class _RegistryHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *args: Any, **kwargs: Any):
+            super().__init__(*args, directory=str(registry_dir), **kwargs)
+
+        def list_directory(self, path: str | os.PathLike[str]) -> None:
+            self.send_error(403, "Directory listing disabled")
+            return None
+
+    return _RegistryHandler
+

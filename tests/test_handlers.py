@@ -225,5 +225,49 @@ class TestHandlers(unittest.TestCase):
             self.assertIn("novium-mind-core==1.0.0", content)
 
 
+class TestHandlerInstallBranches(unittest.TestCase):
+    """Exercise the cache-hit and on-disk-source branches of every handler's
+    ``install`` (the seeded lifecycle tests only cover the empty-source path)."""
+
+    @staticmethod
+    def _node(kind: str, source: str) -> ResolvedNode:
+        return ResolvedNode(
+            name=f"pkg-{kind}", version=SemVer(1, 0, 0), kind=kind,
+            source=source, checksum="c", dependencies={}, options={})
+
+    def _kinds(self):
+        from nupm.handlers import registered_handlers
+        return sorted(registered_handlers())
+
+    def test_install_copies_from_source_dir(self):
+        for kind in self._kinds():
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as td:
+                base = Path(td)
+                proj = base / "proj"
+                proj.mkdir()
+                src = base / "src"
+                src.mkdir()
+                (src / "payload.txt").write_text("hello", encoding="utf-8")
+                cache = PackageCache(custom_root=base / "cache")
+                dest = get_handler(kind).install(
+                    self._node(kind, str(src)), proj, cache)
+                self.assertTrue(dest.is_dir())
+
+    def test_install_uses_cache_hit(self):
+        for kind in self._kinds():
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as td:
+                base = Path(td)
+                proj = base / "proj"
+                proj.mkdir()
+                src = base / "src"
+                src.mkdir()
+                (src / "payload.txt").write_text("hi", encoding="utf-8")
+                cache = PackageCache(custom_root=base / "cache")
+                cache.store_directory(f"pkg-{kind}", "1.0.0", src, kind=kind)
+                dest = get_handler(kind).install(
+                    self._node(kind, ""), proj, cache)
+                self.assertTrue(dest.is_dir())
+
+
 if __name__ == "__main__":
     unittest.main()

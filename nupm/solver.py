@@ -23,8 +23,9 @@ keeps the dependency graph acyclic and makes it trivially unit-testable.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Any
 
 from .manifest import DependencySpec, SemVer, VersionConstraint
 
@@ -107,7 +108,7 @@ def _peek_kind(versions: dict[str, Any], fallback: str) -> str:
 def _available_str(versions: dict[str, Any]) -> str:
     if not isinstance(versions, dict) or not versions:
         return "[]"
-    return "[" + ", ".join(sorted(str(v) for v in versions.keys())) + "]"
+    return "[" + ", ".join(sorted(str(v) for v in versions)) + "]"
 
 
 def _explain(conflicts: list[_Conflict], lookup: LookupFn) -> str:
@@ -173,7 +174,7 @@ def solve(
         assign: dict[str, SolvedPackage],
         constraints: dict[str, list[str]],
         queue: list[tuple[str, str, DependencySpec, str, dict[str, Any]]],
-    ) -> Optional[dict[str, SolvedPackage]]:
+    ) -> dict[str, SolvedPackage] | None:
         nonlocal steps
         steps += 1
         if steps > max_steps:
@@ -210,7 +211,7 @@ def solve(
                     candidates.append((ver, meta if isinstance(meta, dict) else {}))
         elif spec.source or spec.options:
             # Local/unregistered source: synthesize a single pinned candidate.
-            ver = SemVer.parse(req if req not in ("", "*", "latest") else "1.0.0")
+            ver = SemVer.try_parse(req) or SemVer(1, 0, 0)
             candidates.append((ver, {}))
         else:
             conflicts.append(_Conflict(key, req, source_label, "not_found"))
@@ -261,7 +262,7 @@ def solve(
     except _SearchAborted:
         raise SolverError(
             f"Dependency resolution exceeded {max_steps} search steps without a "
-            f"solution — the requirement graph is likely unsatisfiable or pathological.")
+            f"solution — the requirement graph is likely unsatisfiable or pathological.") from None
 
     if assignment is None:
         raise SolverError(_explain(conflicts, lookup))
@@ -314,7 +315,7 @@ def _topo_order(assignment: dict[str, SolvedPackage]) -> list[SolvedPackage]:
 
     def visit(n: str, path: list[str]) -> None:
         if n in path:
-            cycle_str = " -> ".join(path + [n])
+            cycle_str = " -> ".join([*path, n])
             raise SolverError(
                 f"Circular dependency detected in package graph: {cycle_str}")
         if n not in visited and n in assignment:

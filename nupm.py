@@ -1,7 +1,9 @@
 """Per-folder NUPM entry: `python nupm.py b|r|t|up|i ...` (tiny commands)."""
 from __future__ import annotations
+
 import sys
 from pathlib import Path
+
 HERE = Path(__file__).resolve().parent
 def _find_upm() -> Path:
     for p in [HERE, *HERE.parents]:

@@ -7,8 +7,7 @@ import re
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
-
+from typing import Any
 
 MANIFEST_NAMES = ["novium.json", "nupm.json"]
 
@@ -18,14 +17,48 @@ _VERSION_RE = re.compile(
 )
 _NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._-]{0,255}$")
 
+#: Strict grammar for a single version token (no build metadata, optional `v`).
+_CORE_RE = re.compile(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?$")
+#: Stack release tags such as ``M4V1`` (NoviumMind) — accepted as opaque versions.
+_TAG_RE = re.compile(r"^M\d+V\d+$")
+#: One constraint atom: optional operator, then a version token.
+_ATOM_RE = re.compile(r"^(?P<op>!=|==|>=|<=|=|>|<|\^|~)?\s*(?P<ver>[^\s].*)$")
+
 
 class ManifestError(RuntimeError):
     pass
 
 
+def _prerelease_key(value: str) -> list[tuple[int, int, str]]:
+    """SemVer 2.0.0 precedence key: numeric ids rank below alphanumeric ones."""
+    key: list[tuple[int, int, str]] = []
+    for ident in value.split("."):
+        if ident.isdigit():
+            key.append((0, int(ident), ""))
+        else:
+            key.append((1, 0, ident))
+    return key
+
+
+def _cmp_prerelease(a: str, b: str) -> int:
+    ka, kb = _prerelease_key(a), _prerelease_key(b)
+    for x, y in zip(ka, kb, strict=False):
+        if x != y:
+            return -1 if x < y else 1
+    if len(ka) == len(kb):
+        return 0
+    return -1 if len(ka) < len(kb) else 1
+
+
 @dataclass
 class SemVer:
-    """Semantic versioning (major.minor.patch[-prerelease])."""
+    """Semantic version (major.minor.patch[-prerelease]).
+
+    Strictly parsed and **hashable**; prerelease precedence follows SemVer
+    2.0.0 (numeric identifiers compare numerically and rank below alphanumeric
+    ones, so ``1.0.0-9 < 1.0.0-10``). Stack tags like ``M4V1`` are accepted as
+    opaque prereleases.
+    """
     major: int = 0
     minor: int = 0
     patch: int = 0
@@ -33,16 +66,28 @@ class SemVer:
 
     @classmethod
     def parse(cls, version_str: str) -> SemVer:
-        s = str(version_str).strip().lstrip("v")
-        m = re.match(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?$", s)
-        if not m:
-            # Fallback for arbitrary release strings (e.g. M4V1)
+        s = str(version_str).strip()
+        if len(s) > 1 and s[0] in "vV" and s[1].isdigit():
+            s = s[1:]
+        if _TAG_RE.match(s):
             return cls(major=0, minor=0, patch=0, prerelease=s)
-        major = int(m.group(1))
-        minor = int(m.group(2) or 0)
-        patch = int(m.group(3) or 0)
-        prerelease = m.group(4) or ""
-        return cls(major=major, minor=minor, patch=patch, prerelease=prerelease)
+        m = _CORE_RE.match(s)
+        if not m:
+            raise ManifestError(f"Invalid version string: {version_str!r}")
+        return cls(
+            major=int(m.group(1)),
+            minor=int(m.group(2) or 0),
+            patch=int(m.group(3) or 0),
+            prerelease=m.group(4) or "",
+        )
+
+    @classmethod
+    def try_parse(cls, version_str: str) -> SemVer | None:
+        """Lenient parse for untrusted catalogs: returns None instead of raising."""
+        try:
+            return cls.parse(version_str)
+        except ManifestError:
+            return None
 
     def __str__(self) -> str:
         base = f"{self.major}.{self.minor}.{self.patch}"
@@ -60,16 +105,14 @@ class SemVer:
             return -1
         if t1 > t2:
             return 1
-        # Pre-releases have lower precedence than normal releases
-        if self.prerelease and not other.prerelease:
-            return -1
-        if not self.prerelease and other.prerelease:
+        if not self.prerelease and not other.prerelease:
+            return 0
+        # A pre-release has lower precedence than the associated release.
+        if not self.prerelease:
             return 1
-        if self.prerelease < other.prerelease:
+        if not other.prerelease:
             return -1
-        if self.prerelease > other.prerelease:
-            return 1
-        return 0
+        return _cmp_prerelease(self.prerelease, other.prerelease)
 
     def __lt__(self, other: SemVer) -> bool:
         return self.cmp(other) < 0
@@ -88,6 +131,9 @@ class SemVer:
             return False
         return self.cmp(other) == 0
 
+    def __hash__(self) -> int:
+        return hash((self.major, self.minor, self.patch, self.prerelease))
+
 
 @dataclass
 class VersionConstraint:
@@ -100,22 +146,47 @@ class VersionConstraint:
     * ``&&`` / ``,`` — conjunction (all must hold): ``>=1.0.0, <2.0.0``
     * ``||`` — disjunction (any may hold): ``^1.0.0 || ^2.0.0``
 
-    Whitespace after an operator is tolerated (``>= 1.0.0``).
+    Whitespace after an operator is tolerated (``>= 1.0.0``). Malformed atoms
+    and unsupported space-separated conjunctions (``>=1.0.0 <2.0.0``) are
+    **rejected loudly** at construction rather than silently over-matching.
     """
     raw: str
+
+    def __post_init__(self) -> None:
+        expr = str(self.raw).strip()
+        if expr in ("", "*", "latest"):
+            return
+        for alt in expr.split("||"):
+            parts = self._split_and(alt)
+            if not parts:
+                raise ManifestError(f"Empty clause in version constraint: {self.raw!r}")
+            for part in parts:
+                self._validate_atom(part)
+
+    @staticmethod
+    def _split_and(expr: str) -> list[str]:
+        return [p.strip() for p in expr.replace("&&", ",").split(",") if p.strip()]
+
+    @staticmethod
+    def _validate_atom(atom: str) -> None:
+        m = _ATOM_RE.match(atom)
+        if not m:
+            raise ManifestError(f"Invalid version constraint atom: {atom!r}")
+        ver = m.group("ver").strip()
+        if not (_CORE_RE.match(ver) or _TAG_RE.match(ver)):
+            raise ManifestError(
+                f"Invalid version in constraint {atom!r}: {ver!r} "
+                "(use ',' or '&&' to combine constraints, e.g. '>=1.0.0, <2.0.0')"
+            )
 
     def satisfies(self, version: SemVer) -> bool:
         expr = self.raw.strip()
         if expr in ("", "*", "latest"):
             return True
-        for alt in expr.split("||"):
-            if self._conjunction(alt, version):
-                return True
-        return False
+        return any(self._conjunction(alt, version) for alt in expr.split("||"))
 
     def _conjunction(self, expr: str, version: SemVer) -> bool:
-        expr = expr.replace("&&", ",")
-        parts = [p.strip() for p in expr.split(",") if p.strip()]
+        parts = self._split_and(expr)
         if not parts:
             return True
         return all(self._atom(p, version) for p in parts)

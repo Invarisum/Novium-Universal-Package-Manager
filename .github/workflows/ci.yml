@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: lint & type-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -e ".[dev,signing]"
+      - run: python -m ruff check .
+      - run: python -m mypy
+      - name: pre-commit (local hooks == CI gates)
+        run: pre-commit run --all-files --show-diff-on-failure
+
+  test:
+    name: test (${{ matrix.os }}, py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -e ".[dev,signing]"
+      - name: Test with coverage
+        run: |
+          python -m coverage run -m unittest discover -s tests
+          python -m coverage report
+      - name: Hardening gate
+        run: python novium-upm.py h --path . --no-workspace
+      - name: Lockfile integrity
+        run: python novium-upm.py lock verify
+
+  docker:
+    name: docker compose config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+
+  ci-gate:
+    name: nupm ci gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -e ".[dev,signing]"
+      - name: One-shot gate (sync/build/test/harden/lock/audit/sbom)
+        run: python novium-upm.py ci --no-build --no-test --no-workspace --json
+      - name: SBOM drift vs base (informational)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: |
+          python novium-upm.py sbom --out "$RUNNER_TEMP/head.sbom.json"
+          git worktree add "$RUNNER_TEMP/base" "${{ github.event.pull_request.base.sha }}"
+          python novium-upm.py sbom --path "$RUNNER_TEMP/base" --out "$RUNNER_TEMP/base.sbom.json"
+          python novium-upm.py sbom --diff "$RUNNER_TEMP/base.sbom.json" "$RUNNER_TEMP/head.sbom.json"
+
+  package:
+    name: build & install wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: python -m pip install --upgrade pip build
+      - run: python -m build --wheel
+      - run: python -m pip install dist/*.whl
+      - run: nupm --version
+      - name: py.typed ships in the wheel
+        run: python -c "import pathlib, nupm; assert (pathlib.Path(nupm.__file__).parent / 'py.typed').is_file()"

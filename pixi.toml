@@ -8,18 +8,23 @@
 # Install pixi: https://pixi.sh  (pixi install && pixi run test)
 [project]
 name = "novium-upm"
-version = "1.1.0"
+version = "1.0.0"
 description = "Novium Universal Package Manager — unified package, dependency and asset manager for the Novium stack"
 channels = ["conda-forge"]
 platforms = ["win-64", "linux-64", "osx-64", "osx-arm64"]
 
 [dependencies]
-python = ">=3.9"
+python = ">=3.10"
 
 [feature.dev.dependencies]
 cmake = "*"
 ninja = "*"
 tomli = "*"          # TOML reader for the IaC validator on Python < 3.11
+ruff = ">=0.6"
+mypy = ">=1.10"
+coverage = ">=7"
+hypothesis = ">=6"
+cryptography = ">=41"  # supply-chain signing tests
 
 [environments]
 default = { solve-group = "default" }
@@ -27,6 +32,10 @@ dev = { features = ["dev"], solve-group = "default" }
 
 [tasks]
 test = "python -m unittest discover -s tests -v"
+lint = "python -m ruff check ."
+type = "python -m mypy"
+coverage = "python -m coverage run -m unittest discover -s tests && python -m coverage report"
+ci = "python -m ruff check . && python -m mypy && python -m coverage run -m unittest discover -s tests && python -m coverage report"
 harden = "python novium-upm.py h --path . --no-workspace"
 manifest = "python novium-upm.py manifest --json"
 lock-verify = "python novium-upm.py lock verify"

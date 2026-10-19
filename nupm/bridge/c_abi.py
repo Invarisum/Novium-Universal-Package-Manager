@@ -5,10 +5,9 @@ from __future__ import annotations
 import ctypes
 import json
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from ..cache import PackageCache
-from ..manifest import NoviumManifest
 from ..registry import PackageRegistry
 
 # C ABI Status Codes matching novium_pkg_abi.h and libnovium_runtime

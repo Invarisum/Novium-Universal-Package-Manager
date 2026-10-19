@@ -1,0 +1,1639 @@
+"""Per-subcommand handlers for the NUPM CLI.
+
+Each ``cmd_*`` function executes one subcommand; ``nupm.cli`` wires them to
+argparse and ``nupm.install`` provides the resolution/install engine.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from .cache import PackageCache
+from .handlers import get_handler
+from .install import _load_registry_index, execute_install
+from .lockfile import Lockfile
+from .manifest import NoviumManifest, SemVer
+from .registry import PackageRegistry, RegistrySignatureError
+from .resolver import ResolvedNode
+from .workspace import WorkspaceManager
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    dest = Path(args.path or ".").resolve()
+    manifest_file = dest / "novium.json"
+    if manifest_file.exists() and not args.force:
+        print(f"Error: {manifest_file} already exists. Use --force to overwrite.", file=sys.stderr)
+        return 1
+
+    name = args.name or dest.name.lower().replace(" ", "-")
+    kind = args.kind or "lang"
+
+    m = NoviumManifest(
+        name=name,
+        version="0.1.0",
+        edition=args.edition or "2024",
+        kind=kind,
+        description=f"Novium {kind} module {name}",
+        license="MIT",
+    )
+    saved = m.save(dest)
+    print(f"Created new Novium package manifest: {saved}")
+    return 0
+
+
+def _signature_kwargs(args: argparse.Namespace) -> dict[str, Any]:
+    """Supply-chain flags shared by all install-family commands."""
+    return {
+        "require_signature": bool(getattr(args, "require_signature", False)),
+        "publisher_key": getattr(args, "publisher_key", "") or "",
+    }
+
+
+def _add_signature_flags(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--require-signature", action="store_true",
+                   help="Refuse to install from an unsigned/untrusted registry")
+    p.add_argument("--publisher-key", default="", metavar="B64",
+                   help="Pin an out-of-band Ed25519 publisher public key (base64)")
+
+
+def _install_flags(args: argparse.Namespace) -> dict[str, Any]:
+    """Runtime + supply-chain flags shared by all install-family commands."""
+    return {
+        "allow_source": not getattr(args, "no_source", False),
+        "jobs": int(getattr(args, "jobs", 8)),
+        "dry_run": bool(getattr(args, "dry_run", False)),
+        "json_out": bool(getattr(args, "json", False)),
+        "frozen": bool(getattr(args, "frozen", False)),
+        "offline": bool(getattr(args, "offline", False)),
+        **_signature_kwargs(args),
+    }
+
+
+def _add_common_install_flags(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--dry-run", action="store_true",
+                   help="Resolve and print the plan without installing")
+    p.add_argument("--json", action="store_true",
+                   help="Emit machine-readable JSON (with --dry-run)")
+    p.add_argument("--offline", action="store_true",
+                   help="Never touch the network; install only from the local cache")
+    _add_signature_flags(p)
+
+
+def _add_frozen_flag(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--frozen", action="store_true",
+                   help="Install verbatim from the lockfile; no re-resolution, "
+                        "fail on drift or a cache miss")
+
+
+def cmd_add(args: argparse.Namespace) -> int:
+    return execute_install(Path.cwd(), registry_url=args.registry or "",
+                           package_spec=args.package,
+                           **_install_flags(args))
+
+
+def cmd_remove(args: argparse.Namespace) -> int:
+    p_dir = Path.cwd()
+    m = NoviumManifest.load(p_dir)
+    name = args.package
+
+    if name in m.dependencies:
+        del m.dependencies[name]
+    m.c_dependencies = [c for c in m.c_dependencies if c.get("name") != name]
+    m.model_dependencies = [x for x in m.model_dependencies if x.get("name") != name]
+    m.dataset_dependencies = [x for x in m.dataset_dependencies if x.get("name") != name]
+    if name in m.python_dependencies:
+        del m.python_dependencies[name]
+    if name in m.crate_dependencies:
+        del m.crate_dependencies[name]
+    m.skill_dependencies = [x for x in m.skill_dependencies if x.get("name") != name]
+    m.hardware_profiles = [x for x in m.hardware_profiles if x.get("name") != name]
+
+    if getattr(args, "dry_run", False):
+        print(f"[dry-run] would remove dependency '{name}'.")
+    else:
+        m.save(p_dir)
+        print(f"Removed dependency '{name}'. Updating packages...")
+    return execute_install(p_dir, registry_url=args.registry or "",
+                           **_install_flags(args))
+
+
+def cmd_install(args: argparse.Namespace) -> int:
+    return execute_install(Path.cwd(), registry_url=args.registry or "",
+                           **_install_flags(args))
+
+
+def _ver_sort_key(v: str) -> tuple[int, SemVer]:
+    sv = SemVer.try_parse(v)
+    return (1, sv) if sv is not None else (0, SemVer.parse("0.0.0"))
+
+
+def cmd_search(args: argparse.Namespace) -> int:
+    """Search registry indexes (name/description/tags) for matching packages."""
+    query = (getattr(args, "query", "") or "").strip().lower()
+    kind_filter = (getattr(args, "kind", "") or "").lower()
+    registry = PackageRegistry(getattr(args, "registry", "") or "")
+    try:
+        index = _load_registry_index(registry)
+    except RegistrySignatureError as exc:
+        print(f"nupm: {exc}", file=sys.stderr)
+        return 1
+
+    known_kinds = {"lang", "cabi", "model", "dataset", "crate", "python", "skill", "hardware"}
+    merged: dict[tuple[str, str], dict[str, Any]] = {}
+    for bucket, versions in index.items():
+        if not isinstance(versions, dict):
+            continue
+        if ":" in bucket and bucket.split(":", 1)[0] in known_kinds:
+            continue  # skip kind-prefixed duplicate buckets
+        for ver, meta in versions.items():
+            if not isinstance(meta, dict):
+                continue
+            name = meta.get("name", bucket)
+            kind = (meta.get("kind") or "lang").lower()
+            entry = merged.setdefault(
+                (name, kind),
+                {"name": name, "kind": kind, "versions": set(),
+                 "description": "", "tags": []})
+            entry["versions"].add(str(ver))
+            if meta.get("description"):
+                entry["description"] = meta["description"]
+            if meta.get("tags"):
+                entry["tags"] = meta["tags"]
+
+    results = []
+    for entry in merged.values():
+        if kind_filter and entry["kind"] != kind_filter:
+            continue
+        blob = " ".join([entry["name"], entry["description"],
+                         " ".join(entry["tags"] or [])]).lower()
+        if query and query not in blob:
+            continue
+        versions = sorted(entry["versions"], key=_ver_sort_key, reverse=True)
+        results.append({
+            "name": entry["name"],
+            "kind": entry["kind"],
+            "latest": versions[0] if versions else "",
+            "versions": versions,
+            "description": entry["description"],
+        })
+    results.sort(key=lambda r: (r["name"], r["kind"]))
+
+    if getattr(args, "json", False):
+        print(json.dumps({"query": query, "results": results}, indent=2, sort_keys=True))
+        return 0
+
+    if not results:
+        target = repr(query) if query else "the empty query"
+        print(f"No packages matched {target}.")
+        return 0
+    for r in results:
+        latest = f"latest {r['latest']}" if r["latest"] else "no versions"
+        verlist = ", ".join(r["versions"][:8]) + (" …" if len(r["versions"]) > 8 else "")
+        print(f"  {r['name']} [{r['kind']}]  {latest}   ({verlist})")
+        if r["description"]:
+            print(f"      {r['description']}")
+    print(f"\n{len(results)} package(s) found.")
+    return 0
+
+
+def cmd_list(args: argparse.Namespace) -> int:
+    p_dir = Path.cwd()
+    lock = Lockfile.load(p_dir)
+    if not lock or not lock.packages:
+        print("No packages locked. Run `nupm install` first.")
+        return 0
+
+    print(f"Locked packages in {p_dir.name} (lockfile v{lock.version}):")
+    for name, entry in sorted(lock.packages.items()):
+        if args.kind and entry.kind != args.kind:
+            continue
+        print(f"  - [{entry.kind}] {name} v{entry.version} (source: {entry.source or 'local'})")
+    return 0
+
+
+def cmd_pack(args: argparse.Namespace) -> int:
+    p_dir = Path(args.path or ".").resolve()
+    out_dir = Path(args.out).resolve() if args.out else None
+    archive, meta = PackageRegistry.pack(p_dir, out_dir)
+    print(f"Successfully packaged: {archive}")
+    print(f"Checksum (sha256): {meta['sha256']}")
+    return 0
+
+
+def cmd_publish(args: argparse.Namespace) -> int:
+    p_dir = Path(args.path or ".").resolve()
+    reg_path = Path(args.registry).resolve() if args.registry else Path.home() / ".novium" / "local-registry"
+    sign_key = ""
+    key_arg = getattr(args, "key", "")
+    publisher = getattr(args, "publisher", "") or ""
+    if key_arg or publisher:
+        from .signing import crypto_available
+        if not crypto_available():
+            print("nupm: signing requires 'cryptography'", file=sys.stderr)
+            return 2
+        if not key_arg:
+            print("nupm: --publisher requires --key", file=sys.stderr)
+            return 2
+        sign_key = Path(key_arg).read_text(encoding="utf-8").strip()
+    meta = PackageRegistry.publish_local(p_dir, reg_path, sign_key=sign_key, publisher=publisher)
+    signed = " (signed)" if sign_key else ""
+    print(f"Published {meta['name']}@{meta['version']} to {reg_path}{signed}")
+    return 0
+
+
+def cmd_cache(args: argparse.Namespace) -> int:
+    cache = PackageCache()
+    if args.action == "list":
+        pkgs = cache.list_packages(kind=args.kind)
+        print(f"Novium Global Package Cache ({cache.root}):")
+        if not pkgs:
+            print("  (Cache is empty)")
+        for p in pkgs:
+            print(f"  - [{p.kind}] {p.name} v{p.version} -> {p.path}")
+    elif args.action == "objects":
+        stats = cache.content.stats()
+        mib = stats["bytes"] / (1024 * 1024)
+        print(f"Content-addressed store ({cache.content.objects_dir}):")
+        print(f"  {stats['count']} object(s), {mib:.2f} MiB (hardlink-shared)")
+        print("  dedup: identical trees across projects/versions share one object")
+    elif args.action == "gc":
+        result = cache.gc(dry_run=getattr(args, "dry_run", False))
+        verb = "would prune" if result["dryRun"] else "pruned"
+        mib = result["bytes"] / (1024 * 1024)
+        print(f"store GC: {verb} {result['removed']} unreferenced object(s) "
+              f"({mib:.2f} MiB), kept {result['kept']}")
+        if result["tmp_removed"]:
+            print(f"  cleared {result['tmp_removed']} incomplete temp object(s)")
+    elif args.action == "clean":
+        count = cache.clean()
+        print(f"Cleaned {count} item(s) from global cache.")
+    elif args.action == "export":
+        from .platform_tag import host_platform
+
+        default = Path.cwd() / f"novium-cache-{host_platform()}.tar.gz"
+        out = Path(getattr(args, "out", "") or default)
+        path = cache.export_archive(out)
+        size = path.stat().st_size / (1024 * 1024)
+        print(f"exported cache ({size:.2f} MiB) to {path}")
+    elif args.action == "import":
+        src = getattr(args, "file", "") or ""
+        if not src:
+            print("usage: nupm cache import <archive.tar.gz>", file=sys.stderr)
+            return 2
+        try:
+            counts = cache.import_archive(src)
+        except (FileNotFoundError, ValueError) as exc:
+            print(f"nupm cache import: {exc}", file=sys.stderr)
+            return 1
+        print(f"imported cache: {counts['packages']} package(s), "
+              f"{counts['objects']} object(s)")
+    elif args.action == "verify":
+        result = cache.verify(kind=args.kind)
+        objects = cache.verify_objects()
+        total = len(result["ok"]) + len(result["corrupt"]) + len(result["missing_meta"])
+        print(f"Verifying integrity of {total} cached package(s) "
+              f"and {len(objects['ok']) + len(objects['corrupt'])} object(s)...")
+        for label in result["ok"]:
+            print(f"  [ok] {label}")
+        for label in result["missing_meta"]:
+            print(f"  [unverifiable] {label}")
+        for label in result["corrupt"]:
+            print(f"  [CORRUPT] {label}")
+        for digest in objects["corrupt"]:
+            print(f"  [CORRUPT object] {digest}")
+        if result["corrupt"] or objects["corrupt"]:
+            return 1
+        print("Cache verify complete: no corruption detected.")
+    return 0
+
+
+def _outdated_rows(p_dir: Path, registry_url: str) -> list[str]:
+    """Rows describing which requirements could upgrade, for one project."""
+    from .manifest import VersionConstraint
+
+    manifest = NoviumManifest.load(p_dir)
+    cache = PackageCache()
+    registry = PackageRegistry(registry_url)
+    reg_index = _load_registry_index(registry)
+    for cached in cache.list_packages():
+        reg_index.setdefault(cached.name, {})[str(cached.version)] = {
+            "kind": cached.kind, "source": str(cached.path),
+            "checksum": cached.checksum,
+            "dependencies": cached.metadata.get("dependencies", {}),
+            **cached.metadata,
+        }
+    lock = Lockfile.load(p_dir)
+    locked = {e.name: e for e in (lock.packages.values() if lock else [])}
+    rows: list[str] = []
+    for spec in manifest.all_dependencies():
+        avail = reg_index.get(spec.name, {})
+        if not avail:
+            rows.append(f"  - {spec.kind}:{spec.name} {spec.requirement}: no registry data")
+            continue
+        c = VersionConstraint(spec.requirement)
+        satisfying = sorted(
+            (v for v in (SemVer.try_parse(x) for x in avail if isinstance(x, str))
+             if v is not None and c.satisfies(v)),
+            reverse=True)
+        if not satisfying:
+            rows.append(f"  - {spec.kind}:{spec.name} {spec.requirement}: NO version satisfies")
+            continue
+        newest = satisfying[0]
+        cur = locked.get(spec.name)
+        cur_v = str(cur.version) if cur else "(not locked)"
+        flag = "UP-TO-DATE" if cur and cur.version == newest else "UPDATE AVAILABLE"
+        rows.append(f"  [{flag}] {spec.kind}:{spec.name}: locked {cur_v}, newest matching {newest}")
+    return rows
+
+
+def cmd_outdated(args: argparse.Namespace) -> int:
+    """Compare lockfile pins against registry/cache: what could upgrade?"""
+    registry_url = args.registry or ""
+    if getattr(args, "workspace", False):
+        ws = WorkspaceManager(Path.cwd())
+        per_member: dict[str, list[str]] = {}
+        total = 0
+        for mem in sorted(ws.members.values(), key=lambda m: m.key):
+            if not mem.path.is_dir():
+                continue
+            rows = _outdated_rows(mem.path, registry_url)
+            if rows:
+                per_member[mem.key] = rows
+                total += len(rows)
+        if getattr(args, "json", False):
+            print(json.dumps({"members": per_member}, indent=2, sort_keys=True))
+            return 0
+        for key, rows in per_member.items():
+            print(f"{key}:")
+            for r in rows:
+                print(r)
+        print(f"\nOutdated check across {len(ws.members)} member(s): "
+              f"{total} requirement(s).")
+        return 0
+
+    p_dir = Path.cwd()
+    manifest = NoviumManifest.load(p_dir)
+    rows = _outdated_rows(p_dir, registry_url)
+    if getattr(args, "json", False):
+        print(json.dumps({"project": manifest.name, "rows": rows},
+                         indent=2, sort_keys=True))
+        return 0
+    print(f"Outdated check for {manifest.name} ({len(rows)} requirement(s)):")
+    for r in rows:
+        print(r)
+    return 0
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    """Project-level audit: manifest validity + lockfile coherence + advisories."""
+    from .audit import AuditError, load_advisories, scan
+    from .manifest import ManifestError
+
+    p_dir = Path.cwd()
+    json_out = bool(getattr(args, "json", False))
+    problems: list[str] = []
+    findings: list[dict[str, Any]] = []
+    lines: list[str] = []
+    try:
+        m = NoviumManifest.load(p_dir)
+        m.validate()
+        lines.append(f"manifest {m.name}@{m.version}: OK")
+    except ManifestError as exc:
+        problems.append(f"manifest: {exc}")
+    lock = Lockfile.load(p_dir)
+    if lock is None:
+        lines.append("no lockfile (run `nupm install` first)")
+    else:
+        lock_problems = lock.verify_checksums()
+        for prob in lock_problems:
+            problems.append(f"lockfile: {prob}")
+        if not lock_problems:
+            lines.append(f"lockfile: OK ({len(lock.packages)} package(s))")
+        if not getattr(args, "no_vuln", False):
+            try:
+                advisories = load_advisories(getattr(args, "advisories", "") or "")
+            except AuditError as exc:
+                problems.append(f"advisories: {exc}")
+            else:
+                findings = scan(lock, advisories)
+    ws = WorkspaceManager(p_dir)
+    for f in ws.audit():
+        if str(p_dir.resolve()) in str(f.location) or "manifest" in f.title.lower():
+            problems.append(f"[{f.severity}] {f.title}: {f.details}")
+
+    if json_out:
+        print(json.dumps({
+            "problems": problems,
+            "vulnerabilities": findings,
+        }, indent=2, sort_keys=True))
+        return 1 if (problems or findings) else 0
+
+    for line in lines:
+        print(line)
+    if findings:
+        print(f"vulnerabilities: {len(findings)} advisory match(es):")
+        for v in findings:
+            fix = f" (fixed in {v['fixed']})" if v["fixed"] else ""
+            print(f"  ! [{v['severity']}] {v['id']}: {v['package']}@{v['version']} "
+                  f"{v['summary']}{fix}")
+    else:
+        print("vulnerabilities: none known.")
+    if problems:
+        print(f"audit: {len(problems)} problem(s):")
+        for p in problems:
+            print(f"  - {p}")
+    if problems or findings:
+        return 1
+    print("audit: clean.")
+    return 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    """Environment doctor: cache root, registry reachability, toolchains."""
+    import shutil as _shutil
+
+    cache = PackageCache()
+    print(f"cache root: {cache.root} ({'exists' if cache.root.is_dir() else 'MISSING'})")
+    print(f"packages: {len(cache.list_packages())} cached")
+    reg_url = args.registry or os.environ.get("NOVIUM_REGISTRY", "") or "(none configured)"
+    print(f"registry: {reg_url}")
+    if args.registry:
+        try:
+            idx = PackageRegistry(args.registry).load_index()
+            print(f"  reachable: {len(idx.get('packages', {}))} package(s) indexed")
+        except Exception as exc:
+            print(f"  UNREACHABLE: {exc}")
+            return 1
+    for tool in ("cmake", "ninja", "go", "cargo", "node", "python"):
+        found = _shutil.which(tool)
+        print(f"  tool {tool}: {found or 'NOT ON PATH'}")
+    ws = WorkspaceManager(Path.cwd())
+    print(f"workspace: {ws.root} ({len(ws.members)} member(s))")
+    return 0
+
+
+def cmd_manifest(args: argparse.Namespace) -> int:
+    """Validate (and optionally print) the novium.json in --path."""
+    from .manifest import ManifestError
+
+    p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+    try:
+        m = NoviumManifest.load(p_dir)
+        m.validate()
+    except ManifestError as exc:
+        print(f"manifest INVALID in {p_dir}: {exc}", file=sys.stderr)
+        return 1
+    eco = m.ecosystem or {}
+    print(f"manifest {m.name}@{m.version} (kind={m.kind}, edition={m.edition}): OK")
+    print(f"  dependencies: {len(m.all_dependencies())} across 8 domains")
+    print(f"  stress hook: {eco.get('stress', {}).get('suite', '(missing)')}")
+    print(f"  nupm hook: {'present' if eco.get('nupm') else '(missing)'}")
+    if getattr(args, "json", False):
+        print(m.to_json())
+    return 0
+
+
+def cmd_stress(args: argparse.Namespace) -> int:
+    """Delegate to the Universal Stress Framework (Novium Test framework/).
+
+    Resolves the default `--only` filter from the project's own
+    ``ecosystem.stress.suite`` so `nupm stress` in any folder runs exactly
+    that folder's suite without the caller naming it. With ``--changed`` the
+    filter comes from git change detection instead, and ``--reuse`` fills
+    unexecuted suites from a cached report so one command yields full-scope
+    results in a fraction of the time.
+    """
+    import subprocess as _sp
+
+    software = getattr(args, "software", None)
+    if software:
+        resolved = _resolve_workspace_member(software)
+        if resolved is None:
+            print(f"nupm stress: unknown software '{software}'", file=sys.stderr)
+            return 1
+        p_dir = resolved
+    else:
+        p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+    only = (getattr(args, "only", "") or "").strip()
+    if not only and not getattr(args, "changed", False):
+        try:
+            m = NoviumManifest.load(p_dir)
+            only = str((m.ecosystem or {}).get("stress", {}).get("suite", ""))
+        except Exception:
+            only = ""
+    # Find the framework dir: workspace root wins, else sibling lookup.
+    ws = WorkspaceManager(p_dir)
+    tf_dir = ws.root / "Novium Test framework"
+    if not (tf_dir / "novium_stress").is_dir():
+        print("stress framework not found (Novium Test framework/novium_stress missing)",
+              file=sys.stderr)
+        return 1
+    cmd = [sys.executable, "-m", "novium_stress", "--tier", args.tier]
+    if getattr(args, "changed", False):
+        cmd.append("--changed")
+        base = (getattr(args, "base", "") or "").strip()
+        if base:
+            cmd += ["--base", base]
+    # --only is always forwarded: the framework intersects it with the change
+    # selection instead of replacing it.
+    if only:
+        cmd += ["--only", only]
+    reuse = (getattr(args, "reuse", "") or "").strip()
+    if reuse:
+        if reuse == "auto":
+            reuse = _newest_report(ws.root) or ""
+            if not reuse:
+                print("nupm stress: --reuse auto found no cached report; running without reuse")
+        if reuse:
+            cmd += ["--reuse", reuse]
+    extra = (getattr(args, "extra_args", "") or "").strip()
+    if extra:
+        cmd += extra.split()
+    print(f"running: {' '.join(cmd)}  (cwd={tf_dir})", flush=True)
+    try:
+        rc = _sp.run(cmd, cwd=tf_dir).returncode
+    except Exception as exc:
+        print(f"nupm stress: failed to launch framework: {exc}", file=sys.stderr)
+        return 1
+    return int(rc)
+
+
+def _report_mtime(p: Path) -> float:
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def _newest_report(workspace_root: Path) -> str:
+    """Newest campaign JSON in <workspace>/stress-artifacts, or ''."""
+    art = Path(workspace_root) / "stress-artifacts"
+    if not art.is_dir():
+        return ""
+    cands = sorted(
+        (p for p in art.glob("stress-*.json")
+         if "config" not in p.name and "baseline" not in p.name),
+        key=_report_mtime,
+    )
+    cands = [p for p in cands if _report_mtime(p) > 0]
+    return str(cands[-1]) if cands else ""
+
+
+def cmd_workspace(args: argparse.Namespace) -> int:
+    ws = WorkspaceManager(args.path)
+    if args.action == "status":
+        print(f"Novium Workspace: {ws.root}")
+        print(f"Registered members ({len(ws.members)}):")
+        for key, mem in sorted(ws.members.items()):
+            ver = mem.manifest.version if mem.manifest else "unknown"
+            status_str = "OK" if mem.path.is_dir() else "MISSING"
+            print(f"  [{status_str}] {key:12} : {mem.path.name} (v{ver}) - {mem.role}")
+    elif args.action == "audit":
+        findings = ws.audit()
+        print(f"Novium Stack Workspace Audit ({len(findings)} findings):")
+        if not findings:
+            print("  All stack contracts and headers are compliant!")
+        for f in findings:
+            print(f"  [{f.severity}] {f.title}: {f.details} ({f.location})")
+    elif args.action == "sync":
+        res = ws.sync()
+        print("Workspace synchronized:")
+        print(f"  Linked includes: {len(res['linked_includes'])}")
+        print(f"  Linked libraries: {len(res['linked_libraries'])}")
+        print("  Generated .novium-cdeps.json across workspace.")
+    elif args.action == "graph":
+        edges = ws.member_graph()
+        sys.stdout.write(ws._render_graph(edges, getattr(args, "format", "dot") or "dot"))
+    elif args.action == "build":
+        members = [m.strip() for m in (getattr(args, "members", "") or "").split(",") if m.strip()]
+        if getattr(args, "member", None):
+            members.append(args.member)
+        elif not members:
+            members = list(ws.members)
+        unknown = [m for m in members if m not in ws.members]
+        if unknown:
+            print(f"nupm workspace build: unknown member(s): {', '.join(unknown)}",
+                  file=sys.stderr)
+            return 1
+        target = "entire Novium stack" if len(members) == len(ws.members) \
+            else f"{len(members)} member(s): {', '.join(members)}"
+        print(f"Building {target} in dependency order (profile: {args.profile})...")
+        order = ws.topo_order()
+        ordered = [m for m in order if m in members]
+        ordered += [m for m in members if m not in ordered]
+        results = ws.build_selected(ordered, profile=args.profile)
+        failed = False
+        for key, r in results.items():
+            status = "PASS" if r.success else "FAIL"
+            if not r.success:
+                failed = True
+            print(f"  [{status}] {key} ({r.system}): rc={r.returncode}")
+            if not r.success:
+                print(f"       {r.output[:200]}")
+        return 1 if failed else 0
+    return 0
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    reg_dir = Path(args.dir or Path.home() / ".novium" / "local-registry").resolve()
+    PackageRegistry.serve(reg_dir, host=args.host, port=args.port)
+    return 0
+
+
+def cmd_export_cdeps(args: argparse.Namespace) -> int:
+    p_dir = Path.cwd()
+    lock = Lockfile.load(p_dir)
+    nodes: list[ResolvedNode] = []
+    if lock:
+        for name, entry in lock.packages.items():
+            nodes.append(ResolvedNode(
+                name=name,
+                version=entry.version,
+                kind=entry.kind,
+                source=entry.source,
+                checksum=entry.checksum,
+                dependencies=entry.dependencies,
+                options=entry.options,
+            ))
+    handler = get_handler("cabi")
+    handler.post_install(p_dir, nodes)
+    print(f"Generated {p_dir / '.novium-cdeps.json'}")
+    return 0
+
+
+def cmd_info(args: argparse.Namespace) -> int:
+    name = args.package
+    cache = PackageCache()
+    pkgs = [p for p in cache.list_packages() if p.name == name]
+    if pkgs:
+        latest = sorted(pkgs, key=lambda x: x.version, reverse=True)[0]
+        meta = latest.metadata
+        print(f"Package: {latest.name}")
+        print(f"  Kind:        {latest.kind}")
+        print(f"  Version:     {latest.version}")
+        print(f"  Path:        {latest.path}")
+        print(f"  Checksum:    {latest.checksum}")
+        if meta.get("description"):
+            print(f"  Description: {meta['description']}")
+        if meta.get("license"):
+            print(f"  License:     {meta['license']}")
+        deps = meta.get("dependencies", {})
+        if deps:
+            print("  Dependencies:")
+            for d_name, d_req in deps.items():
+                print(f"    - {d_name} ({d_req})")
+        return 0
+
+    # Fallback to project lockfile (kind-aware keys first, plain name second)
+    lock = Lockfile.load(Path.cwd())
+    if lock:
+        entry = lock.packages.get(name) or next(
+            (e for k, e in lock.packages.items() if k.split(":", 1)[-1] == name), None)
+        if entry is not None:
+            print(f"Package (Locked in project): {entry.name}")
+            print(f"  Kind:        {entry.kind}")
+            print(f"  Version:     {entry.version}")
+            print(f"  Source:      {entry.source or 'local'}")
+            print(f"  Checksum:    {entry.checksum}")
+            if entry.dependencies:
+                print("  Dependencies:")
+                for d_name, d_req in entry.dependencies.items():
+                    print(f"    - {d_name} ({d_req})")
+            return 0
+
+    print(f"Package '{name}' not found in cache or local project.", file=sys.stderr)
+    return 1
+
+
+def cmd_tree(args: argparse.Namespace) -> int:
+    p_dir = Path.cwd()
+    m = NoviumManifest.load(p_dir)
+    lock = Lockfile.load(p_dir)
+    print(f"{m.name} v{m.version} ({p_dir})")
+
+    if not lock or not lock.packages:
+        print("  (No packages locked or installed. Run `nupm install` first.)")
+        return 0
+
+    direct_deps = {d.name for d in m.all_dependencies()}
+
+    def print_node(pkg_name: str, prefix: str = "", is_last: bool = True, visited: set[str] | None = None) -> None:
+        if visited is None:
+            visited = set()
+        connector = "\\-- " if is_last else "+-- "
+        entry = lock.packages.get(pkg_name) or next(
+            (e for k, e in lock.packages.items() if k.split(":", 1)[-1] == pkg_name), None)
+        if not entry:
+            print(f"{prefix}{connector}{pkg_name} (unresolved)")
+            return
+
+        cycle = pkg_name in visited
+        print(f"{prefix}{connector}[{entry.kind}] {entry.name} v{entry.version}{' (cycle)' if cycle else ''}")
+        if cycle:
+            return
+
+        child_visited = set(visited)
+        child_visited.add(pkg_name)
+        next_prefix = prefix + ("    " if is_last else "|   ")
+        deps = sorted(entry.dependencies.items())
+        for idx, (dep_name, _) in enumerate(deps):
+            dep_is_last = (idx == len(deps) - 1)
+            print_node(dep_name, next_prefix, dep_is_last, child_visited)
+
+    def lock_has(dep_name: str) -> bool:
+        return dep_name in lock.packages or any(
+            k.split(":", 1)[-1] == dep_name for k in lock.packages)
+    direct_list = sorted(d for d in direct_deps if lock_has(d))
+    if not direct_list:
+        direct_list = sorted(lock.packages.keys())
+    for idx, d_name in enumerate(direct_list):
+        is_last = (idx == len(direct_list) - 1)
+        print_node(d_name, "", is_last)
+    return 0
+
+
+def cmd_why(args: argparse.Namespace) -> int:
+    target = args.package
+    p_dir = Path.cwd()
+    m = NoviumManifest.load(p_dir)
+    lock = Lockfile.load(p_dir)
+
+    direct_names = {d.name: d for d in m.all_dependencies()}
+    found_reasons: list[str] = []
+
+    if target in direct_names:
+        d = direct_names[target]
+        found_reasons.append(f"Direct dependency in novium.json ([{d.kind}] requirement: {d.requirement})")
+
+    if lock and lock.packages:
+        for p_name, entry in lock.packages.items():
+            if target in entry.dependencies:
+                req = entry.dependencies[target]
+                found_reasons.append(f"Dependency of [{entry.kind}] {p_name} v{entry.version} (requirement: {req})")
+
+    if not found_reasons:
+        print(f"'{target}' is not required by any manifest dependency or locked package.")
+        return 1
+
+    print(f"Why '{target}' is present in {p_dir.name}:")
+    for r in found_reasons:
+        print(f"  -> {r}")
+    return 0
+
+
+def cmd_verify(args: argparse.Namespace) -> int:
+    p_dir = Path.cwd()
+    lock = Lockfile.load(p_dir)
+    if not lock or not lock.packages:
+        print("No packages locked. Nothing to verify.")
+        return 0
+
+    print(f"Verifying integrity of {len(lock.packages)} package(s) in {p_dir.name}...")
+    problems = lock.verify_checksums()
+    for prob in problems:
+        print(f"  [LOCKFILE] {prob}")
+    issues = len(problems)
+    from .cache import local_store_dir
+
+    for name, entry in sorted(lock.packages.items()):
+        folder = local_store_dir(p_dir, entry.kind, name, entry.version)
+        if not folder.is_dir():
+            print(f"  [MISSING] [{entry.kind}] {name} v{entry.version} not found at {folder}")
+            issues += 1
+            continue
+
+        pkg_json = folder / ".novium-package.json"
+        if not pkg_json.is_file():
+            print(f"  [CORRUPT] [{entry.kind}] {name} v{entry.version} is missing .novium-package.json")
+            issues += 1
+            continue
+
+        try:
+            meta = json.loads(pkg_json.read_text(encoding="utf-8"))
+            if entry.checksum and meta.get("checksum") and entry.checksum != meta.get("checksum"):
+                print(f"  [CHECKSUM MISMATCH] [{entry.kind}] {name}: expected {entry.checksum}, got {meta.get('checksum')}")
+                issues += 1
+        except Exception as e:
+            print(f"  [ERROR] [{entry.kind}] {name}: {e}")
+            issues += 1
+
+    if issues == 0:
+        print("All installed packages verified and match lockfile.")
+        return 0
+    else:
+        print(f"Verification completed with {issues} issue(s) detected.", file=sys.stderr)
+        return 1
+
+
+def cmd_clean(args: argparse.Namespace) -> int:
+    from .smart import _run_shell, declared_task
+
+    software = getattr(args, "software", None)
+    p_dir = Path.cwd()
+    if software:
+        resolved = _resolve_workspace_member(software)
+        if resolved is None:
+            print(f"nupm clean: unknown software '{software}'", file=sys.stderr)
+            return 1
+        p_dir = resolved
+        declared = declared_task(p_dir, "clean")
+        if declared and not getattr(args, "all", False):
+            print(f"nupm clean: targeting workspace member '{software}' -> {p_dir}")
+            return _run_shell(declared, p_dir)
+    novium_dir = p_dir / ".novium"
+    cleaned: list[str] = []
+
+    if args.all:
+        if novium_dir.is_dir():
+            shutil.rmtree(novium_dir, ignore_errors=True)
+            cleaned.append(str(novium_dir))
+        lock_file = p_dir / "novium.lock.json"
+        if lock_file.is_file():
+            lock_file.unlink(missing_ok=True)
+            cleaned.append(str(lock_file))
+        cdeps = p_dir / ".novium-cdeps.json"
+        if cdeps.is_file():
+            cdeps.unlink(missing_ok=True)
+            cleaned.append(str(cdeps))
+    else:
+        if novium_dir.is_dir():
+            for sub in novium_dir.iterdir():
+                if sub.is_dir() and sub.name in ("packages", "models", "datasets", "crates", "python", "skills", "hardware"):
+                    shutil.rmtree(sub, ignore_errors=True)
+                    cleaned.append(str(sub))
+
+    if cleaned:
+        print(f"Cleaned {len(cleaned)} directory/file path(s):")
+        for c in cleaned:
+            print(f"  - {c}")
+    else:
+        print("Nothing to clean.")
+    return 0
+
+
+def cmd_update(args: argparse.Namespace) -> int:
+    p_dir = Path.cwd()
+    m = NoviumManifest.load(p_dir)
+    dry = bool(getattr(args, "dry_run", False))
+    if not (dry and getattr(args, "json", False)):
+        print(f"Updating dependencies for {m.name}...")
+    pkg = getattr(args, "package", None)
+    rc = execute_install(p_dir, registry_url=args.registry or "", package_spec=pkg,
+                         **_install_flags(args))
+    if rc == 0 and not dry:
+        try:
+            from .smart import stamp_lockfile
+            stamp_lockfile(p_dir)
+        except Exception:
+            pass
+    return rc
+
+
+def _resolve_workspace_member(software: str) -> Path | None:
+    """Resolve a workspace member to its project directory.
+
+    Accepts the member key (``test-framework``), the folder name
+    (``Novium Test framework``) or a path, and matches case/space/underscore
+    insensitively. Returns ``None`` when nothing matches.
+    """
+    from .workspace import WorkspaceManager
+
+    ws = WorkspaceManager()
+
+    def _norm(value: str) -> str:
+        return value.strip().lower().replace("_", "-").replace(" ", "-")
+
+    target = _norm(software)
+    for mem in ws.members.values():
+        if target in (mem.key.lower(), _norm(mem.path.name)):
+            return mem.path
+    # Path match: relative to cwd or absolute.
+    candidate = Path(software)
+    if not candidate.is_absolute():
+        candidate = Path.cwd() / candidate
+    try:
+        candidate = candidate.resolve()
+    except OSError:
+        return None
+    for mem in ws.members.values():
+        try:
+            if mem.path.resolve() == candidate:
+                return mem.path
+        except OSError:
+            continue
+    return None
+
+
+def cmd_b(args: argparse.Namespace) -> int:
+    from .actions import do_build
+    from .selfupdate import maybe_self_update
+    project_dir = Path.cwd()
+    software = getattr(args, "software", None)
+    if software:
+        resolved = _resolve_workspace_member(software)
+        if resolved is None:
+            print(f"nupm b: unknown software '{software}'", file=sys.stderr)
+            return 1
+        print(f"nupm b: targeting workspace member '{software}' -> {resolved}")
+        project_dir = resolved
+    maybe_self_update(getattr(args, "registry", ""))
+    return do_build(project_dir, profile=getattr(args, "profile", "release"),
+                    registry_url=getattr(args, "registry", "") or "",
+                    no_sync=getattr(args, "no_sync", False))
+
+
+def cmd_r(args: argparse.Namespace) -> int:
+    from .actions import do_run
+    from .selfupdate import maybe_self_update
+    project_dir = Path.cwd()
+    software = getattr(args, "software", None)
+    if software:
+        resolved = _resolve_workspace_member(software)
+        if resolved is None:
+            print(f"nupm run: unknown software '{software}'", file=sys.stderr)
+            return 1
+        print(f"nupm run: targeting workspace member '{software}' -> {resolved}")
+        project_dir = resolved
+    maybe_self_update(getattr(args, "registry", ""))
+    rest = list(getattr(args, "extra", []) or [])
+    no_sync = bool(getattr(args, "no_sync", False))
+    no_env = bool(getattr(args, "no_env", False))
+    # argparse.REMAINDER swallows flags placed after `r`; recover them.
+    clean: list[str] = []
+    for tok in rest:
+        if tok == "--no-sync":
+            no_sync = True
+        elif tok == "--no-env":
+            no_env = True
+        elif tok == "--":
+            continue
+        else:
+            clean.append(tok)
+    return do_run(project_dir, extra_args=clean,
+                  registry_url=getattr(args, "registry", "") or "",
+                  no_sync=no_sync, use_env=not no_env)
+
+
+def cmd_t(args: argparse.Namespace) -> int:
+    """Test the current project/member: prefer a declared test task, else stress."""
+    from .smart import _run_shell, declared_task
+
+    software = getattr(args, "software", None)
+    project_dir = Path.cwd()
+    if software:
+        resolved = _resolve_workspace_member(software)
+        if resolved is None:
+            print(f"nupm test: unknown software '{software}'", file=sys.stderr)
+            return 1
+        project_dir = resolved
+    declared = declared_task(project_dir, "test")
+    if declared:
+        if software:
+            print(f"nupm test: targeting workspace member '{software}' -> {project_dir}")
+        return _run_shell(declared, project_dir)
+    args.tier = getattr(args, "tier", "quick")
+    args.only = getattr(args, "only", "") or ""
+    args.path = str(project_dir)
+    args.extra_args = getattr(args, "extra_args", "") or ""
+    if software:
+        args.software = None  # already resolved into args.path
+    return cmd_stress(args)
+
+
+def cmd_lint(args: argparse.Namespace) -> int:
+    """Run the project's declared lint task (``ecosystem.nupm.lint``)."""
+    from .smart import _run_shell, declared_task
+
+    project_dir = Path.cwd()
+    software = getattr(args, "software", None)
+    if software:
+        resolved = _resolve_workspace_member(software)
+        if resolved is None:
+            print(f"nupm lint: unknown software '{software}'", file=sys.stderr)
+            return 1
+        project_dir = resolved
+    declared = declared_task(project_dir, "lint")
+    if not declared:
+        print(f"nupm lint: no 'ecosystem.nupm.lint' declared in {project_dir}")
+        return 0
+    return _run_shell(declared, project_dir)
+
+
+def cmd_self_update(args: argparse.Namespace) -> int:
+    from .selfupdate import do_self_update
+    return do_self_update(getattr(args, "registry", "") or "")
+
+
+def cmd_harden(args: argparse.Namespace) -> int:
+    from .harden import harden_project, render_report
+    p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+    rep = harden_project(p_dir, registry_url=getattr(args, "registry", "") or "",
+                         workspace_audit=not getattr(args, "no_workspace", False))
+    print(render_report(rep))
+    return 1 if rep.failed else 0
+
+
+def cmd_lock(args: argparse.Namespace) -> int:
+    """Deterministic lockfile utilities: verify integrity, print content hash."""
+    p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+    lock = Lockfile.load(p_dir)
+    if lock is None:
+        print("No lockfile found. Run `nupm i` first.", file=sys.stderr)
+        return 1
+
+    if args.action == "hash":
+        print(lock.compute_content_hash())
+        return 0
+
+    if args.action == "show":
+        print(f"lockfile: {len(lock.packages)} package(s), schema v{lock.version}")
+        print(f"  platform:    {lock.platform}")
+        print(f"  arch:        {lock.arch}")
+        print(f"  python:      {lock.python}")
+        print(f"  generatedAt: {lock.generated_at or '(none)'}")
+        print(f"  contentHash: {lock.compute_content_hash()}")
+        return 0
+
+    # verify
+    problems = lock.verify_checksums() + lock.verify_content_hash()
+    if not problems:
+        print(f"lock: OK ({len(lock.packages)} package(s), contentHash verified)")
+        return 0
+    print(f"lock: {len(problems)} problem(s):")
+    for p in problems:
+        print(f"  - {p}")
+    return 1
+
+
+def _sbom_component_map(path: Path) -> dict[str, str]:
+    """Return ``name -> version`` for a project dir, lockfile or SBOM file."""
+    from .sbom import build_sbom
+
+    def _from_doc(doc: dict[str, Any]) -> dict[str, str]:
+        if doc.get("bomFormat") == "CycloneDX":
+            return {str(c.get("name", "")): str(c.get("version", ""))
+                    for c in doc.get("components", [])}
+        return {str(p.get("name", "")): str(p.get("versionInfo", ""))
+                for p in doc.get("packages", [])}
+
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise ValueError(f"{path}: {exc}") from exc
+        if data.get("bomFormat") == "CycloneDX" or data.get("spdxVersion"):
+            return _from_doc(data)
+        lock = Lockfile.load(path)
+        if lock is None:
+            raise ValueError(f"{path}: not a lockfile or SBOM document")
+        manifest = NoviumManifest(name=path.parent.name, version="0.0.0",
+                                  edition="2024", kind="lang")
+        return _from_doc(build_sbom(manifest, lock))
+    lock = Lockfile.load(path) or Lockfile()
+    try:
+        manifest = NoviumManifest.load(path)
+    except Exception:
+        manifest = NoviumManifest(name=path.name, version="0.0.0",
+                                  edition="2024", kind="lang")
+    return _from_doc(build_sbom(manifest, lock))
+
+
+def cmd_sbom(args: argparse.Namespace) -> int:
+    """Emit a CycloneDX or SPDX SBOM for the project (or workspace) pinned by its lockfile."""
+    from . import __version__ as _nupm_version
+    from .manifest import ManifestError
+    from .sbom import build_sbom, build_spdx, build_workspace
+
+    p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+    fmt = getattr(args, "format", "cyclonedx") or "cyclonedx"
+    timestamp = ""
+    if getattr(args, "timestamp", False):
+        import datetime as _dt
+        timestamp = _dt.datetime.now(_dt.timezone.utc).isoformat()
+    v = str(_nupm_version)
+
+    diff = getattr(args, "diff", None)
+    if diff:
+        try:
+            before = _sbom_component_map(Path(diff[0]))
+            after = _sbom_component_map(Path(diff[1]))
+        except ValueError as exc:
+            print(f"nupm sbom --diff: {exc}", file=sys.stderr)
+            return 1
+        added = sorted(set(after) - set(before))
+        removed = sorted(set(before) - set(after))
+        changed = sorted(k for k in set(before) & set(after) if before[k] != after[k])
+        payload = {
+            "before": diff[0], "after": diff[1],
+            "added": [{"name": n, "version": after[n]} for n in added],
+            "removed": [{"name": n, "version": before[n]} for n in removed],
+            "changed": [{"name": n, "from": before[n], "to": after[n]} for n in changed],
+        }
+        if getattr(args, "json", False):
+            print(json.dumps(payload, indent=2, sort_keys=True))
+        else:
+            print(f"SBOM diff: {diff[0]} -> {diff[1]}")
+            for a in payload["added"]:
+                print(f"  [+] {a['name']} {a['version']}")
+            for r in payload["removed"]:
+                print(f"  [-] {r['name']} {r['version']}")
+            for c in payload["changed"]:
+                print(f"  [~] {c['name']} {c['from']} -> {c['to']}")
+            if not (added or removed or changed):
+                print("  (no dependency changes)")
+        return 1 if (added or removed or changed) else 0
+
+    if getattr(args, "workspace", False):
+        from .workspace import WorkspaceManager
+
+        ws = WorkspaceManager(p_dir)
+        items: list[tuple[NoviumManifest, Lockfile]] = []
+        for mem in sorted(ws.members.values(), key=lambda m: m.key):
+            if mem.manifest is None:
+                continue
+            items.append((mem.manifest, Lockfile.load(mem.path) or Lockfile()))
+        if not items:
+            print("nupm sbom: no workspace members with a manifest found", file=sys.stderr)
+            return 1
+        label = str(ws.config.get("workspace") or ws.config.get("name") or ws.root.name)
+        document = build_workspace(items, label, fmt, tool_version=v, timestamp=timestamp)
+        count = len(document.get("components") or document.get("packages") or [])
+        scope = f"workspace '{label}' ({len(items)} member(s))"
+    else:
+        try:
+            manifest = NoviumManifest.load(p_dir)
+        except ManifestError as exc:
+            print(f"nupm sbom: {exc}", file=sys.stderr)
+            return 1
+        lock = Lockfile.load(p_dir)
+        if lock is None:
+            print("nupm sbom: no lockfile found; emitting root component only "
+                  "(run `nupm i` to pin dependencies)", file=sys.stderr)
+            lock = Lockfile()
+        if fmt == "spdx":
+            document = build_spdx(manifest, lock, tool_version=v, timestamp=timestamp)
+        else:
+            document = build_sbom(manifest, lock, tool_version=v, timestamp=timestamp)
+        count = len(document.get("components") or document.get("packages") or [])
+        scope = f"{count} component(s)"
+
+    text = json.dumps(document, indent=2, sort_keys=True) + "\n"
+    out = (getattr(args, "out", "") or "").strip()
+    if out:
+        out_path = Path(out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(text, encoding="utf-8")
+        print(f"wrote {fmt} SBOM ({scope}) to {out_path}")
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+def _split_csv(value: Any) -> list[str]:
+    if isinstance(value, (list, tuple)):
+        return [str(v).strip() for v in value if str(v).strip()]
+    return [v.strip() for v in str(value or "").split(",") if v.strip()]
+
+
+def _load_license_policy(p_dir: Path) -> dict[str, Any]:
+    """Load a versioned license policy from the project.
+
+    Precedence: ``.novium/policy.json`` (``{"licenses": {...}}`` or a bare
+    mapping) wins over ``novium.json``'s ``policy.licenses`` (or ``policy``)
+    block. Recognised keys: ``allow``, ``deny`` (lists or CSV strings) and
+    ``strict`` (bool). Missing/!JSON files are ignored so the command works
+    unchanged for projects that only pass CLI flags.
+    """
+    policy: dict[str, Any] = {"allow": [], "deny": [], "strict": False}
+
+    def _apply(block: Any) -> None:
+        if not isinstance(block, dict):
+            return
+        inner = block.get("licenses")
+        src = inner if isinstance(inner, dict) else block
+        if "allow" in src and not policy["allow"]:
+            policy["allow"] = _split_csv(src.get("allow"))
+        if "deny" in src and not policy["deny"]:
+            policy["deny"] = _split_csv(src.get("deny"))
+        if isinstance(src.get("strict"), bool) and src["strict"]:
+            policy["strict"] = True
+
+    standalone = p_dir / ".novium" / "policy.json"
+    if standalone.is_file():
+        with contextlib.suppress(Exception):
+            _apply(json.loads(standalone.read_text(encoding="utf-8")))
+    for name in ("novium.json", "nupm.json"):
+        f = p_dir / name
+        if f.is_file():
+            with contextlib.suppress(Exception):
+                _apply(json.loads(f.read_text(encoding="utf-8")).get("policy"))
+            break
+    return policy
+
+
+def cmd_licenses(args: argparse.Namespace) -> int:
+    """Report declared licenses for the project and every locked dependency.
+
+    Enforces an optional policy: ``--deny`` lists licenses that must not appear
+    and ``--allow`` restricts to a whitelist (a non-empty allow-list flags both
+    unlisted and ``UNKNOWN`` licenses). ``--strict`` additionally fails on any
+    undeclared license regardless of policy. A versioned policy in
+    ``.novium/policy.json`` or ``novium.json`` (``policy.licenses``) seeds the
+    defaults; explicit CLI flags take precedence.
+    """
+    from .manifest import ManifestError
+    from .sbom import evaluate_license_policy, license_report
+
+    p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+    try:
+        manifest = NoviumManifest.load(p_dir)
+    except ManifestError as exc:
+        print(f"nupm licenses: {exc}", file=sys.stderr)
+        return 1
+
+    rows = license_report(manifest, Lockfile.load(p_dir))
+    unknown = [r for r in rows if r["license"] == "UNKNOWN"]
+    file_policy = _load_license_policy(p_dir)
+    allow = [a.strip() for a in (getattr(args, "allow", "") or "").split(",") if a.strip()]
+    deny = [d.strip() for d in (getattr(args, "deny", "") or "").split(",") if d.strip()]
+    strict = bool(getattr(args, "strict", False)) or bool(file_policy["strict"])
+    allow = allow or list(file_policy["allow"])
+    deny = deny or list(file_policy["deny"])
+    violations = evaluate_license_policy(rows, allow=allow, deny=deny)
+
+    if getattr(args, "json", False):
+        print(json.dumps({
+            "packages": rows,
+            "unknown": len(unknown),
+            "policy": {"allow": allow, "deny": deny, "strict": strict},
+            "violations": violations,
+        }, indent=2, sort_keys=True))
+    else:
+        counts: dict[str, int] = {}
+        for r in rows:
+            counts[r["license"]] = counts.get(r["license"], 0) + 1
+            star = "*" if r["root"] else " "
+            print(f"  {star} {r['name']} {r['version']} [{r['kind']}]  {r['license']}")
+        summary = ", ".join(f"{lic}: {n}" for lic, n in sorted(counts.items()))
+        print(f"\n{len(rows)} component(s) — {summary}")
+        if unknown:
+            print(f"{len(unknown)} component(s) declare no license.")
+        for v in violations:
+            print(f"  [POLICY] {v['name']} {v['version']}: {v['reason']}")
+        if violations:
+            print(f"license policy: {len(violations)} violation(s).")
+
+    if violations or (unknown and strict):
+        return 1
+    return 0
+
+
+def cmd_completion(args: argparse.Namespace) -> int:
+    """Emit a shell completion script generated from the live CLI parser."""
+    from .cli import build_parser
+    from .completion import render
+
+    try:
+        script = render(args.shell, build_parser())
+    except ValueError as exc:
+        print(f"nupm completion: {exc}", file=sys.stderr)
+        return 2
+    sys.stdout.write(script)
+    return 0
+
+
+def cmd_ci(args: argparse.Namespace) -> int:
+    """One-shot CI gate: sync -> build -> test -> harden -> lock -> audit -> sbom."""
+    from .audit import AuditError, load_advisories
+    from .audit import scan as _scan
+    from .harden import harden_project
+    from .sbom import build_sbom
+
+    p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+    registry_url = getattr(args, "registry", "") or ""
+    json_out = bool(getattr(args, "json", False))
+    offline = bool(getattr(args, "offline", False))
+    frozen = bool(getattr(args, "frozen", False))
+    skip = {
+        "build": bool(getattr(args, "no_build", False)),
+        "test": bool(getattr(args, "no_test", False)),
+        "sbom": bool(getattr(args, "no_sbom", False)),
+        "audit": bool(getattr(args, "no_audit", False)),
+        "harden": bool(getattr(args, "no_harden", False)),
+    }
+
+    stages: list[dict[str, Any]] = []
+
+    def record(name: str, status: str, detail: str) -> None:
+        stages.append({"stage": name, "status": status, "detail": detail})
+
+    # In --json mode the sub-stages must not pollute stdout.
+    import contextlib as _contextlib
+    import io as _io
+
+    _silence = _contextlib.ExitStack()
+    _silence.__enter__()
+    if json_out:
+        _silence.enter_context(_contextlib.redirect_stdout(_io.StringIO()))
+        _silence.enter_context(_contextlib.redirect_stderr(_io.StringIO()))
+
+    # 1. sync (resolve + install + lock; honours --offline/--frozen)
+    rc = execute_install(p_dir, registry_url=registry_url,
+                         offline=offline, frozen=frozen)
+    record("sync", "pass" if rc == 0 else "fail", f"rc={rc}")
+
+    # 2. build
+    if skip["build"]:
+        record("build", "skip", "--no-build")
+    else:
+        from .actions import do_build
+        brc = do_build(p_dir, registry_url=registry_url, no_sync=True)
+        record("build", "pass" if brc == 0 else "fail", f"rc={brc}")
+
+    # 3. test (declared task, else stress framework if present, else skip)
+    if skip["test"]:
+        record("test", "skip", "--no-test")
+    else:
+        from .smart import declared_task
+        from .workspace import WorkspaceManager
+        declared = declared_task(p_dir, "test")
+        tf_dir = WorkspaceManager(p_dir).root / "Novium Test framework"
+        if declared:
+            from .smart import _run_shell
+            trc = _run_shell(declared, p_dir)
+            record("test", "pass" if trc == 0 else "fail", f"rc={trc} (declared task)")
+        elif (tf_dir / "novium_stress").is_dir():
+            ns = argparse.Namespace(tier=getattr(args, "tier", "quick"), only="",
+                                    path=str(p_dir), changed=False, base="",
+                                    reuse="", extra_args="", software=None)
+            trc = cmd_stress(ns)
+            record("test", "pass" if trc == 0 else "fail", f"rc={trc} (stress)")
+        else:
+            record("test", "skip", "no declared test task / framework not found")
+
+    # 4. harden
+    if skip["harden"]:
+        record("harden", "skip", "--no-harden")
+    else:
+        rep = harden_project(p_dir, registry_url=registry_url,
+                             workspace_audit=not getattr(args, "no_workspace", False))
+        record("harden", "fail" if rep.failed else "pass",
+               f"{len(rep.findings)} finding(s)")
+
+    # 5. lock verify
+    lock = Lockfile.load(p_dir)
+    if lock is None:
+        record("lock", "skip", "no lockfile")
+    else:
+        problems = lock.verify_checksums() + lock.verify_content_hash()
+        record("lock", "fail" if problems else "pass",
+               f"{len(problems)} problem(s)" if problems else
+               f"{len(lock.packages)} package(s) verified")
+
+    # 6. audit (advisories)
+    if skip["audit"]:
+        record("audit", "skip", "--no-audit")
+    elif lock is None:
+        record("audit", "skip", "no lockfile")
+    else:
+        try:
+            findings = _scan(lock, load_advisories(""))
+        except AuditError as exc:
+            record("audit", "fail", str(exc))
+        else:
+            record("audit", "fail" if findings else "pass",
+                   f"{len(findings)} advisory match(es)")
+
+    # 7. sbom (generate + count, no write)
+    if skip["sbom"]:
+        record("sbom", "skip", "--no-sbom")
+    else:
+        from . import __version__ as _v
+        try:
+            manifest = NoviumManifest.load(p_dir)
+            doc = build_sbom(manifest, lock or Lockfile(), tool_version=str(_v))
+            record("sbom", "pass", f"{len(doc.get('components', []))} component(s)")
+        except Exception as exc:
+            record("sbom", "fail", str(exc))
+
+    failed = [s for s in stages if s["status"] == "fail"]
+    _silence.close()
+    ok = not failed
+    if json_out:
+        print(json.dumps({"ok": ok, "stages": stages}, indent=2, sort_keys=True))
+        return 0 if ok else 1
+    print(f"nupm ci — {p_dir}")
+    marks = {"pass": "PASS", "fail": "FAIL", "skip": "SKIP"}
+    for s in stages:
+        print(f"  [{marks[s['status']]:4}] {s['stage']:7} {s['detail']}")
+    print(f"ci: {'PASS' if ok else 'FAIL'} "
+          f"({sum(1 for s in stages if s['status'] != 'fail')}/{len(stages)} stages ok)")
+    return 0 if ok else 1
+
+
+def cmd_env(args: argparse.Namespace) -> int:
+    """Isolated environment management: create / show / activate / clean / run."""
+    from .env import EnvironmentManager
+
+    # argparse.REMAINDER greedily captures trailing options, so re-split them:
+    # everything after `--` is the run-command; known flags before it are env's.
+    extra = list(getattr(args, "extra", []) or [])
+    head, command = extra, []
+    if "--" in extra:
+        idx = extra.index("--")
+        head, command = extra[:idx], extra[idx + 1:]
+    leftover: list[str] = []
+    i = 0
+    while i < len(head):
+        tok = head[i]
+        if tok == "--path" and i + 1 < len(head):
+            args.path = head[i + 1]
+            i += 2
+        elif tok.startswith("--path="):
+            args.path = tok.split("=", 1)[1]
+            i += 1
+        elif tok == "--venv":
+            args.venv = True
+            i += 1
+        elif tok == "--dry-run":
+            args.dry_run = True
+            i += 1
+        else:
+            leftover.append(tok)
+            i += 1
+    args.extra = command or leftover
+
+    p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+    mgr = EnvironmentManager(p_dir)
+
+    if args.action == "create":
+        descriptor, _written = mgr.create(venv=getattr(args, "venv", False),
+                                         dry_run=getattr(args, "dry_run", False))
+        if getattr(args, "dry_run", False):
+            import json as _json
+            print(_json.dumps(descriptor.to_dict(), indent=2, sort_keys=True))
+            return 0
+        print(f"Environment materialized at {mgr.env_dir}")
+        print(f"  packages:   {len(descriptor.packages)}")
+        print(f"  venv:       {descriptor.venv or '(none - use --venv)'}")
+        for key, parts in descriptor.prepend.items():
+            print(f"  prepend {key}: {len(parts)} path(s)")
+        print("Activate with:")
+        print(f"  PowerShell:  . {mgr.env_dir / 'activate.ps1'}")
+        print(f"  bash:        . {mgr.env_dir / 'activate.sh'}")
+        print(f"  cmd.exe:     {mgr.env_dir / 'activate.cmd'}")
+        return 0
+
+    if args.action == "show":
+        d = mgr.load_descriptor()
+        if not d:
+            print("No environment. Run `nupm env create` first.", file=sys.stderr)
+            return 1
+        print(f"Environment for {d.get('project')} ({d.get('platform')}/{d.get('arch')})")
+        print(f"  env_dir: {d.get('env_dir')}")
+        print(f"  venv:    {d.get('venv') or '(none)'}")
+        print(f"  set:     {', '.join(sorted((d.get('set') or {}).keys())) or '(none)'}")
+        for key, parts in (d.get("prepend") or {}).items():
+            print(f"  {key}:")
+            for p in parts:
+                print(f"    {p}")
+        return 0
+
+    if args.action == "activate":
+        d = mgr.load_descriptor()
+        if not d:
+            print("No environment. Run `nupm env create` first.", file=sys.stderr)
+            return 1
+        print(f"Run one of the following to activate {d.get('project')}:")
+        print(f"  PowerShell:  . {mgr.env_dir / 'activate.ps1'}")
+        print(f"  bash:        . {mgr.env_dir / 'activate.sh'}")
+        print(f"  cmd.exe:     {mgr.env_dir / 'activate.cmd'}")
+        return 0
+
+    if args.action == "run":
+        from .env import apply_to_environ
+
+        extra = [t for t in (getattr(args, "extra", []) or []) if t != "--"]
+        if not extra:
+            print("usage: nupm env run -- <command> [args...]", file=sys.stderr)
+            return 2
+        loaded = mgr.load_descriptor()
+        if loaded is None:
+            created, _ = mgr.create(venv=False, dry_run=True)
+            print("nupm env run: no materialized environment; using a derived one "
+                  "(run `nupm env create` to persist it)")
+            env = apply_to_environ(created.to_dict())
+        else:
+            env = apply_to_environ(loaded)
+        import subprocess as _sp
+        print(f"$ {' '.join(extra)}  (.novium/env)")
+        try:
+            return _sp.run(extra, cwd=p_dir, env=env).returncode
+        except FileNotFoundError as exc:
+            print(f"nupm env run: {exc}", file=sys.stderr)
+            return 1
+
+    if args.action == "clean":
+        removed = mgr.clean()
+        print("Environment removed." if removed else "No environment to remove.")
+        return 0
+    return 1
+
+
+def cmd_keygen(args: argparse.Namespace) -> int:
+    """Generate an Ed25519 signing keypair for publishing signed registries."""
+    from .signing import crypto_available, generate_keypair
+
+    if not crypto_available():
+        print("nupm: signing requires 'cryptography' "
+              "(pip install 'novium-upm[signing]')", file=sys.stderr)
+        return 2
+    out = Path(args.out or ".").resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    kp = generate_keypair()
+    (out / "novium-signing.key").write_text(kp.private_key + "\n", encoding="utf-8")
+    (out / "novium-signing.pub").write_text(kp.public_key + "\n", encoding="utf-8")
+    print(f"generated signing keypair in {out}")
+    print(f"  private key: {out / 'novium-signing.key'}  (keep secret)")
+    print(f"  public key:  {out / 'novium-signing.pub'}")
+    print(f"  key id:      {kp.key_id}")
+    return 0
+
+
+def cmd_sign_index(args: argparse.Namespace) -> int:
+    """Sign a local registry.json in place with an Ed25519 private key."""
+    from .signing import crypto_available, sign_index
+
+    if not crypto_available():
+        print("nupm: signing requires 'cryptography'", file=sys.stderr)
+        return 2
+    reg_dir = Path(args.registry_dir).resolve()
+    index_file = reg_dir / "registry.json"
+    key_file = Path(args.key).resolve()
+    if not index_file.is_file():
+        print(f"nupm: no registry.json in {reg_dir}", file=sys.stderr)
+        return 1
+    if not key_file.is_file():
+        print(f"nupm: signing key not found: {key_file}", file=sys.stderr)
+        return 1
+    private_key = key_file.read_text(encoding="utf-8").strip()
+    index = json.loads(index_file.read_text(encoding="utf-8"))
+    signed = sign_index(index, private_key, publisher=args.publisher or "")
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=reg_dir, delete=False) as tf:
+        tf.write(json.dumps(signed, indent=2, sort_keys=True) + "\n")
+        temp_path = Path(tf.name)
+    temp_path.replace(index_file)
+    print(f"signed {index_file} (publisher={args.publisher or '(none)'})")
+    return 0
+
+
+def cmd_trust(args: argparse.Namespace) -> int:
+    """Manage the TOFU trust store of pinned publisher keys."""
+    from .signing import TrustError, default_trust_store
+
+    store = default_trust_store()
+    if args.action == "list":
+        data = store.as_dict()
+        print(f"trust store: {store.path}")
+        if not data["publishers"] and not data["keys"]:
+            print("  (empty)")
+        for pub, kid in sorted(data["publishers"].items()):
+            print(f"  {pub} -> {kid}")
+        return 0
+    if args.action == "add":
+        if not args.publisher or not args.key:
+            print("usage: nupm trust add <publisher> <public-key>", file=sys.stderr)
+            return 2
+        kid = store.pin_publisher(args.publisher, args.key)
+        print(f"pinned publisher {args.publisher} -> {kid}")
+        return 0
+    if args.action == "rotate":
+        if not args.publisher or not args.key:
+            print("usage: nupm trust rotate <publisher> <new-public-key>", file=sys.stderr)
+            return 2
+        try:
+            old_kid, new_kid = store.rotate_publisher(args.publisher, args.key)
+        except TrustError as exc:
+            print(f"nupm trust rotate: {exc}", file=sys.stderr)
+            return 1
+        if old_kid == new_kid:
+            print(f"publisher {args.publisher} already pins {new_kid} (no change)")
+            return 0
+        print(f"rotated publisher {args.publisher}: {old_kid} -> {new_kid}")
+        return 0
+    if args.action == "remove":
+        if not args.publisher:
+            print("usage: nupm trust remove <publisher>", file=sys.stderr)
+            return 2
+        removed = store.remove_publisher(args.publisher)
+        print(f"removed {args.publisher}" if removed else f"no pin for {args.publisher}")
+        return 0
+    return 2
+

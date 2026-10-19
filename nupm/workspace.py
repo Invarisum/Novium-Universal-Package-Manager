@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
-from .manifest import NoviumManifest, SemVer
-from .builders import ProjectBuilder, BuildResult
+from .builders import BuildResult, ProjectBuilder
+from .manifest import NoviumManifest
 
 # Stress suite key (novium_stress) for each workspace member declared in novium.workspace.json.
 _STRESS_SUITE_BY_MEMBER: dict[str, str] = {
@@ -32,9 +33,10 @@ _STRESS_SUITE_BY_MEMBER: dict[str, str] = {
 class WorkspaceMember:
     key: str
     path: Path
-    manifest: Optional[NoviumManifest] = None
+    manifest: NoviumManifest | None = None
     role: str = ""
     provides: list[str] = field(default_factory=list)
+    depends_on: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -77,10 +79,8 @@ class WorkspaceManager:
             p = (self.root / rel_path).resolve()
             m_obj = None
             if p.is_dir():
-                try:
+                with contextlib.suppress(Exception):
                     m_obj = NoviumManifest.load(p)
-                except Exception:
-                    pass
 
             self.members[key] = WorkspaceMember(
                 key=key,
@@ -88,6 +88,7 @@ class WorkspaceManager:
                 manifest=m_obj,
                 role=info.get("role", ""),
                 provides=info.get("provides", []),
+                depends_on=info.get("dependsOn", []) or info.get("depends_on", []),
             )
 
         registered_paths = {mem.path.resolve() for mem in self.members.values()}
@@ -256,7 +257,7 @@ class WorkspaceManager:
             "managed_by": "novium-upm",
             "workspace": str(self.root),
             "include_dirs": [i for i in includes if Path(i).exists()],
-            "library_dirs": [l for l in lib_dirs if Path(l).exists()],
+            "library_dirs": [lib for lib in lib_dirs if Path(lib).exists()],
             "libraries": libs,
         }
 
@@ -319,3 +320,90 @@ class WorkspaceManager:
             results[key] = res
 
         return results
+
+    def member_graph(self) -> dict[str, list[str]]:
+        """Member-level dependency edges (member key -> member keys it needs).
+
+        Edges come from two sources: a member manifest depending on a package
+        that another member *provides* (or whose ``name`` matches), and an
+        explicit ``dependsOn`` list in ``novium.workspace.json``.
+        """
+        provider: dict[str, str] = {}
+        for key, mem in self.members.items():
+            provider.setdefault(key.lower(), key)
+            if mem.manifest:
+                provider.setdefault(str(mem.manifest.name).lower(), key)
+            for provided in (mem.provides or []):
+                provider[str(provided).lower()] = key
+
+        edges: dict[str, list[str]] = {}
+        for key, mem in self.members.items():
+            deps: set[str] = set()
+            if mem.manifest:
+                for spec in mem.manifest.all_dependencies():
+                    tgt = provider.get(str(spec.name).lower())
+                    if tgt and tgt != key:
+                        deps.add(tgt)
+            for declared in (mem.depends_on or []):
+                name = str(declared)
+                tgt = provider.get(name.lower()) or (name if name in self.members else None)
+                if tgt and tgt != key:
+                    deps.add(tgt)
+            edges[key] = sorted(deps)
+        return edges
+
+    def build_selected(self, keys: list[str],
+                       profile: str = "release") -> dict[str, BuildResult]:
+        """Build a specific subset of members (no fixed ordering)."""
+        results: dict[str, BuildResult] = {}
+        for key in keys:
+            mem = self.members.get(key)
+            if not mem or not mem.path.is_dir():
+                continue
+            results[key] = ProjectBuilder.build(mem.path, profile=profile)
+        return results
+
+    def topo_order(self) -> list[str]:
+        """Members in dependency order (dependencies before dependents)."""
+        edges = self.member_graph()
+        order: list[str] = []
+        visited: set[str] = set()
+        temp: set[str] = set()
+
+        def visit(node: str) -> None:
+            if node in visited or node not in edges:
+                return
+            if node in temp:  # cycle: break it deterministically
+                return
+            temp.add(node)
+            for dep in sorted(edges.get(node, [])):
+                visit(dep)
+            temp.discard(node)
+            visited.add(node)
+            order.append(node)
+
+        for key in sorted(edges):
+            visit(key)
+        return order
+
+    def _render_graph(self, edges: dict[str, list[str]], fmt: str) -> str:
+        if fmt == "json":
+            return json.dumps({"members": edges}, indent=2, sort_keys=True)
+        if fmt == "mermaid":
+            lines = ["graph LR"]
+            for node in sorted(edges):
+                lines.append(f"  {node}[{node}]")
+            for node in sorted(edges):
+                for dep in edges[node]:
+                    lines.append(f"  {node} --> {dep}")
+            return "\n".join(lines) + "\n"
+        # dot (default)
+        lines = ["digraph novium_workspace {"]
+        lines.append('  rankdir=LR;')
+        for node in sorted(edges):
+            lines.append(f'  "{node}";')
+        for node in sorted(edges):
+            for dep in edges[node]:
+                lines.append(f'  "{node}" -> "{dep}";')
+        lines.append("}")
+        return "\n".join(lines) + "\n"

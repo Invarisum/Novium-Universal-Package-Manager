@@ -1,21 +1,21 @@
 # NUPM Gap Analysis — Four Pillars & Developer Experience
 
-> Scope: audit of `nupm` **v1.0** (commit state at time of writing) against the four
+> Scope: audit of `nupm` **v0.1** (commit state at time of writing) against the four
 > pillars of production-grade software distribution and the five DX requirements.
 > Every finding carries `file:line` evidence. Scores are 0–5 (5 = production-grade,
-> 0 = absent). This document is the justification for the v1.1 work tracked in the
+> 0 = absent). This document is the justification for the v1.0 work tracked in the
 > changelog; it is a living artifact, not a one-off.
 
 ## Scorecard
 
-| Pillar | v1.0 score | Verdict |
+| Pillar | v0.1 score | Verdict |
 | :--- | :---: | :--- |
 | 1. Dependency Resolution (SAT / backtracking) | **2 / 5** | Greedy, no backtracking — fails on satisfiable graphs |
 | 2. Deterministic Lockfiles | **3 / 5** | Atomic + checksummed, but **not byte-reproducible**; no platform markers |
 | 3. Environment Isolation | **2 / 5** | Project store exists; **no venv, no activation, no env vars** |
 | 4. Binary & Source Distribution | **2 / 5** | Downloads archives, but **no arch/tag selection, no source-build fallback** |
 
-| DX requirement | v1.0 | Evidence |
+| DX requirement | v0.1 | Evidence |
 | :--- | :---: | :--- |
 | Instant speed | 2 / 5 | Global cache + atomic writes, but **serial** downloads |
 | Cross-platform consistency | 2 / 5 | No platform/arch identity in lockfile or registry |
@@ -27,7 +27,7 @@
 
 ## Pillar 1 — Dependency Resolution
 
-**What v1.0 has.** A greedy, single-pass resolver: `DependencyResolver.resolve`
+**What v0.1 has.** A greedy, single-pass resolver: `DependencyResolver.resolve`
 (`nupm/resolver.py:69`). It pops requirements from a FIFO queue (`nupm/resolver.py:124`),
 picks the **newest** satisfying version (`nupm/resolver.py:170`), and once a package is
 chosen it is never reconsidered.
@@ -66,13 +66,13 @@ hard to reason about.
 
 **Target.** A depth-first search over candidate versions with chronological backtracking
 (default = newest-first, so existing resolutions are unchanged), cycle detection preserved,
-and a human-readable unsatisfiable explanation. Ships as `nupm/solver.py` (v1.1).
+and a human-readable unsatisfiable explanation. Ships as `nupm/solver.py` (v1.0).
 
 ---
 
 ## Pillar 2 — Deterministic Lockfiles
 
-**What v1.0 has.** `Lockfile` (`nupm/lockfile.py:42`) records `version`, `kind`, `source`,
+**What v0.1 has.** `Lockfile` (`nupm/lockfile.py:42`) records `version`, `kind`, `source`,
 `checksum`, transitive `dependencies` and `options` per package, with atomic writes
 (`nupm/lockfile.py:59`) and a coherence check (`nupm/lockfile.py:115`).
 
@@ -97,13 +97,13 @@ admits the mismatch (`nupm/cache.py:224-226`), so "verify" cannot actually prove
 integrity.
 
 **Target.** Add a timestamp-independent `contentHash`, `platform`/`arch` markers, and a
-`nupm lock verify` command that recomputes the hash and detects drift (v1.1).
+`nupm lock verify` command that recomputes the hash and detects drift (v1.0).
 
 ---
 
 ## Pillar 3 — Environment Isolation
 
-**What v1.0 has.** Per-project stores under `.novium/…` — e.g. `lang_handler.py:24`
+**What v0.1 has.** Per-project stores under `.novium/…` — e.g. `lang_handler.py:24`
 (`.novium/packages/<name>/<version>`) and `python_handler.py:24`
 (`.novium/python/<name>/<version>`). Handlers copy from the global cache into the project
 store, which is a form of separation.
@@ -126,13 +126,13 @@ and only for the C toolchain.
 
 **Target.** `nupm env create` materializes `.novium/env/` with an env descriptor, activation
 scripts for PowerShell/bash/CMD, an optional real venv for `python` deps, and a `nupm run`
-wrapper that applies the environment (v1.1).
+wrapper that applies the environment (v1.0).
 
 ---
 
 ## Pillar 4 — Binary & Source Distribution
 
-**What v1.0 has.** `PackageRegistry.download_package` (`nupm/registry.py:75`) fetches a single
+**What v0.1 has.** `PackageRegistry.download_package` (`nupm/registry.py:75`) fetches a single
 archive URL and verifies its sha256; `ProjectBuilder` (`nupm/builders.py:27`) builds the
 *current project* via CMake/Cargo/Go/pip.
 
@@ -153,7 +153,7 @@ project benefits from `ProjectBuilder`.
 
 **Target.** Add `nupm/platform_tag.py` (host triple + wheel-style tags), artifact selection
 (binary > universal > sdist) in the install path, and a `--source` fallback that builds a
-dependency from source via the detected toolchain (v1.1).
+dependency from source via the detected toolchain (v1.0).
 
 ---
 
@@ -161,7 +161,7 @@ dependency from source via the detected toolchain (v1.1).
 
 - **Serial downloads (MED).** `execute_install` installs nodes one at a time in a `for` loop
   (`nupm/cli.py:116`). No thread pool / parallel fetch, so "instant speed" (DX #1) is bounded
-  by round-trip latency. (v1.1: parallel fetch stage for cache misses.)
+  by round-trip latency. (v1.0: parallel fetch stage for cache misses.)
 - **Unsat messages are single-cause (MED).** See Pillar 1, Gap 1.2 — readable but not
   complete; a solver-backed explanation is needed (DX #5).
 - **Unified toolchain (STRENGTH).** Single `nupm` binary; auto-sync (`nupm/smart.py:72`) and
@@ -171,7 +171,7 @@ dependency from source via the detected toolchain (v1.1).
 
 ---
 
-## Remediation summary (v1.1)
+## Remediation summary (v1.0)
 
 | Gap | Severity | Fix | Artifact |
 | :--- | :--- | :--- | :--- |

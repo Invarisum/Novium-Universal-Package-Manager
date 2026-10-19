@@ -57,6 +57,32 @@ class TestPixiManifest(unittest.TestCase):
 
 
 @unittest.skipUnless(yaml, "PyYAML not available")
+class TestPreCommitConfig(unittest.TestCase):
+    def test_config_is_valid_and_uses_local_hooks(self):
+        data = yaml.safe_load(
+            (REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+        repos = data.get("repos", [])
+        self.assertTrue(repos)
+        # No remote repos: every hook runs the tools from the `dev` extra, so
+        # `pre-commit run` needs no network and mirrors CI exactly.
+        for repo in repos:
+            self.assertEqual(repo.get("repo"), "local")
+        ids = {h["id"] for repo in repos for h in repo["hooks"]}
+        for expected in ("ruff", "mypy", "harden", "tests"):
+            self.assertIn(expected, ids)
+        for repo in repos:
+            for hook in repo["hooks"]:
+                self.assertTrue(hook.get("entry"), f"hook {hook['id']} has no entry")
+
+    def test_pre_push_hooks_have_stages(self):
+        data = yaml.safe_load(
+            (REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+        hooks = {h["id"]: h for repo in data["repos"] for h in repo["hooks"]}
+        self.assertEqual(hooks["harden"].get("stages"), ["pre-push"])
+        self.assertEqual(hooks["tests"].get("stages"), ["pre-push"])
+
+
+@unittest.skipUnless(yaml, "PyYAML not available")
 class TestComposeFile(unittest.TestCase):
     def test_compose_defines_services(self):
         data = yaml.safe_load((REPO / "docker-compose.yml").read_text(encoding="utf-8"))

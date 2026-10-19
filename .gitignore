@@ -16,3 +16,14 @@ dist/
 .idea/
 .DS_Store
 Thumbs.db
+# Coverage data
+.coverage
+.coverage.*
+htmlcov/
+# SBOM / diff scratch
+*.sbom.json
+# Local scratch output
+out.txt
+help.txt
+# Documentation-only mirror (its own git repository)
+docs-ghost/

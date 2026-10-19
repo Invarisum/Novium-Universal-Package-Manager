@@ -10,7 +10,6 @@ from nupm.bridge.c_abi import (
     NOVIUM_PKG_OK,
     novium_pkg_info,
     novium_pkg_list,
-    novium_pkg_publish,
     novium_pkg_search,
     pkg_info,
     pkg_list,

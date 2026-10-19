@@ -26,7 +26,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from .lockfile import Lockfile
 from .platform_tag import host_arch, host_platform, python_tag
@@ -252,7 +252,7 @@ class EnvironmentManager:
         return out
 
     # --- introspection -----------------------------------------------------
-    def load_descriptor(self) -> Optional[dict[str, Any]]:
+    def load_descriptor(self) -> dict[str, Any] | None:
         path = self.env_dir / DESCRIPTOR_NAME
         if not path.is_file():
             return None

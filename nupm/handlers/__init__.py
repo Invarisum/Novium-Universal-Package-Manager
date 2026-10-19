@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 from .base import PackageHandler
 from .cabi_handler import CAbiHandler
 from .crate_handler import CrateHandler

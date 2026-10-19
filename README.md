@@ -1,16 +1,29 @@
-# Novium Universal Package Manager (NUPM) v1.1
+# Novium Universal Package Manager (NUPM) v1.0
 
 > **The unified package, dependency, and asset manager engineered for everything in the Novium Software Stack.**
 >
-> **Release:** Novium Universal Package Manager **v1.1** (`novium_upm` 1.1.0 / edition 2024)
-> **Headline features in v1.1:**
+> **Release:** Novium Universal Package Manager **v1.0** (`novium_upm` 1.0.0 / edition 2024)
+> **Headline features:**
+> - **One-shot CI gate** — `nupm ci` (alias `check`) runs sync → build → test → harden → lock → audit → sbom and reports a per-stage verdict, with `--json` for machines.
+> - **Workspace-aware every command** — `b`/`r`/`t`/`test`/`stress`/`clean`/`lint` accept `--software NAME` (key, folder, or path) and run each member's *declared* task from `ecosystem.nupm`.
+> - **Workspace graph & targeted build** — `nupm workspace graph [--format dot|mermaid|json]` renders the member dependency graph; `nupm workspace build [member|--members A,B]` builds a subset in topological order.
+> - **Versioned license policy** — commit `.novium/policy.json` (or `policy.licenses` in `novium.json`) to gate `nupm licenses` per project.
+> - **SBOM diff & workspace outdated** — `nupm sbom --diff A B` reports added/removed/changed components (fails on drift); `nupm outdated --workspace` surveys every member.
+> - **Portable cache** — `nupm cache export/import` moves a warm package cache between machines/CI runners.
+> - **Isolated runs & shell completion** — `nupm env run -- <cmd>` executes inside the isolated environment; `nupm completion bash|zsh|powershell` prints a completion script.
+>
+> **Supply chain, isolation & platform distribution:**
 > - **Backtracking solver** — dependency resolution is now a depth-first search with chronological backtracking, so satisfiable graphs the old greedy resolver rejected now resolve, with human-readable unsatisfiable explanations.
 > - **Deterministic, self-verifying lockfiles** — a timestamp-independent `contentHash` plus `platform`/`arch`/`python` markers; `nupm lock verify` recomputes the hash and detects tampering.
 > - **Isolated environments** — `nupm env create` materializes `.novium/env/` with an optional real Python venv and `activate.ps1` / `activate.sh` / `activate.cmd` activation scripts.
 > - **Platform-aware binary & source distribution** — host-tag detection selects the right wheel/binary, and `--source` compiles a dependency from source when no prebuilt artifact fits the OS/CPU.
 > - **Parallel fetch** — cache-miss archives are downloaded concurrently (`--jobs`).
+> - **Supply-chain signing** — Ed25519 signed indexes/archives with a TOFU trust store; `--require-signature` fails closed (`nupm keygen | sign-index | trust`).
+> - **SBOM & supply chain** — `nupm sbom` emits a byte-reproducible CycloneDX 1.5 **or SPDX 2.3** document (and can aggregate a whole workspace); `nupm licenses` gates the license policy (`--allow`/`--deny`/`--strict`); `nupm audit` runs an offline OSV-style vulnerability scan.
+> - **Hermetic installs** — `nupm i --frozen --offline` installs verbatim from the lockfile with no network, failing on drift or a cache miss.
+> - **Content-addressed cache** — package trees are stored once and hardlinked into each project (`nupm cache objects`), deduplicating shared dependencies on disk; `nupm cache gc` reclaims unreferenced objects.
 >
-> **Headline features retained from v1.0:**
+> **Foundation & developer experience:**
 > - **Tiny commands** — `nupm i | b | r | t | up | h` (plus full-name aliases) work in *every* member folder via the bundled `nupm.py` shim.
 > - **Self-syncing builds** — `b` and `r` detect stale dependencies (manifest fingerprint vs. `novium.lock.json`) and run `install` automatically before doing anything else.
 > - **Self-update** — `nupm self-update` upgrades the manager itself from a registry release that is semver-well-formed **and** sha256-signed; `b`/`r` print a notice when a new release exists.
@@ -159,10 +172,11 @@ nupm workspace sync
 
 # Diagnostics & project hygiene
 nupm outdated            # newer versions matching each requirement
-nupm audit               # manifest + lockfile coherence for this project
+nupm audit               # manifest + lockfile coherence + advisory scan
 nupm doctor              # cache root, registry reachability, toolchains, workspace
 nupm manifest            # validate (and --json print) this folder's novium.json
 nupm cache verify        # re-hash every cached package, report corruption
+nupm cache gc            # prune unreferenced objects (--dry-run to preview)
 nupm harden              # security & consistency gate (manifest, lockfile, commands, cache)
 
 # Universal Stress Framework bridge (runs Novium Test framework/)
@@ -183,7 +197,7 @@ when `novium.json` changed or the lockfile is stale) and `b`/`r` also
 | `i`     | `install`    | Sync/resolve dependencies into `novium.lock.json`         |
 | `b`     | `build`      | Auto-sync deps → build (CMake/Cargo/Go/Python detected)   |
 | `r`     | `run`        | Auto-sync deps → build if needed → launch the app         |
-| `t`     | `test`       | Run this folder's stress suite (`--tier quick` default)   |
+| `t`     | `test`       | Run the declared test task, else the stress suite       |
 | `up`    | `update`     | Bump deps to newest compatible versions                   |
 | `h`     | `harden`     | v1.0 security & consistency gate (see §4.2)               |
 
@@ -213,7 +227,10 @@ nupm self-update
 stamped with a manifest fingerprint so a stale `novium.json` automatically
 triggers `install` before the build/run — no manual sync ever needed.
 
-### 4.1 Full Command Reference (v1.0, 36 commands)
+### 4.1 Full Command Reference (v1.0, 41 commands)
+
+> See [`docs/COMMANDS.md`](docs/COMMANDS.md) for the exhaustive, per-command
+> reference (every option, argument and exit code).
 
 | Tiny | Full | Category | Purpose |
 | --- | --- | --- | --- |
@@ -222,17 +239,21 @@ triggers `install` before the build/run — no manual sync ever needed.
 | — | `add <spec>`, `remove <spec>` | deps | edit a dependency (`[kind:]name[@version]`) and re-sync |
 | `b` | `build` | build | auto-sync then build the current folder |
 | `r` | `run` | build | auto-sync, build if needed, launch (`r -- <args>` forwards args) |
-| `t` | `test`, `stress` | quality | run this folder's `novium_stress` suite |
+| `t` | `test`, `stress` | quality | run the declared `ecosystem.nupm.test` task, else `novium_stress` |
+| — | `lint` | quality | run the declared `ecosystem.nupm.lint` task (`--software NAME` to target a member) |
+| — | `ci`, `check` | quality | one-shot gate: sync→build→test→harden→lock→audit→sbom (`--json`) |
 | `h` | `harden` | security | security & consistency gate (§4.2) |
 | — | `self-update`, `up-self` | meta | upgrade NUPM itself from the registry |
+| — | `completion <bash\|zsh\|powershell>` | meta | print a shell completion script |
 | — | `init` | manifest | create a `novium.json` |
 | — | `list`, `tree`, `why`, `info` | inspect | installed packages / dependency tree / provenance |
-| — | `outdated`, `audit`, `verify`, `doctor` | inspect | staleness, coherence, checksums, toolchains |
+| — | `outdated [--workspace]`, `audit`, `verify`, `doctor` | inspect | staleness, coherence + advisories, checksums, toolchains |
 | — | `manifest` | manifest | validate/print the manifest (`--json`) |
-| — | `clean [--all]` | inspect | remove `.novium` artifacts (and lockfiles with `--all`) |
+| — | `clean [--all] [--software NAME]` | inspect | remove `.novium` artifacts (and lockfiles with `--all`) |
 | — | `pack`, `publish` | registry | build a `.nupkg`, publish to a local registry |
-| — | `cache list\|clean\|verify` | registry | manage the global package cache |
-| — | `workspace status\|audit\|sync\|build` | workspace | orchestrate the whole monorepo |
+| — | `cache list\|clean\|verify\|objects\|gc\|export\|import` | registry | manage the global cache (+ content-addressed store stats/GC/portability) |
+| — | `sbom [--diff A B]`, `licenses` | supply chain | CycloneDX 1.5 / SPDX 2.3 SBOM (+diff) and license policy inventory (§4.7) |
+| — | `workspace status\|audit\|sync\|build\|graph` | workspace | orchestrate the whole monorepo (+ targeted build & graph) |
 | — | `serve` | registry | run the embedded HTTP registry |
 | — | `export-c-deps` | build | regenerate `.novium-cdeps.json` for the C/C++ toolchain |
 
@@ -263,9 +284,9 @@ Applying an update reinstalls the manager source (`pip install -e .`).
 | `NOVIUM_CMD_TIMEOUT` | seconds before a declared build/run command is killed (default 600, clamped 10–86400) |
 | `NOVIUM_CACHE_DIR` / `NOVIUM_PKG_CACHE` | override the global package cache root |
 
-### 4.3 The Four Pillars (v1.1)
+### 4.3 The Four Pillars (v1.0)
 
-NUPM v1.1 closes the four gaps that separate a toy installer from a
+NUPM v1.0 closes the four gaps that separate a toy installer from a
 production-grade distribution system. Each mechanism is documented with its
 rationale and evidence in [`docs/GAP_ANALYSIS.md`](docs/GAP_ANALYSIS.md).
 
@@ -350,14 +371,22 @@ The dev/CI environment is defined declaratively — no bespoke scripts:
   and `registry` (embedded HTTP registry) services. Verify with
   `docker compose config --quiet`.
 - **`pixi.toml`** — cross-platform environment + task definitions (`pixi run
-  test`, `pixi run harden`, `pixi run lock-verify`).
+  lint` / `type` / `coverage` / `ci`, plus `test`, `harden`, `lock-verify`).
+- **`.github/workflows/ci.yml`** — GitHub Actions CI: lint + type-check, a
+  test matrix (Linux + Windows × Python 3.10–3.13) with coverage, the
+  hardening gate, lockfile integrity, and `docker compose config`.
+- **`.pre-commit-config.yaml`** — `pre-commit install` runs the **same gates
+  locally** (ruff, mypy, lockfile integrity on commit; hardening gate + unit
+  suite on push). All hooks are `language: system` local hooks, so they reuse
+  the `dev` extra's tools and mirror CI exactly (no separate hook environments).
 
 The IaC is **machine-validated without the `pixi` binary**: `nupm h` (and
 `tests/test_iac.py`) parse `pixi.toml`/`pyproject.toml` (TOML) and
 `docker-compose.yml` (YAML) in-tree, asserting the required structure (project
-name, non-empty string tasks, a `services` map, a `FROM` instruction) and that
-the `pixi.toml` and `pyproject.toml` versions stay in lockstep. `docker compose
-config` remains the authoritative Docker check in CI.
+name, non-empty string tasks, a `services` map, a `FROM` instruction, a valid
+local-hook pre-commit config) and that the `pixi.toml` and `pyproject.toml`
+versions stay in lockstep. `docker compose config` remains the authoritative
+Docker check in CI.
 
 ```powershell
 docker compose config --quiet          # verify the compose file parses
@@ -365,6 +394,168 @@ docker compose run --rm upm            # run the unit suite in-container
 docker compose run --rm ci             # tests + harden + lock verify
 docker compose up registry             # serve the sample registry on :8900
 pixi run test                          # same suite via pixi (where pixi is installed)
+```
+
+### 4.5 Supply-Chain Signing (Ed25519)
+
+Registries can be cryptographically signed and consumers can *require* it.
+Signing is an optional extra (`pip install "nupm[signing]"`); without the
+`cryptography` package the installer degrades cleanly to checksum-only mode.
+
+- **Signed index** — a publisher signs `registry.json`; the signature covers a
+  canonical JSON serialization of every package's `sha256`, so the whole catalog
+  is tamper-evident. `require_signature` **fails closed**: an unsigned or
+  invalid index aborts the operation (it is never silently degraded to the
+  cache).
+- **Defense-in-depth package signatures** — when a package entry also carries a
+  `signature`, the downloaded archive's bytes are verified against it (on top of
+  the checksum that the signed index already authenticates).
+- **TOFU trust store** — the first key seen for a publisher is pinned; a later
+  key change for the same publisher is **refused** (key-rotation detection)
+  unless you explicitly `nupm trust add`. Pin a publisher out-of-band with
+  `--publisher-key` for zero-trust. When a publisher legitimately rotates its
+  key, `nupm trust rotate <publisher> <new-public-key>` updates the pin
+  explicitly — it refuses to *establish* a pin for an unknown publisher, so
+  rotation can never silently bootstrap trust.
+
+Verify the signature failure is fatal, not advisory — a tampered index or a
+swapped publisher key exits non-zero even when the fallback cache is warm.
+
+```powershell
+nupm keygen --out .keys                          # -> novium-signing.key / .pub
+nupm publish ./pkg --registry ./reg --key .keys/novium-signing.key --publisher acme
+nupm sign-index --registry-dir ./reg --key .keys/novium-signing.key --publisher acme
+nupm trust add acme <base64-public-key>          # pin a publisher
+nupm trust list                                  # show pinned publishers
+nupm trust rotate acme <new-base64-key>          # explicit key rotation
+nupm install --require-signature                 # refuse unsigned/untrusted registries
+nupm install --require-signature --publisher-key <b64>   # zero-trust pin
+```
+
+### 4.6 Search, plan preview & isolated runs
+
+- **`nupm search [query] [--kind K] [--json]`** — queries the configured
+  registry index(es) and lists matching packages (name, kind, newest version,
+  all versions, description/tags). `--json` emits a stable machine-readable
+  shape for scripting.
+- **`nupm install|sync|update|remove|add --dry-run [--json]`** — resolves the
+  full plan (including the host-selected artifact per package) and prints it
+  *without* writing a lockfile, mutating the manifest, downloading, or
+  installing anything. `--json` emits the plan as JSON (`--dry-run --json`).
+- **`nupm r` / `nupm run`** — when a project has a materialized
+  `.novium/env` (`nupm env create`) the app runs **inside that isolated
+  environment** (its `PATH`/`PYTHONPATH`/`NOVIUM_*` overlays applied to the
+  subprocess). Disable with `--no-env`.
+- **Transactional `nupm add`** — the dependency is recorded on an in-memory
+  manifest, then resolved and installed; `novium.json` (and the lockfile) are
+  written **only after** success. A failed `add` (unknown package, unsatisfiable
+  version, signature failure) leaves the manifest byte-for-byte unchanged.
+- **`nupm b|r|t|test|stress|clean|lint --software <member>`** — build, run,
+  test, clean or lint **any** workspace member from one place instead of
+  `cd`-ing into it. The member is resolved by key (`test-framework`), folder
+  name (`Novium Test framework`) or path; `t`/`test`/`stress` prefer the
+  member's declared `ecosystem.nupm.test`/`stress` task, `clean`/`lint` run its
+  declared `ecosystem.nupm.clean`/`lint` task. Extra args pass through after
+  `--`. A `nupm` shim is placed on `PATH` first, so member commands that shell
+  out to `nupm` (e.g. `nupm workspace build`) also work from a source checkout.
+- **`nupm ci` / `nupm check`** — the one-shot gate: `sync → build → test →
+  harden → lock → audit → sbom`, printing a `[PASS]/[FAIL]/[SKIP]` line per
+  stage and exiting non-zero if any stage fails. Every stage is individually
+  skippable (`--no-build`, `--no-test`, `--no-harden`, `--no-audit`,
+  `--no-sbom`, `--no-workspace`) and `--json` emits
+  `{"ok": …, "stages": [...]}` for CI.
+- **`nupm env run -- <cmd>`** — execute any command with the project's isolated
+  environment applied (deriving one on the fly when `.novium/env` is absent).
+- **`nupm completion bash|zsh|powershell`** — print a shell completion script to
+  redirect into your shell's completion directory.
+
+```powershell
+nupm search gemma --kind model
+nupm search --json | ConvertFrom-Json
+nupm install --dry-run --json          # inspect the plan, change nothing
+nupm r                                 # uses .novium/env when present
+nupm r --no-env -- --port 9000         # run against the ambient environment
+nupm b --software test-framework       # build a top-folder member by name
+nupm run --software test-framework -- -d "target"
+nupm lint --software language          # run a member's declared lint task
+nupm ci --json                         # one-shot gate, machine-readable
+nupm env run -- python -c "import sys; print(sys.prefix)"
+nupm completion powershell > nupm.ps1
+```
+
+### 4.7 SBOM, licenses & content-addressed storage
+
+- **`nupm sbom [--path .] [--out FILE] [--format cyclonedx|spdx] [--workspace] [--timestamp]`** — emits an
+  SBOM derived from the deterministic lockfile: one component/package
+  per pinned package (with SHA-256 hash, `pkg:novium/...` purl, kind/source
+  properties and declared license) plus a dependency graph. `--format spdx`
+  emits an **SPDX 2.3** document instead of the default **CycloneDX 1.5**, and
+  `--workspace` aggregates every workspace member into a single document
+  (members linked from the workspace root, dependencies merged and de-duplicated).
+  Output is **byte-reproducible** — the serial/nonce is a deterministic hash of
+  the pins, not a random UUID — so the SBOM is safe to commit and diff;
+  `--timestamp` opts into a wall-clock stamp.
+- **`nupm sbom --diff A B [--json]`** — compare two SBOM sources (a project
+  directory, a lockfile, or an emitted SBOM file) and report `added`/`removed`/
+  `changed` components; exits non-zero on any difference, so a PR can fail when
+  the dependency surface drifts.
+- **`nupm licenses [--json] [--strict] [--allow A,B] [--deny X,Y]`** — a license
+  inventory for the project and every locked dependency; undeclared licenses are
+  reported as `UNKNOWN`, and `--strict` exits non-zero when any are found
+  (CI-friendly). `--deny` fails on any listed license and `--allow` restricts to a
+  whitelist (anything else, including `UNKNOWN`, fails) — a policy gate for CI.
+  A **versioned policy** may be committed as `.novium/policy.json` or a
+  `policy.licenses` object in `novium.json` (`{"licenses": {"allow": [...],
+  "deny": [...], "strict": true}}`); it is merged with the CLI flags (CLI wins).
+- **Content-addressed store** — extracted package trees are stored **once**
+  under their content hash (`<cache>/objects/sha256/<aa>/<hash>`) and
+  **hardlinked** into each project store (byte-copy fallback across volumes),
+  so N projects sharing a dependency occupy one copy on disk. `nupm cache
+  objects` shows object count + size; `nupm cache verify` re-hashes both
+  the package tree (`contentHash`) and every object; `nupm cache gc [--dry-run]`
+  mark-and-sweep prunes unreferenced objects and incomplete temp fetches.
+- **Portable cache** — `nupm cache export --out cache.tar.gz` writes a portable
+  gzip tar of the package + object stores (share a warm cache with a teammate or
+  pre-seed a CI runner); `nupm cache import FILE` merges it back in, confined to
+  the package/object stores (any member that would escape the cache is rejected).
+
+```powershell
+nupm sbom --out build/sbom.json          # CycloneDX 1.5, reproducible
+nupm sbom --format spdx                   # SPDX 2.3 document
+nupm sbom --workspace --out ws.spdx.json  # one document for the whole workspace
+nupm sbom --diff HEAD~1 HEAD --json       # fail CI when the dependency surface drifts
+nupm licenses --allow MIT,Apache-2.0      # fail CI on any other license
+nupm outdated --workspace                 # survey every member for staleness
+nupm cache objects                         # dedup stats (hardlink-shared)
+nupm cache verify                          # re-hash stores + objects
+nupm cache gc --dry-run                    # show what GC would reclaim
+nupm cache export --out cache.tar.gz       # portable warm cache
+nupm cache import cache.tar.gz             # merge it into the local cache
+```
+
+### 4.8 Hermetic installs & vulnerability audit
+
+- **`nupm install --frozen`** — install **verbatim from the lockfile** with no
+  re-resolution: the lockfile is the single source of truth for versions,
+  sources and checksums. It refuses to run when the manifest has drifted from
+  the lock (fingerprint/contentHash mismatch, or a declared dependency missing
+  from the lock), telling you to re-run `nupm i` first.
+- **`--offline`** — never touch the network. The registry index and all fetches
+  are skipped; only the local cache is consulted, and an install fails loudly if
+  a required artifact is not already cached. `--frozen --offline` together give a
+  fully hermetic, reproducible install. Both also honour the `NOVIUM_FROZEN` /
+  `NOVIUM_OFFLINE` environment variables (`1`/`true`/`yes`).
+- **`nupm audit [--advisories FILE] [--no-vuln] [--json]`** — extends the
+  manifest/lockfile audit with an **OSV-inspired advisory scan** of every locked
+  package. It ships a small bundled advisory set so it works with **no network**;
+  extra/override records load from `--advisories FILE` or the `NOVIUM_ADVISORIES`
+  environment variable. Findings include the advisory id, severity, affected
+  range and fixed version, and make the command exit non-zero.
+
+```powershell
+nupm i --frozen --offline                 # install exactly what is locked, no network
+NOVIUM_ADVISORIES=advisories.json nupm audit
+nupm audit --json                          # machine-readable findings
 ```
 
 ---
@@ -485,13 +676,14 @@ Scans all 10+ sub-projects and validates:
 ### `nupm workspace sync`
 Cross-links runtime headers and compiled emulator/runtime DLLs to the compiler and web layers, refreshing `.novium-cdeps.json`.
 
-### `nupm workspace build [--profile release]`
-Builds the entire stack in topological order:
-1. `Novium Runtime` (CMake/Ninja)
-2. `Novium Emulator` (CMake/Ninja)
-3. `Novium Programming language` (Compiler/CLI)
-4. `Novium AI compiler` (C++/Rust)
-5. `Novium Virtualization engine` (Cargo)
+### `nupm workspace build [--profile release] [member] [--members A,B]`
+Builds the entire stack in dependency (topological) order — or just a subset with
+its prerequisite closure when a `member` or `--members A,B` is given. Returns
+non-zero if any member fails.
+
+### `nupm workspace graph [--format dot|mermaid|json]`
+Renders the member dependency graph (derived from each member's declared
+dependencies) as Graphviz `dot`, a Mermaid diagram, or JSON.
 
 ---
 
@@ -509,28 +701,44 @@ Builds the entire stack in topological order:
 10. **Registry Scheme Allow-list**: `nupm harden` rejects registry URLs whose scheme is not `http/https/file` (plain local paths and Windows drive paths remain valid).
 11. **Hardening Gate**: `nupm h` (alias `harden`) runs all of the above statically over a folder — manifest schema, lockfile checksums + fingerprint freshness, command audit (NUL/newline/length + deny-listed payloads such as `curl | sh`, `irm | iex`, fork bombs), global cache corruption, workspace contract findings — and exits non-zero on any CRITICAL/HIGH finding. Use it as the CI quality gate: `nupm h --path .` (add `--no-workspace` to skip monorepo findings).
 12. **IaC Validation**: when the folder declares Infrastructure as Code, `nupm h` parses `pixi.toml`/`pyproject.toml` (TOML) and `docker-compose.yml` (YAML) in-tree and asserts their structure (project name, string tasks, a `services` map, a `FROM` instruction) — machine-checked even where `pixi`/`docker` are not installed.
+13. **Supply-Chain Signing (v1.0)**: registry indexes and package archives may be Ed25519-signed. Under `--require-signature` an unsigned/invalid index is a **fatal** error (`RegistrySignatureError`) — it is never swallowed by the registry-unavailable fallback. A publisher's key is pinned on first use (TOFU) and a later key change is refused. Downloads are size-bounded and retried with backoff; cache and registry writes are advisory-locked and atomic.
 
 ---
 
 ## 10. Running Tests
 
-NUPM v1.1 ships **108 unit tests** across thirteen suites covering manifests,
+NUPM v1.0 ships **275 unit tests** across twenty-eight suites covering manifests,
 security, SemVer + backtracking resolution, deterministic lockfiles, handlers,
 CLI, workspace integration, the smart build/run engine, the hardening gate,
-isolated environments, platform-tag artifact selection, the pillar conformance
-invariants, and Infrastructure-as-Code validation:
+isolated environments, platform-tag artifact selection, registry integrity,
+supply-chain signing (incl. trust rotation), search/dry-run/isolated-run
+features, transactional `add`, property-based (SemVer/constraint/solver)
+invariants, end-to-end HTTP signing, SBOM/licenses (CycloneDX + SPDX, policies,
+workspace aggregation), content-addressed storage + GC, hermetic
+`--frozen`/`--offline` installs, the offline advisory audit, the pillar
+conformance invariants, and Infrastructure-as-Code + pre-commit validation:
 
 | Suite | File | Covers |
 | --- | --- | --- |
 | manifests | `tests/test_manifest.py` | roundtrip, SemVer parsing/comparison, version constraints |
+| **semver** | `tests/test_semver.py` | strict SemVer-2.0.0 parsing, prerelease precedence, randomized comparison properties |
 | security | `tests/test_security.py` | ZipSlip, path traversal, checksums, C ABI buffers |
 | resolver | `tests/test_resolver.py` | single/transitive/circular dependency resolution |
-| **solver (new in v1.1)** | `tests/test_solver.py` | backtracking, newest-preference, unsat explanation, cycle detection, diamonds |
-| **lockfile (new in v1.1)** | `tests/test_lockfile.py` | timestamp-independent contentHash, tamper detection, host markers, `nupm lock` |
-| **environment (new in v1.1)** | `tests/test_env.py` | `nupm env create/show/clean`, activation scripts, `apply_to_environ` |
-| **platform (new in v1.1)** | `tests/test_platform.py` | host identity, artifact ranking (binary > universal > sdist) |
-| **pillars (new in v1.1)** | `tests/test_pillars.py` | handler/store-map conformance, env exposes real stores, lockfile reproducibility, solver topological order, compound constraints |
-| **iac (new in v1.1)** | `tests/test_iac.py` | pixi/pyproject TOML structure + version lockstep, compose services, Dockerfile `FROM`, `nupm h` IaC findings |
+| **solver** | `tests/test_solver.py` | backtracking, newest-preference, unsat explanation, cycle detection, diamonds |
+| **lockfile** | `tests/test_lockfile.py` | timestamp-independent contentHash, tamper detection, host markers, `nupm lock` |
+| **environment** | `tests/test_env.py` | `nupm env create/show/clean`, activation scripts, `apply_to_environ` |
+| **platform** | `tests/test_platform.py` | host identity, artifact ranking (binary > universal > sdist) |
+| **registry** | `tests/test_registry.py` | bounded downloads, retry/backoff, atomic locked index writes, embedded HTTP server |
+| **signing** | `tests/test_signing.py` | keygen/verify roundtrip, tamper detection, fail-closed `--require-signature`, TOFU key-change rejection, `keygen`/`sign-index`/`trust` CLI |
+| **features** | `tests/test_features.py` | `nupm search` (+`--json`), `--dry-run`/`--json` plan preview, isolated-env `nupm r`, single version source, `--frozen`/`--offline` |
+| **properties** | `tests/test_properties.py` | hypothesis: SemVer parse/order laws, operator⇔`cmp` agreement, any solved plan is consistent + topologically ordered |
+| **http-signing** | `tests/test_http_signing.py` | publish→sign→authenticate→download over the embedded HTTP registry, fail-closed unsigned/tampered/corrupt cases |
+| **sbom** | `tests/test_sbom.py` | CycloneDX 1.5 + SPDX 2.3 shape, hashes/purl/licenses, dependency graph, byte-reproducibility, workspace aggregation, license policy |
+| **cas** | `tests/test_cas.py` | content-addressed dedup, hardlink share-inode + copy fallback, tamper detection, `nupm cache objects`/`verify`/`gc` |
+| **audit** | `tests/test_audit.py` | offline advisory scan, bundled + custom sources, malformed-source handling, `nupm audit`/`--json`/`--no-vuln` |
+| **pillars** | `tests/test_pillars.py` | handler/store-map conformance, env exposes real stores, lockfile reproducibility, solver topological order, compound constraints |
+| **iac** | `tests/test_iac.py` | pixi/pyproject TOML structure + version lockstep, compose services, Dockerfile `FROM`, pre-commit local-hook config, `nupm h` IaC findings |
+| **workflows** | `tests/test_workflows.py` | `nupm ci`/`check` gate (+`--json`), per-member task dispatch & `--software` (lint/clean), versioned license policy, workspace graph + targeted build, `sbom --diff`, `cache export/import`, `env run`, shell completion |
 | handlers | `tests/test_handlers.py` | post-install hooks for all 8 package domains |
 | CLI | `tests/test_cli.py` | init/pack/tree/why/verify/clean flows |
 | workspace | `tests/test_workspace.py` | workspace audit + sync |
@@ -543,16 +751,25 @@ python -m unittest discover -s tests -v
 
 Output:
 ```
-Ran 108 tests in ~1.0s
+Ran 275 tests in ~17.4s
 
 OK
 ```
 
-CI recommendation: run the suite, the deterministic-lockfile check, and the
-hardening gate:
+CI recommendation: run the suite (with coverage), lint, type-check, the
+deterministic-lockfile check, and the hardening gate. Locally, `pre-commit
+install` wires the same gates into git (ruff + mypy + lock verify on commit;
+hardening gate + unit suite on push). This is exactly what
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) does on every push/PR
+(test matrix across Python 3.10–3.13 on Linux + Windows, plus
+`docker compose config` and `pre-commit run --all-files`):
 
 ```powershell
-python -m unittest discover -s tests
-python nupm.py lock verify           # contentHash + checksum coherence
-python nupm.py h --path ..           # fails on CRITICAL/HIGH findings
+python -m ruff check .                       # lint (config in pyproject.toml)
+python -m mypy                               # static types (nupm package)
+python -m coverage run -m unittest discover -s tests
+python -m coverage report
+python novium-upm.py lock verify             # contentHash + checksum coherence
+python novium-upm.py h --path .              # fails on CRITICAL/HIGH findings
+pre-commit run --all-files                   # the same gates, as git hooks
 ```

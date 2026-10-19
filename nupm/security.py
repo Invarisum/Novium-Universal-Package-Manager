@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import tempfile
 import zipfile
 from pathlib import Path
@@ -41,7 +40,7 @@ def safe_join(base: Path, *parts: str | Path) -> Path:
     try:
         candidate.relative_to(root)
     except ValueError:
-        raise SecurityError(f"Path traversal detected: {parts} escapes base {base}")
+        raise SecurityError(f"Path traversal detected: {parts} escapes base {base}") from None
 
     return candidate
 
