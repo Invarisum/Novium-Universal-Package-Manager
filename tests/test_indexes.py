@@ -15,6 +15,8 @@ from nupm.indexes import (
     CratesIndex,
     IndexClientError,
     PyPIIndex,
+    _marker_applies,
+    _parse_requirement,
     _wheel_artifact,
     sanitize_constraint,
     sanitize_crate_constraint,
@@ -27,9 +29,10 @@ PYPI_DOC = {
         "version": "1.2.3",
         "requires_dist": [
             "requests>=2.0,<3",
-            'tomli; python_version < "3.11"',
+            'tomli; sys_platform == "fictional-os"',
             'pytest; extra == "test"',
             "numpy~=1.4",
+            'importlib-metadata; python_version >= "3"',
         ],
         "summary": "Demo",
         "license": "MIT",
@@ -47,6 +50,21 @@ PYPI_DOC = {
          "url": "https://files.example/demo.tar.gz",
          "digests": {"sha256": "c" * 64}, "yanked": False},
     ],
+    "releases": {
+        "1.2.3": [
+            {"filename": "demo-1.2.3-py3-none-any.whl",
+             "url": "https://files.example/demo.whl",
+             "digests": {"sha256": "a" * 64}, "yanked": False},
+            {"filename": "demo-1.2.3.tar.gz",
+             "url": "https://files.example/demo.tar.gz",
+             "digests": {"sha256": "c" * 64}, "yanked": False},
+        ],
+        "1.2.2": [
+            {"filename": "demo-1.2.2-py3-none-any.whl",
+             "url": "https://files.example/demo_122.whl",
+             "digests": {"sha256": "1" * 64}, "yanked": False},
+        ],
+    },
 }
 
 CRATES_DOC = {
@@ -177,6 +195,40 @@ class TestWheelArtifact(unittest.TestCase):
         self.assertEqual(artifact["platform"], "any")
 
 
+class TestMarkers(unittest.TestCase):
+    def test_always_true(self):
+        self.assertTrue(_marker_applies('python_version >= "3"'))
+
+    def test_definitely_false(self):
+        self.assertFalse(_marker_applies('sys_platform == "fictional-os"'))
+
+    def test_extra_is_false_by_default(self):
+        self.assertFalse(_marker_applies('extra == "test"'))
+
+    def test_boolean_and_or_not(self):
+        self.assertTrue(_marker_applies(
+            'python_version >= "3" and sys_platform != "fictional-os"'))
+        self.assertTrue(_marker_applies(
+            'sys_platform == "fictional-os" or python_version >= "3"'))
+        self.assertFalse(_marker_applies('not python_version >= "3"'))
+
+    def test_in_operator(self):
+        self.assertTrue(_marker_applies('python_version in "3.13 3.12"'))
+
+    def test_unknown_keeps_dependency(self):
+        self.assertTrue(_marker_applies('some_unknown_var == "x"'))
+
+    def test_unparseable_keeps_dependency(self):
+        self.assertTrue(_marker_applies("this is ( not a marker"))
+
+    def test_parse_requirement_drops_false_marker(self):
+        self.assertIsNone(_parse_requirement('foo; sys_platform == "nope"'))
+
+    def test_parse_requirement_keeps_true_marker(self):
+        self.assertEqual(
+            _parse_requirement('foo>=1.0; python_version >= "3"'), ("foo", ">=1.0"))
+
+
 class TestWheelTags(unittest.TestCase):
     def test_pure_python(self):
         tags = wheel_tags("foo-1.0-py3-none-any.whl")
@@ -205,8 +257,9 @@ class TestPyPITranslate(unittest.TestCase):
         self.assertTrue(entry["source"].endswith("demo.tar.gz"))
         self.assertEqual(entry["checksum"], "c" * 64)
         self.assertEqual(entry["dependencies"]["requests"], ">=2.0,<3")
-        self.assertEqual(entry["dependencies"]["tomli"], "*")
+        self.assertEqual(entry["dependencies"]["importlib-metadata"], "*")
         self.assertEqual(entry["dependencies"]["numpy"], "~1.4")
+        self.assertNotIn("tomli", entry["dependencies"])   # false marker
         self.assertNotIn("pytest", entry["dependencies"])  # extras are skipped
         kinds = sorted(a["kind"] for a in entry["artifacts"])
         self.assertEqual(kinds, ["sdist", "wheel", "wheel"])
@@ -228,6 +281,11 @@ class TestPyPIClient(unittest.TestCase):
         client = PyPIIndex(self.fixture.base + "/pypi")
         self.assertEqual(client.release("demo", "1.2.3")["version"], "1.2.3")
         index = client.index("demo")
+        self.assertEqual(set(index), {"1.2.3", "1.2.2"})
+        self.assertTrue(index["1.2.2"]["source"].endswith("demo_122.whl"))
+
+    def test_index_single_version(self):
+        index = PyPIIndex(self.fixture.base + "/pypi").index("demo", "1.2.3")
         self.assertEqual(set(index), {"1.2.3"})
 
     def test_missing_package_raises(self):
@@ -286,6 +344,18 @@ class TestCratesClient(unittest.TestCase):
                              {"NOVIUM_CRATES_URL": self.fixture.base + "/api/v1"}):
             self.assertEqual(CratesIndex().release("demo")["version"], "1.2.3")
 
+    def test_latest_is_semver_max_not_api_order(self):
+        doc = {"versions": [
+            {"num": "1.9.0", "checksum": "x" * 64, "yanked": False},
+            {"num": "1.10.0", "checksum": "y" * 64, "yanked": False},
+            {"num": "1.10.0-rc.1", "checksum": "z" * 64, "yanked": False},
+        ]}
+        fixture = _HttpFixture({"/api/v1/crates/demo": json.dumps(doc).encode()})
+        self.addCleanup(fixture.close)
+        entry = CratesIndex(fixture.base + "/api/v1").release(
+            "demo", with_dependencies=False)
+        self.assertEqual(entry["version"], "1.10.0")
+
 
 class TestIndexCli(unittest.TestCase):
     def setUp(self):
@@ -321,6 +391,22 @@ class TestIndexCli(unittest.TestCase):
                              {"NOVIUM_PYPI_URL": self.fixture.base + "/pypi"}):
             rc, _out = self._run(["index", "pypi", "missing-pkg"])
         self.assertEqual(rc, 1)
+
+    def test_pypi_all_json(self):
+        with mock.patch.dict(os.environ,
+                             {"NOVIUM_PYPI_URL": self.fixture.base + "/pypi"}):
+            rc, out = self._run(["index", "pypi", "demo", "--all", "--json"])
+        self.assertEqual(rc, 0)
+        payload = json.loads(out)
+        self.assertEqual(set(payload), {"1.2.3", "1.2.2"})
+
+    def test_crates_all_human(self):
+        with mock.patch.dict(os.environ,
+                             {"NOVIUM_CRATES_URL": self.fixture.base + "/api/v1"}):
+            rc, out = self._run(["index", "crates", "demo", "--all"])
+        self.assertEqual(rc, 0)
+        self.assertIn("version(s)", out)
+        self.assertIn("1.2.3", out)
 
 
 class TestRegistryDelegation(unittest.TestCase):

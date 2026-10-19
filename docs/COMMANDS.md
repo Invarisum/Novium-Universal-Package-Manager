@@ -453,24 +453,27 @@ file (default: the URL basename). With several URLs, `-o` is a target directory
   unlimited); `--timeout` is per-attempt seconds (default 30).
 - `--stdout` streams a single URL to standard output; `--json` emits
   `[{"url","path","size","digest","ok"}]`. When a `--checksum`/`--sha256` is
-  combined with `--stdout`, the payload is buffered (bounded by `--max-bytes`)
-  and verified **before** anything is written, so a mismatch exits `1` having
-  emitted no unverified bytes. `--checksum` with multiple URLs is rejected
-  (exit `2`).
+  combined with `--stdout`, the payload is spooled to a temporary file (bounded
+  by `--max-bytes`) and verified **before** anything is written, so a mismatch
+  exits `1` having emitted no unverified bytes. `--checksum` with multiple URLs
+  is rejected (exit `2`).
 
 ### `nupm index`
 
 ```
-nupm index {pypi|crates} NAME [--version V] [--no-deps] [--json]
+nupm index {pypi|crates} NAME [--version V] [--no-deps] [--all] [--json]
 ```
 
 Query an upstream ecosystem index and print the package's metadata translated
 into a NUPM registry entry (kind, source URL, sha256, dependencies, and — for
 wheels — a platform-tagged `artifacts` list). `pypi` uses the PyPI JSON API;
 `crates` uses the crates.io API (`--no-deps` skips its second dependency
-request). `--version` pins a release (default: latest). Mirrors are supported
-via `NOVIUM_PYPI_URL` / `NOVIUM_CRATES_URL`. Exits `1` when the package cannot
-be fetched.
+request). `--version` pins a release (default: latest — the SemVer maximum for
+crates). `--all` lists every published version instead. PEP 508 environment
+markers are evaluated for the running host, so foreign-platform and
+`extra == ...` requirements are dropped. Mirrors are supported via
+`NOVIUM_PYPI_URL` / `NOVIUM_CRATES_URL`. Exits `1` when the package cannot be
+fetched.
 
 ---
 

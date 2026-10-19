@@ -746,12 +746,22 @@ def cmd_index(args: argparse.Namespace) -> int:
     ecosystem = args.ecosystem
     name = args.package
     version = args.version or None
+    want_all = getattr(args, "all", False)
 
     try:
         if ecosystem == "pypi":
-            entry = indexes.PyPIIndex().release(name, version)
+            pypi = indexes.PyPIIndex()
+            if want_all:
+                return _show_index(ecosystem, name, pypi.index(name), args.json)
+            entry = pypi.release(name, version)
         elif ecosystem == "crates":
-            entry = indexes.CratesIndex().release(
+            crates = indexes.CratesIndex()
+            if want_all:
+                return _show_index(
+                    ecosystem, name,
+                    crates.index(name, version, with_dependencies=not args.no_deps),
+                    args.json)
+            entry = crates.release(
                 name, version, with_dependencies=not args.no_deps)
         else:
             print(f"nupm index: unknown ecosystem {ecosystem!r}", file=sys.stderr)
@@ -778,6 +788,29 @@ def cmd_index(args: argparse.Namespace) -> int:
         print(f"  dependencies: {len(deps)}")
         for dep_name, req in sorted(deps.items()):
             print(f"    - {dep_name} {req}")
+    return 0
+
+
+def _show_index(ecosystem: str, name: str,
+                versions: dict[str, Any], as_json: bool) -> int:
+    """Render the ``--all`` version listing (human-readable or JSON)."""
+    from .manifest import SemVer
+
+    def key(ver: str) -> tuple[int, SemVer, str]:
+        parsed = SemVer.try_parse(ver)
+        return (0 if parsed is None else 1, parsed or SemVer(), ver)
+
+    ordered = sorted(versions, key=key, reverse=True)
+    if as_json:
+        payload = {ver: versions[ver] for ver in ordered}
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    print(f"{ecosystem}:{name} ({len(ordered)} version(s))")
+    for ver in ordered:
+        source = versions[ver].get("source", "")
+        deps = len(versions[ver].get("dependencies") or {})
+        suffix = f"  [{deps} dep(s)]" if deps else ""
+        print(f"  {ver}  {source}{suffix}")
     return 0
 
 

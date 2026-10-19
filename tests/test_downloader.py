@@ -21,6 +21,7 @@ from nupm.cli import main
 from nupm.downloader import (
     ChecksumMismatch,
     DownloadError,
+    _write_chunk,
     download,
     download_many,
     download_to_stream,
@@ -115,6 +116,16 @@ def _http(payload=PAYLOAD, honor_range=True, etag='"v1"', mode="ok"):
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+class TestWriteChunk(unittest.TestCase):
+    def test_disk_error_is_fatal(self):
+        class _FullDisk:
+            def write(self, _data):
+                raise OSError(28, "No space left on device")
+
+        with self.assertRaises(DownloadError):
+            _write_chunk(_FullDisk(), b"chunk", Path("pkg.part"))
 
 
 class TestGuessFilename(unittest.TestCase):

@@ -33,7 +33,7 @@ from typing import Any
 
 from .downloader import DEFAULT_TIMEOUT, read_bytes
 from .downloader import DownloadError as _DownloadError
-from .manifest import ManifestError, VersionConstraint
+from .manifest import ManifestError, SemVer, VersionConstraint
 
 __all__ = [
     "CratesIndex",
@@ -49,7 +49,8 @@ DEFAULT_CRATES_URL = "https://crates.io/api/v1"
 DEFAULT_INDEX_MAX_BYTES = 16 << 20  # 16 MiB metadata document
 
 _REQUIREMENT_NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
-_EXTRA_MARKER = "extra"
+_MARKER_OP = re.compile(r"===|==|!=|<=|>=|~=|<|>")
+_MARKER_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
 
 
 class IndexClientError(RuntimeError):
@@ -134,16 +135,220 @@ def sanitize_crate_constraint(raw: str) -> str:
     return combined
 
 
+def _impl_version() -> str:
+    info = sys.implementation.version
+    return f"{info.major}.{info.minor}.{info.micro}"
+
+
+def _marker_env() -> dict[str, str]:
+    """PEP 508 marker variables for the running interpreter (``extra`` empty)."""
+    import platform as _platform
+
+    ver = sys.version_info
+    return {
+        "python_version": f"{ver.major}.{ver.minor}",
+        "python_full_version": _platform.python_version(),
+        "sys_platform": sys.platform,
+        "platform_system": _platform.system(),
+        "platform_machine": _platform.machine(),
+        "platform_release": _platform.release(),
+        "platform_version": _platform.version(),
+        "platform_python_implementation": _platform.python_implementation(),
+        "implementation_name": sys.implementation.name,
+        "implementation_version": _impl_version(),
+        "os_name": os.name,
+        "extra": "",
+    }
+
+
+def _tokenize_marker(marker: str) -> list[tuple[str, str]] | None:
+    tokens: list[tuple[str, str]] = []
+    i, n = 0, len(marker)
+    while i < n:
+        ch = marker[i]
+        if ch.isspace():
+            i += 1
+        elif ch in "()":
+            tokens.append((ch, ch))
+            i += 1
+        elif ch in "'\"":
+            end = marker.find(ch, i + 1)
+            if end < 0:
+                return None
+            tokens.append(("str", marker[i + 1:end]))
+            i = end + 1
+        elif (op := _MARKER_OP.match(marker, i)):
+            tokens.append(("op", op.group()))
+            i = op.end()
+        elif (ident := _MARKER_IDENT.match(marker, i)):
+            tokens.append(("ident", ident.group()))
+            i = ident.end()
+        else:
+            return None
+    return tokens
+
+
+def _not3(value: bool | None) -> bool | None:
+    return None if value is None else not value
+
+
+def _and3(a: bool | None, b: bool | None) -> bool | None:
+    if a is False or b is False:
+        return False
+    return None if (a is None or b is None) else True
+
+
+def _or3(a: bool | None, b: bool | None) -> bool | None:
+    if a is True or b is True:
+        return True
+    return None if (a is None or b is None) else False
+
+
+def _compatible_release(va: SemVer, vb: SemVer) -> bool:
+    return va >= vb and va.major == vb.major
+
+
+def _compare(op: str, left: str | None, right: str | None) -> bool | None:
+    if op in ("in", "not in"):
+        if left is None or right is None:
+            return None
+        contained = left in right
+        return contained if op == "in" else not contained
+    if left is None or right is None:
+        return None
+    if op == "===":
+        return left == right
+    if op == "==":
+        return left == right
+    if op == "!=":
+        return left != right
+    va, vb = SemVer.try_parse(left), SemVer.try_parse(right)
+    if va is not None and vb is not None:
+        if op == "<":
+            return va < vb
+        if op == "<=":
+            return va <= vb
+        if op == ">":
+            return va > vb
+        if op == ">=":
+            return va >= vb
+        if op == "~=":
+            return _compatible_release(va, vb)
+    if op in ("<", "<=", ">", ">="):  # non-version fallback: lexicographic
+        return {"<": left < right, "<=": left <= right,
+                ">": left > right, ">=": left >= right}[op]
+    return None
+
+
+class _MarkerParser:
+    """Three-valued (True/False/None) recursive-descent PEP 508 marker parser."""
+
+    def __init__(self, tokens: list[tuple[str, str]], env: dict[str, str]) -> None:
+        self.tokens = tokens
+        self.pos = 0
+        self.env = env
+
+    def parse(self) -> bool | None:
+        value = self._or()
+        return value if self.pos == len(self.tokens) else None
+
+    def _peek(self) -> tuple[str, str]:
+        return self.tokens[self.pos] if self.pos < len(self.tokens) else ("", "")
+
+    def _advance(self) -> tuple[str, str]:
+        token = self._peek()
+        self.pos += 1
+        return token
+
+    def _or(self) -> bool | None:
+        value = self._and()
+        while self._peek() == ("ident", "or"):
+            self._advance()
+            value = _or3(value, self._and())
+        return value
+
+    def _and(self) -> bool | None:
+        value = self._not()
+        while self._peek() == ("ident", "and"):
+            self._advance()
+            value = _and3(value, self._not())
+        return value
+
+    def _not(self) -> bool | None:
+        if self._peek() == ("ident", "not"):
+            self._advance()
+            return _not3(self._not())
+        return self._atom()
+
+    def _atom(self) -> bool | None:
+        if self._peek()[0] == "(":
+            self._advance()
+            value = self._or()
+            if self._peek()[0] != ")":
+                return None
+            self._advance()
+            return value
+        return self._comparison()
+
+    def _comparison(self) -> bool | None:
+        left = self._operand()
+        kind, token = self._peek()
+        if kind == "ident" and token in ("in", "not"):
+            if token == "not":
+                saved = self.pos
+                self._advance()
+                if self._peek() != ("ident", "in"):
+                    self.pos = saved
+                    return None
+                self._advance()
+                return _compare("not in", left, self._operand())
+            self._advance()
+            return _compare("in", left, self._operand())
+        if kind != "op":
+            return None
+        self._advance()
+        return _compare(token, left, self._operand())
+
+    def _operand(self) -> str | None:
+        kind, value = self._peek()
+        if kind == "str":
+            self._advance()
+            return value
+        if kind == "ident":
+            if value in ("and", "or", "not", "in"):
+                return None
+            self._advance()
+            return self.env.get(value)
+        return None
+
+
+def _marker_applies(marker: str) -> bool:
+    """Return False only when the marker is confidently false for this host.
+
+    Unknown variables, unparseable markers and indeterminate comparisons keep
+    the dependency (the resolver may still drop it); only a definite
+    ``False`` excludes it.
+    """
+    tokens = _tokenize_marker(marker)
+    if tokens is None:
+        return True
+    return _MarkerParser(tokens, _marker_env()).parse() is not False
+
+
 def _parse_requirement(req: str) -> tuple[str, str] | None:
-    """Split a PEP 508 requirement into ``(name, constraint)`` (or ``None``)."""
+    """Split a PEP 508 requirement into ``(name, constraint)`` (or ``None``).
+
+    Requirements whose environment marker is confidently false for this host
+    (including optional-dependency extras) are dropped.
+    """
     body, _, marker = req.partition(";")
-    if _EXTRA_MARKER in marker:
-        return None  # optional-dependency extras are not part of the base install
     match = _REQUIREMENT_NAME.match(body)
     if not match:
         return None
     name = match.group(1)
     rest = re.sub(r"\[[^\]]*\]", "", body[match.end():]).strip()
+    if marker.strip() and not _marker_applies(marker):
+        return None
     if not rest or rest[0] not in "<>=!~":
         return name, "*"
     return name, sanitize_constraint(rest)
@@ -218,17 +423,34 @@ class PyPIIndex:
         """Return a NUPM-shaped entry for one PyPI release."""
         doc = _fetch_json(self._url(name, version),
                           timeout=self.timeout, max_bytes=self.max_bytes)
-        return self.translate(doc)
+        return self.translate(doc, version)
 
     def index(self, name: str, version: str | None = None) -> dict[str, dict[str, Any]]:
-        entry = self.release(name, version)
-        return {str(entry["version"]): entry}
+        """Return ``{version: entry}`` for one version or every published version."""
+        if version is not None:
+            return {str(version): self.release(name, version)}
+        doc = _fetch_json(self._url(name, None),
+                          timeout=self.timeout, max_bytes=self.max_bytes)
+        releases = doc.get("releases")
+        if not isinstance(releases, dict) or not releases:
+            entry = self.translate(doc)
+            return {str(entry["version"]): entry}
+        return {str(v): self.translate(doc, str(v)) for v in releases}
 
     @staticmethod
-    def translate(doc: dict[str, Any]) -> dict[str, Any]:
-        """Translate a PyPI JSON document into a NUPM registry entry."""
+    def translate(doc: dict[str, Any], version: str | None = None) -> dict[str, Any]:
+        """Translate a PyPI JSON document into a NUPM registry entry.
+
+        When ``version`` is given (multi-version listing) the file list is taken
+        from ``doc["releases"][version]`` rather than ``doc["urls"]`` (latest).
+        """
         info = doc.get("info") or {}
-        version = str(info.get("version", ""))
+        ver = str(version if version is not None else info.get("version", ""))
+        files: Any = doc.get("urls") or []
+        if version is not None:
+            per_release = (doc.get("releases") or {}).get(str(version))
+            if isinstance(per_release, list):
+                files = per_release
         dependencies: dict[str, str] = {}
         for req in info.get("requires_dist") or []:
             parsed = _parse_requirement(str(req))
@@ -236,7 +458,7 @@ class PyPIIndex:
                 dependencies[parsed[0]] = parsed[1]
 
         artifacts: list[dict[str, Any]] = []
-        for file in doc.get("urls") or []:
+        for file in files:
             if not isinstance(file, dict) or file.get("yanked"):
                 continue
             url = str(file.get("url", ""))
@@ -252,7 +474,7 @@ class PyPIIndex:
         sdist = next((a for a in artifacts if a["kind"] == "sdist"), None)
         chosen = sdist or (artifacts[0] if artifacts else {})
         return {
-            "version": version,
+            "version": ver,
             "kind": "python",
             "source": str(chosen.get("url", "")),
             "checksum": str(chosen.get("sha256", "")),
@@ -265,6 +487,13 @@ class PyPIIndex:
                 "home_page": info.get("home_page") or "",
             },
         }
+
+
+def _crate_version_key(entry: dict[str, Any]) -> tuple[int, SemVer, str]:
+    """Sort key for crate releases: newest SemVer first (unparseable last)."""
+    num = str(entry.get("num", ""))
+    parsed = SemVer.try_parse(num)
+    return (0 if parsed is None else 1, parsed or SemVer(), num)
 
 
 class CratesIndex:
@@ -323,7 +552,7 @@ class CratesIndex:
             if chosen is None:
                 raise IndexClientError(f"crates.io: {name!r} has no version {version!r}")
         else:
-            chosen = versions[0]
+            chosen = max(versions, key=_crate_version_key)
         num = str(chosen.get("num", ""))
         deps = self.dependencies(name, num) if with_dependencies else {}
         return {

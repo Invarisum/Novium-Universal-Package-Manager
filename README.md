@@ -583,8 +583,8 @@ also act as a plain, cross-platform downloader:
   object is re-fetched rather than spliced. Transient failures (`5xx`, network)
   retry with backoff; non-retryable `4xx` statuses fail fast; the per-file size
   cap is enforced. `--stdout` streams a single URL (combined with
-  `--checksum`/`--sha256` it buffers, then verifies **before** emitting, so no
-  unverified bytes are ever written); `--json` reports results.
+  `--checksum`/`--sha256` it spools to a temp file, then verifies **before**
+  emitting, so no unverified bytes are ever written); `--json` reports results.
 
 ```powershell
 nupm fetch https://example.com/tool.tar.gz -o tool.tar.gz --sha256 <hex>
@@ -605,11 +605,15 @@ to Python and Rust package indexes: `PyPIIndex` (PyPI JSON API) and `CratesIndex
 kind, source URL, sha256, dependencies, and a platform-tagged `artifacts` list
 for wheels — so the same resolver and artifact selection handle CPython wheels
 and crates. Requirements are best-effort mapped to NUPM constraint syntax
-(`~=`→`~`, `===`→`==`). Query them with `nupm index`:
+(`~=`→`~`, `===`→`==`), cargo bare/`.*` versions follow cargo's caret/wildcard
+semantics, and PEP 508 environment markers are evaluated against the running
+host so foreign-platform and `extra == ...` dependencies are dropped. Query
+them with `nupm index`:
 
 ```powershell
 nupm index pypi requests --version 2.31.0 --json
 nupm index crates serde            # latest release + normal dependencies
+nupm index pypi numpy --all        # every published version
 ```
 
 Mirrors / offline caches are supported via `NOVIUM_PYPI_URL` and
@@ -766,7 +770,7 @@ dependencies) as Graphviz `dot`, a Mermaid diagram, or JSON.
 
 ## 10. Running Tests
 
-NUPM v1.0 ships **388 unit tests** across thirty-one suites covering manifests,
+NUPM v1.0 ships **402 unit tests** across thirty-one suites covering manifests,
 security, SemVer + backtracking resolution, deterministic lockfiles, handlers,
 CLI, workspace integration, the smart build/run engine, the hardening gate,
 isolated environments, platform-tag artifact selection, the generic downloader
@@ -815,7 +819,7 @@ python -m unittest discover -s tests -v
 
 Output:
 ```
-Ran 388 tests in ~38s
+Ran 402 tests in ~42s
 
 OK
 ```

@@ -29,6 +29,7 @@ import hashlib
 import json
 import os
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -168,6 +169,18 @@ def _discard_partial(part: Path) -> None:
     _meta_path(part).unlink(missing_ok=True)
 
 
+def _write_chunk(dst: Any, chunk: bytes, part: Path) -> None:
+    """Write ``chunk`` to ``dst``; a disk failure is fatal, never retried.
+
+    Disk ``OSError``\\ s (e.g. ``ENOSPC``) are re-raised as :class:`DownloadError`
+    so they are not mistaken for transient network errors by the retry loop.
+    """
+    try:
+        dst.write(chunk)
+    except OSError as exc:
+        raise DownloadError(f"failed to write {part}: {exc}") from exc
+
+
 def _resume_offset(part: Path, url: str) -> tuple[int, str]:
     """Return ``(offset, if_range)`` for a safe ``Range`` resume, else ``(0, "")``.
 
@@ -258,7 +271,7 @@ def _download_local(url: str, destination: Path, algorithm: str, cap: int,
     written = 0
     with open(source, "rb") as src, open(part, "wb") as dst:
         while chunk := src.read(CHUNK_SIZE):
-            dst.write(chunk)
+            _write_chunk(dst, chunk, part)
             h.update(chunk)
             written += len(chunk)
             if progress:
@@ -326,7 +339,7 @@ def _download_http(url: str, destination: Path, algorithm: str, cap: int,
                         if written > cap:
                             raise DownloadError(
                                 f"{url}: download exceeded cap {cap} bytes")
-                        dst.write(chunk)
+                        _write_chunk(dst, chunk, part)
                         h.update(chunk)
                         if progress:
                             progress(written, total)
@@ -366,27 +379,29 @@ def download_to_stream(url: str, stream: Any = None, *,
     """Stream ``url`` to a binary stream (default ``sys.stdout.buffer``).
 
     Returns the number of bytes written. Only ``file://`` and ``http(s)://``
-    are supported; nothing is buffered beyond ``CHUNK_SIZE``.
+    are supported; nothing is buffered in memory beyond ``CHUNK_SIZE``.
 
-    When ``expected_hash`` is given the payload is buffered (bounded by
-    ``max_bytes``) and verified **before** a single byte reaches ``stream``, so
-    a mismatch never emits unverified data (raises :class:`ChecksumMismatch`).
+    When ``expected_hash`` is given the payload is spooled to a temporary file
+    (bounded by ``max_bytes``) and verified **before** a single byte reaches
+    ``stream``, so a mismatch never emits unverified data (raises
+    :class:`ChecksumMismatch`).
     """
     out = stream if stream is not None else sys.stdout.buffer
     cap = max_bytes if max_bytes is not None else max_bytes_default()
     scheme = _scheme(url)
 
     if expected_hash:
-        # Verify-before-emit: nothing is written until the digest matches.
-        payload = read_bytes(url, timeout=timeout, max_bytes=cap, headers=headers)
-        digest = hashlib.new(algorithm, payload).hexdigest()
-        expected = expected_hash.strip().lower()
-        if digest.lower() != expected:
-            raise ChecksumMismatch(
-                f"checksum verification failed ({algorithm}) for {url}\n"
-                f"  expected: {expected}\n  actual:   {digest}")
-        out.write(payload)
-        return len(payload)
+        # Verify-before-emit: spool to disk, verify, then emit. Nothing is
+        # written to ``out`` (and nothing is held in memory) until it matches.
+        with tempfile.TemporaryDirectory(prefix="nupm-stream-") as td:
+            tmp = Path(td) / "payload"
+            result = download(url, tmp, expected_hash=expected_hash,
+                              algorithm=algorithm, timeout=timeout,
+                              max_bytes=cap, headers=headers)
+            with open(tmp, "rb") as fh:
+                while chunk := fh.read(CHUNK_SIZE):
+                    out.write(chunk)
+        return result.size
 
     total = 0
 

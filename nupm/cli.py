@@ -393,6 +393,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_index.add_argument("--version", default="", help="Specific version (default: latest)")
     p_index.add_argument("--no-deps", action="store_true",
                          help="Skip dependency lookup (crates.io makes a second request)")
+    p_index.add_argument("--all", action="store_true",
+                         help="List every published version instead of one entry")
     p_index.add_argument("--json", action="store_true", help="Emit the raw NUPM entry as JSON")
     p_index.set_defaults(func=cmd_index)
 
