@@ -23,6 +23,7 @@ Artifact model (a dict in a registry entry's ``artifacts`` list)::
 
 from __future__ import annotations
 
+import os
 import platform as _platform
 import sys
 from dataclasses import dataclass
@@ -70,57 +71,111 @@ def host_arch() -> str:
 
 
 def python_tag() -> str:
-    """CPython interpreter tag such as ``cp313`` (falls back to ``py3``)."""
-    impl = "cp" if _platform.python_implementation() == "CPython" else "py"
+    """Interpreter tag such as ``cp313`` (``pp310`` on PyPy, ``py3`` otherwise)."""
+    impl = _platform.python_implementation()
+    if impl == "CPython":
+        prefix = "cp"
+    elif impl == "PyPy":
+        prefix = "pp"
+    else:
+        prefix = "py"
     info = sys.version_info
-    return f"{impl}{info.major}{info.minor}"
+    return f"{prefix}{info.major}{info.minor}"
 
 
 def python_abi_tag() -> str:
     """Best-effort ABI tag; ``none`` when we cannot introspect it cheaply."""
     for name in ("PYTHON_ABI_TAG",):
-        import os
         val = os.environ.get(name)
         if val:
             return val
     info = sys.version_info
-    return f"cp{info.major}{info.minor}"
+    prefix = {"CPython": "cp", "PyPy": "pp"}.get(
+        _platform.python_implementation(), "cp")
+    return f"{prefix}{info.major}{info.minor}"
+
+
+def linux_libc() -> str:
+    """Linux C library family: ``glibc`` (default) or ``musl`` (Alpine)."""
+    override = os.environ.get("NOVIUM_LIBC", "").strip().lower()
+    if override in ("glibc", "musl"):
+        return override
+    if host_os() != "linux":
+        return "unknown"
+    if os.path.exists("/etc/alpine-release"):
+        return "musl"
+    name = (_platform.libc_ver()[0] or "").lower()
+    if "musl" in name:
+        return "musl"
+    return "glibc"
+
+
+def macos_version() -> tuple[int, int]:
+    """Host macOS version as ``(major, minor)``; ``(0, 0)`` when unknown."""
+    nums: list[int] = []
+    for part in (_platform.mac_ver()[0] or "").split("."):
+        if part.isdigit():
+            nums.append(int(part))
+        if len(nums) == 2:
+            break
+    while len(nums) < 2:
+        nums.append(0)
+    return nums[0], nums[1]
 
 
 def host_platform() -> str:
     """``os-arch`` identity used as the lockfile platform marker."""
-    return f"{host_os()}-{host_arch()}"
+    base = f"{host_os()}-{host_arch()}"
+    if host_os() == "linux":
+        return f"{base}-{linux_libc()}"
+    return base
+
+
+def _windows_tags(arch: str) -> set[str]:
+    win_arch = {"x86_64": "win_amd64", "arm64": "win_arm64",
+                "i686": "win32"}.get(arch, f"win_{arch}")
+    return {win_arch, "win32", "win_amd64", "win_arm64", "win_arm32"}
+
+
+def _macos_tags(arch: str) -> set[str]:
+    if arch == "arm64":
+        versioned: tuple[str, ...] = ("11_0", "12_0", "13_0", "14_0", "15_0")
+    else:
+        versioned = ("10_9", "10_12", "10_15", "11_0", "12_0", "13_0", "14_0", "15_0")
+    tags = {f"macosx_{v}_{arch}" for v in versioned}
+    major, minor = macos_version()
+    if major:
+        tags.add(f"macosx_{major}_{minor}_{arch}")
+    return tags
+
+
+def _linux_tags(arch: str) -> set[str]:
+    tags = {f"linux_{arch}"}
+    floors = ((2, 5), (2, 12), (2, 17), (2, 24), (2, 28), (2, 31), (2, 34), (2, 39))
+    for major, minor in floors:
+        tags.add(f"manylinux_{major}_{minor}_{arch}")
+    if arch in ("x86_64", "i686"):
+        tags.add(f"manylinux1_{arch}")
+    if arch in ("x86_64", "i686", "aarch64", "ppc64le", "s390x"):
+        tags.add(f"manylinux2010_{arch}")
+        tags.add(f"manylinux2014_{arch}")
+    tags.update({f"musllinux_1_1_{arch}", f"musllinux_1_2_{arch}"})
+    return tags
 
 
 def host_tags() -> set[str]:
-    """Wheel-style platform tags that match this host (most specific first is
-    not ordered here; ranking is handled in :func:`match_artifact`)."""
+    """Wheel-style platform tags that match this host (unordered; ranking is
+    handled in :func:`match_artifact`)."""
     os_name = host_os()
     arch = host_arch()
     tags: set[str] = {UNIVERSAL_TAG}
 
     if os_name == "windows":
-        win_arch = {"x86_64": "win_amd64", "arm64": "win_arm64",
-                    "i686": "win32"}.get(arch, f"win_{arch}")
-        tags.update({win_arch, "win32", "win_amd64", "win_arm64"})
+        tags.update(_windows_tags(arch))
     elif os_name == "macos":
-        if arch == "arm64":
-            tags.update({"macosx_11_0_arm64", "macosx_12_0_arm64",
-                         "macosx_13_0_arm64", "macosx_14_0_arm64"})
-        else:
-            tags.update({"macosx_10_9_x86_64", "macosx_10_15_x86_64",
-                         "macosx_11_0_x86_64", "macosx_12_0_x86_64"})
+        tags.update(_macos_tags(arch))
     elif os_name == "linux":
-        if arch == "x86_64":
-            tags.update({
-                "manylinux_2_17_x86_64", "manylinux_2_28_x86_64",
-                "manylinux2014_x86_64", "manylinux1_x86_64",
-                "manylinux2010_x86_64", "musllinux_1_2_x86_64",
-                "linux_x86_64",
-            })
-        elif arch == "arm64":
-            tags.update({"manylinux_2_17_aarch64", "manylinux_2_28_aarch64",
-                         "manylinux2014_aarch64", "linux_aarch64"})
+        tags.update(_linux_tags(arch))
     return tags
 
 

@@ -647,6 +647,97 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _fetch_is_dir_target(out: str) -> bool:
+    """True when ``--out`` denotes a directory rather than a target filename."""
+    if not out:
+        return False
+    if out.endswith(("/", "\\")):
+        return True
+    return Path(out).is_dir()
+
+
+def cmd_fetch(args: argparse.Namespace) -> int:
+    """Download files from URLs (``nupm fetch``): resumable, checksum-verified."""
+    from . import downloader
+
+    urls: list[str] = list(getattr(args, "urls", []) or [])
+    if not urls:
+        print("nupm fetch: at least one URL is required", file=sys.stderr)
+        return 2
+
+    algo = args.algo
+    expected = (args.sha256 or args.checksum or "").strip()
+    if args.sha256:
+        algo = "sha256"
+    if expected and len(urls) != 1:
+        print("nupm fetch: --checksum/--sha256 requires exactly one URL",
+              file=sys.stderr)
+        return 2
+
+    if args.stdout:
+        if len(urls) != 1:
+            print("nupm fetch: --stdout requires exactly one URL", file=sys.stderr)
+            return 2
+        try:
+            written = downloader.download_to_stream(
+                urls[0], timeout=args.timeout,
+                max_bytes=(args.max_bytes or None))
+        except Exception as exc:
+            print(f"nupm fetch: {exc}", file=sys.stderr)
+            return 1
+        print(f"nupm fetch: streamed {written} byte(s)", file=sys.stderr)
+        return 0
+
+    out_arg = args.out or ""
+
+    def _dest(url: str) -> Path:
+        if len(urls) == 1 and out_arg and not _fetch_is_dir_target(out_arg):
+            return Path(out_arg)
+        directory = Path(out_arg) if out_arg else Path.cwd()
+        directory.mkdir(parents=True, exist_ok=True)
+        return directory / downloader.guess_filename(url)
+
+    kwargs: dict[str, Any] = {
+        "expected_hash": expected,
+        "algorithm": algo,
+        "resume": not args.no_resume,
+        "timeout": args.timeout,
+        "max_bytes": (args.max_bytes or None),
+    }
+
+    targets = [(url, _dest(url)) for url in urls]
+    if len(targets) > 1 and args.jobs > 1:
+        outcomes = downloader.download_many(targets, jobs=args.jobs, **kwargs)
+    else:
+        outcomes = {}
+        for url, dest in targets:
+            try:
+                outcomes[url] = downloader.download(url, dest, **kwargs)
+            except Exception as exc:
+                outcomes[url] = exc
+
+    if args.json:
+        payload: list[dict[str, Any]] = []
+        for url, outcome in outcomes.items():
+            if isinstance(outcome, Exception):
+                payload.append({"url": url, "ok": False, "error": str(outcome)})
+            else:
+                payload.append({"url": url, "ok": True, **outcome.to_dict()})
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 1 if any(isinstance(o, Exception) for o in outcomes.values()) else 0
+
+    failed = False
+    for url, outcome in outcomes.items():
+        if isinstance(outcome, Exception):
+            failed = True
+            print(f"  FAILED {url}: {outcome}", file=sys.stderr)
+        else:
+            note = " (resumed)" if outcome.resumed_from else ""
+            print(f"  -> {outcome.path} ({outcome.size} bytes, "
+                  f"{outcome.algorithm}={outcome.digest[:16]}...){note}")
+    return 1 if failed else 0
+
+
 def cmd_export_cdeps(args: argparse.Namespace) -> int:
     p_dir = Path.cwd()
     lock = Lockfile.load(p_dir)

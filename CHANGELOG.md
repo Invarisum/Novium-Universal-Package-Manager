@@ -58,6 +58,33 @@ gate, workspace-aware task dispatch everywhere, and portable/shared caches.
   `argparse.REMAINDER` is re-split so `--path`/`--venv`/`--dry-run` before `--`
   belong to `env`, while tokens after `--` are the `env run` command.
 
+### Added — Generic downloader (`nupm fetch`)
+- New `nupm fetch <url>... ` (alias `nupm download`) fetches files from
+  `file://`, `http://` and `https://` sources — the low-level primitive behind
+  every ecosystem handler. Supports `-o/--out` (file or directory),
+  `--checksum`/`--sha256`/`--algo`, `--jobs N` parallel downloads, `--timeout`,
+  `--max-bytes`, `--no-resume`, `--stdout` and `--json`.
+- `nupm/downloader.py`: stdlib-only streaming downloader with incremental
+  hashing, size caps, bounded retries with exponential backoff, and `Range`
+  resume via a `<dest>.part` sidecar published with an atomic `os.replace`.
+  Checksum/size verification runs **before** the rename, so a bad digest never
+  publishes the destination (raises `ChecksumMismatch`, a `SecurityError`).
+
+### Added — C/C++ backend
+- `nupm/cpp.py` discovers a package's headers/style (`discover_layout()`),
+  normalises link names (`normalize_library_name()`), and emits `pkg-config`
+  files (`render_pkgconfig()`/`write_pkgconfig()`).
+- The `cabi` handler now delegates to this backend and records
+  `pkgconfig_dirs` in `.novium-cdeps.json` (`schema_version` bumped to `1.1`).
+
+### Changed — Cross-platform hardening
+- `nupm/platform_tag.py` detects the Linux libc (glibc/musl, overridable via
+  `NOVIUM_LIBC`), the running macOS version, and PyPy interpreter tags, and
+  expands the generated manylinux/musllinux/macosx wheel-tag matrices.
+  `host_platform()` now carries the libc suffix on Linux (`linux-x86_64-musl`).
+- Handler install paths accept Windows drive-letter sources and unify library
+  discovery across `.so`/`.dylib`/`.dll`/`.a`/`.lib`.
+
 ### Added — Tests & docs
 - `tests/test_workflows.py`: `ci`/`check`, per-member task dispatch, versioned
   license policy, workspace graph/targeted build, `sbom --diff`,
@@ -68,8 +95,11 @@ gate, workspace-aware task dispatch everywhere, and portable/shared caches.
   `tests/test_selfupdate.py` (hardened release trust gate); `test_handlers.py`
   now covers the cache-hit and on-disk-source install branches for every
   handler, and `test_properties.py` property-tests workspace topological order.
-  Full suite is **275 tests, all passing**, with total coverage raised to
-  **75%** (`fail_under = 74`).
+  New suites cover the downloader (`tests/test_downloader.py`, including an
+  in-process `Range` HTTP server), the C/C++ backend (`tests/test_cpp.py`) and
+  the expanded platform tags.
+  Full suite is **336 tests, all passing**, with total coverage raised to
+  **77%** (`fail_under = 74`).
 - README §4.1/§4.6/§4.7/§8/§10 and `docs/COMMANDS.md` document the new commands;
   version set to 1.0.0 across `pyproject.toml`, `nupm/__init__.py` and
   `novium.json`.

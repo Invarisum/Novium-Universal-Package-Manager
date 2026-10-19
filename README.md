@@ -11,6 +11,7 @@
 > - **SBOM diff & workspace outdated** — `nupm sbom --diff A B` reports added/removed/changed components (fails on drift); `nupm outdated --workspace` surveys every member.
 > - **Portable cache** — `nupm cache export/import` moves a warm package cache between machines/CI runners.
 > - **Isolated runs & shell completion** — `nupm env run -- <cmd>` executes inside the isolated environment; `nupm completion bash|zsh|powershell` prints a completion script.
+> - **Built-in downloader** — `nupm fetch` (alias `download`) pulls files from file/http(s) URLs with checksum verification, size caps, retries, and `Range` resume; the C/C++ backend discovers headers/libraries and emits `pkg-config`.
 >
 > **Supply chain, isolation & platform distribution:**
 > - **Backtracking solver** — dependency resolution is now a depth-first search with chronological backtracking, so satisfiable graphs the old greedy resolver rejected now resolve, with human-readable unsatisfiable explanations.
@@ -227,7 +228,7 @@ nupm self-update
 stamped with a manifest fingerprint so a stale `novium.json` automatically
 triggers `install` before the build/run — no manual sync ever needed.
 
-### 4.1 Full Command Reference (v1.0, 41 commands)
+### 4.1 Full Command Reference (v1.0, 42 commands)
 
 > See [`docs/COMMANDS.md`](docs/COMMANDS.md) for the exhaustive, per-command
 > reference (every option, argument and exit code).
@@ -256,6 +257,7 @@ triggers `install` before the build/run — no manual sync ever needed.
 | — | `workspace status\|audit\|sync\|build\|graph` | workspace | orchestrate the whole monorepo (+ targeted build & graph) |
 | — | `serve` | registry | run the embedded HTTP registry |
 | — | `export-c-deps` | build | regenerate `.novium-cdeps.json` for the C/C++ toolchain |
+| — | `fetch` (alias `download`) | download | fetch files from file/http(s) URLs with checksum + resume (§4.9) |
 
 ### 4.2 Self-Sync, Self-Update & Hardening (v1.0 mechanisms)
 
@@ -283,6 +285,8 @@ Applying an update reinstalls the manager source (`pip install -e .`).
 | `NOVIUM_OFFLINE=1` | never contact any registry from `b`/`r`/`self-update` |
 | `NOVIUM_CMD_TIMEOUT` | seconds before a declared build/run command is killed (default 600, clamped 10–86400) |
 | `NOVIUM_CACHE_DIR` / `NOVIUM_PKG_CACHE` | override the global package cache root |
+| `NOVIUM_MAX_DOWNLOAD_BYTES` | per-file size cap for `nupm fetch` and handler downloads |
+| `NOVIUM_LIBC` | force the Linux libc tag reported by `host_platform()` (`glibc`/`musl`) |
 
 ### 4.3 The Four Pillars (v1.0)
 
@@ -558,6 +562,36 @@ NOVIUM_ADVISORIES=advisories.json nupm audit
 nupm audit --json                          # machine-readable findings
 ```
 
+### 4.9 Generic downloader & the C/C++ backend
+
+**`nupm fetch <url>...`** (alias `download`) is the low-level file fetch at the
+heart of every ecosystem handler, promoted to a first-class command so NUPM can
+also act as a plain, cross-platform downloader:
+
+- Reads `file://`, `http://` and `https://` sources (bare local paths and
+  Windows drive paths are accepted too).
+- One URL → `-o` is the destination file; many URLs → `-o` is a directory and
+  downloads run in parallel (`--jobs`).
+- `--checksum`/`--sha256`/`--algo` verify the digest **before** publishing the
+  destination (atomic `os.replace`), so a mismatch fails closed and leaves
+  nothing behind.
+- Resumes a partial `<dest>.part` via an HTTP `Range` request (`--no-resume` to
+  disable), enforces a per-file size cap and retries transient failures with
+  backoff. `--stdout` streams a single URL; `--json` reports results.
+
+```powershell
+nupm fetch https://example.com/tool.tar.gz -o tool.tar.gz --sha256 <hex>
+nupm fetch https://a/f.whl https://b/g.whl -o dist/ --jobs 4
+```
+
+**C/C++ backend (`nupm/cpp.py`).** The `cabi` handler now discovers a package's
+layout (`include/`, `lib/`, headers-only), normalises link names across
+`.so`/`.dylib`/`.dll`/`.a`/`.lib`, and writes `pkg-config` files. `.novium-cdeps.json`
+records the discovered `pkgconfig_dirs` (`schema_version` `1.1`), so C/C++
+consumers get correct include/library paths on every OS. Cross-platform host
+detection (`nupm/platform_tag.py`) also reports the Linux libc (glibc/musl) and
+the running macOS version, and expands the manylinux/musllinux/macosx tag matrix.
+
 ---
 
 ## 5. Universal Manifest (`novium.json`) Specification
@@ -707,10 +741,11 @@ dependencies) as Graphviz `dot`, a Mermaid diagram, or JSON.
 
 ## 10. Running Tests
 
-NUPM v1.0 ships **275 unit tests** across twenty-eight suites covering manifests,
+NUPM v1.0 ships **336 unit tests** across thirty suites covering manifests,
 security, SemVer + backtracking resolution, deterministic lockfiles, handlers,
 CLI, workspace integration, the smart build/run engine, the hardening gate,
-isolated environments, platform-tag artifact selection, registry integrity,
+isolated environments, platform-tag artifact selection, the generic downloader
+(resume/checksum/size-cap), the C/C++ package backend, registry integrity,
 supply-chain signing (incl. trust rotation), search/dry-run/isolated-run
 features, transactional `add`, property-based (SemVer/constraint/solver)
 invariants, end-to-end HTTP signing, SBOM/licenses (CycloneDX + SPDX, policies,
@@ -727,7 +762,9 @@ conformance invariants, and Infrastructure-as-Code + pre-commit validation:
 | **solver** | `tests/test_solver.py` | backtracking, newest-preference, unsat explanation, cycle detection, diamonds |
 | **lockfile** | `tests/test_lockfile.py` | timestamp-independent contentHash, tamper detection, host markers, `nupm lock` |
 | **environment** | `tests/test_env.py` | `nupm env create/show/clean`, activation scripts, `apply_to_environ` |
-| **platform** | `tests/test_platform.py` | host identity, artifact ranking (binary > universal > sdist) |
+| **platform** | `tests/test_platform.py` | host identity, libc/macOS detection, wheel-tag matrix, artifact ranking (binary > universal > sdist) |
+| **downloader** | `tests/test_downloader.py` | `nupm fetch` (file/http, checksum atomicity, size caps, `Range` resume, retries), `nupm download` CLI |
+| **cpp** | `tests/test_cpp.py` | C/C++ layout discovery, link-name normalisation, `pkg-config` emit, `cabi` `.novium-cdeps.json` |
 | **registry** | `tests/test_registry.py` | bounded downloads, retry/backoff, atomic locked index writes, embedded HTTP server |
 | **signing** | `tests/test_signing.py` | keygen/verify roundtrip, tamper detection, fail-closed `--require-signature`, TOFU key-change rejection, `keygen`/`sign-index`/`trust` CLI |
 | **features** | `tests/test_features.py` | `nupm search` (+`--json`), `--dry-run`/`--json` plan preview, isolated-env `nupm r`, single version source, `--frozen`/`--offline` |
@@ -751,7 +788,7 @@ python -m unittest discover -s tests -v
 
 Output:
 ```
-Ran 275 tests in ~17.4s
+Ran 336 tests in ~23.2s
 
 OK
 ```

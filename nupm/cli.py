@@ -23,6 +23,7 @@ from .commands import (
     cmd_doctor,
     cmd_env,
     cmd_export_cdeps,
+    cmd_fetch,
     cmd_harden,
     cmd_info,
     cmd_init,
@@ -52,6 +53,7 @@ from .commands import (
     cmd_why,
     cmd_workspace,
 )
+from .downloader import DEFAULT_TIMEOUT
 from .install import execute_install, parse_package_spec
 
 __all__ = [
@@ -66,6 +68,7 @@ __all__ = [
     "cmd_doctor",
     "cmd_env",
     "cmd_export_cdeps",
+    "cmd_fetch",
     "cmd_harden",
     "cmd_info",
     "cmd_init",
@@ -356,6 +359,29 @@ def build_parser() -> argparse.ArgumentParser:
     p_comp = subparsers.add_parser("completion", help="Generate a shell completion script")
     p_comp.add_argument("shell", choices=["bash", "zsh", "powershell"])
     p_comp.set_defaults(func=cmd_completion)
+
+    # fetch / download: standalone resumable, checksum-verified downloader
+    for _name, _hint in (("fetch", "Download files from URLs (resumable, checksum-verified)"),
+                         ("download", "Alias for `fetch`")):
+        p_fetch = subparsers.add_parser(_name, help=_hint)
+        p_fetch.add_argument("urls", nargs="+", help="One or more http/https/file URLs")
+        p_fetch.add_argument("-o", "--out", default="",
+                             help="Output file (single URL) or target directory")
+        p_fetch.add_argument("--checksum", default="", help="Expected hex digest")
+        p_fetch.add_argument("--sha256", default="", help="Expected sha256 (shorthand)")
+        p_fetch.add_argument("--algo", default="sha256",
+                             choices=["sha256", "sha512", "sha1", "md5", "blake2b"],
+                             help="Digest algorithm (default: sha256)")
+        p_fetch.add_argument("--jobs", type=int, default=4, help="Parallel downloads")
+        p_fetch.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT)
+        p_fetch.add_argument("--max-bytes", type=int, default=0,
+                             help="Per-file size cap (default: NOVIUM_MAX_DOWNLOAD_BYTES)")
+        p_fetch.add_argument("--no-resume", action="store_true",
+                             help="Do not resume a partial <dest>.part download")
+        p_fetch.add_argument("--stdout", action="store_true",
+                             help="Stream to stdout (single URL)")
+        p_fetch.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
+        p_fetch.set_defaults(func=cmd_fetch)
 
     p_i = subparsers.add_parser("i", help="Alias for install (sync deps)")
     p_i.add_argument("--no-source", action="store_true", help="Never build from source")

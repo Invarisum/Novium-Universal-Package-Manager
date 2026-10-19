@@ -100,6 +100,7 @@ Memorable one-letter aliases, each auto-syncing dependencies first. They work in
 | `publish` | registry | Publish a package to a registry. |
 | `serve` | registry | Run the embedded HTTP registry. |
 | `cache` | cache | Manage the global package cache. |
+| `fetch` / `download` | download | Download files from file/http(s) URLs. |
 | `workspace` | workspace | Multi-project workspace operations. |
 | `export-c-deps` | build | Regenerate `.novium-cdeps.json`. |
 | `lock` | lockfile | Deterministic lockfile utilities. |
@@ -421,6 +422,35 @@ unknown publisher (rotation can never silently bootstrap trust).
 
 ---
 
+## Downloader
+
+### `nupm fetch` (alias `download`)
+
+```
+nupm fetch URL [URL ...] [-o OUT] [--checksum HEX | --sha256 HEX]
+                          [--algo ALGO] [--jobs N] [--timeout SECS]
+                          [--max-bytes BYTES] [--no-resume] [--stdout] [--json]
+```
+
+Stream files from `file://`, `http://` and `https://` sources — the low-level
+primitive under every ecosystem handler. With one URL, `-o` is the destination
+file (default: the URL basename). With several URLs, `-o` is a target directory
+(default: `.`) and downloads run in parallel (`--jobs`, default 4).
+
+- `--checksum HEX` / `--sha256 HEX` verify the digest; `--algo` selects the
+  algorithm (`sha256` default; also `sha512`, `sha1`, `md5`, `blake2b`).
+- Verification happens **before** the destination is published, so a mismatch
+  fails closed (exit `1`) and never leaves a bad file behind.
+- Downloads resume automatically from a `<dest>.part` sidecar using an HTTP
+  `Range` request; pass `--no-resume` to start clean. The partial is renamed
+  atomically on success.
+- `--max-bytes` bounds each file (default `NOVIUM_MAX_DOWNLOAD_BYTES`, else
+  unlimited); `--timeout` is per-attempt seconds (default 30).
+- `--stdout` streams a single URL to standard output; `--json` emits
+  `[{"url","path","size","digest","ok"}]`.
+
+---
+
 ## Registry & publishing
 
 ### `nupm pack`
@@ -636,6 +666,9 @@ nupm export-c-deps
 ```
 
 Regenerate `.novium-cdeps.json` for the C/C++ toolchain from the lockfile.
+Libraries are discovered across `.so`/`.dylib`/`.dll`/`.a`/`.lib` link names
+(`schema_version` `1.1`), and generated `pkg-config` files are listed under
+`pkgconfig_dirs`.
 
 ---
 
