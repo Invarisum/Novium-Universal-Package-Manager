@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import mmap
 import tempfile
 import zipfile
 from pathlib import Path
+
+from .signing import crypto_available, verify_bytes
 
 
 class SecurityError(RuntimeError):
@@ -49,17 +52,35 @@ def safe_extract(archive_data: bytes, destination: Path,
                  max_files: int = MAX_ARCHIVE_FILES,
                  max_total_bytes: int = MAX_ARCHIVE_TOTAL_BYTES,
                  max_file_bytes: int = MAX_ARCHIVE_FILE_BYTES) -> list[Path]:
-    """Extract a ZIP archive in memory safely, blocking ZipSlip and symlink attacks."""
+    """Extract a ZIP archive from bytes safely (in-memory). For large archives
+    prefer :func:`safe_extract_file` which streams from disk without buffering."""
+    with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp:
+        tmp.write(archive_data)
+        tmp_path = Path(tmp.name)
+    try:
+        return safe_extract_file(tmp_path, destination,
+                                 max_files=max_files,
+                                 max_total_bytes=max_total_bytes,
+                                 max_file_bytes=max_file_bytes)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def safe_extract_file(archive_path: Path | str, destination: Path,
+                     max_files: int = MAX_ARCHIVE_FILES,
+                     max_total_bytes: int = MAX_ARCHIVE_TOTAL_BYTES,
+                     max_file_bytes: int = MAX_ARCHIVE_FILE_BYTES) -> list[Path]:
+    """Extract a ZIP archive from a file on disk safely, blocking ZipSlip and
+    symlink attacks. Never buffers the whole archive in memory — members are
+    streamed in 64 KiB chunks, which keeps multi-GB model checkpoints from
+    OOMing the installer."""
+    src = Path(archive_path)
     dest_root = destination.resolve()
     dest_root.mkdir(parents=True, exist_ok=True)
     extracted_files: list[Path] = []
 
-    with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp:
-        tmp.write(archive_data)
-        tmp_path = Path(tmp.name)
-
     try:
-        with zipfile.ZipFile(tmp_path) as zf:
+        with zipfile.ZipFile(src) as zf:
             members = zf.infolist()
             if len(members) > max_files:
                 raise SecurityError(
@@ -67,7 +88,6 @@ def safe_extract(archive_data: bytes, destination: Path,
                     f"(possible zip bomb)")
             total = 0
             for member in members:
-                # Disallow symlinks or special devices in archive
                 mode = member.external_attr >> 16
                 if mode & 0o120000 == 0o120000:
                     raise SecurityError(f"Symlinks in package archives are forbidden: {member.filename}")
@@ -82,7 +102,6 @@ def safe_extract(archive_data: bytes, destination: Path,
                         f"(possible zip bomb)")
 
             for member in members:
-                # Absolute names and drive letters never reach safe_join.
                 raw = member.filename.replace("\\", "/")
                 if not raw or raw.startswith("/") or (len(raw) > 1 and raw[1] == ":" and raw[0].isalpha()):
                     raise SecurityError(f"Absolute path in archive forbidden: {member.filename!r}")
@@ -94,12 +113,11 @@ def safe_extract(archive_data: bytes, destination: Path,
 
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with zf.open(member) as source, open(target, "wb") as dest:
-                    dest.write(source.read())
+                    while chunk := source.read(65536):
+                        dest.write(chunk)
                 extracted_files.append(target)
     except zipfile.BadZipFile as e:
         raise SecurityError(f"Invalid ZIP archive: {e}") from e
-    finally:
-        tmp_path.unlink(missing_ok=True)
 
     return extracted_files
 
@@ -129,3 +147,37 @@ def verify_checksum(data: bytes, expected_checksum: str, algorithm: str = "sha25
             f"Checksum verification failed ({algorithm})!\n  Expected: {expected}\n  Actual:   {actual}"
         )
     return True
+
+
+def verify_signature_file(file_path: Path | str,
+                          signature_b64: str,
+                          public_key_b64: str) -> bool:
+    """Verify an Ed25519 signature over a file on disk without buffering it
+    entirely in memory.
+
+    Memory-maps the file so the cryptography library can verify against the
+    file contents directly — no Python bytes object is allocated for the
+    payload. Safe for multi-GB model checkpoints."""
+    if not crypto_available():
+        raise SecurityError(
+            "signature verification requires the optional 'cryptography' package "
+            "(pip install 'novium-upm[signing]')")
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+    from cryptography.exceptions import InvalidSignature
+    import base64
+
+    try:
+        pub = ed25519.Ed25519PublicKey.from_public_bytes(
+            base64.b64decode(public_key_b64))
+        sig = base64.b64decode(signature_b64)
+    except Exception:
+        return False
+
+    path = Path(file_path)
+    try:
+        with open(path, "rb") as f:
+            with mmap.mmap(f.fileno(), length=0, access=mmap.ACCESS_READ) as mm:
+                pub.verify(sig, mm)
+        return True
+    except (InvalidSignature, ValueError, OSError):
+        return False

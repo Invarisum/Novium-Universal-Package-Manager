@@ -84,7 +84,19 @@ class DependencyResolver:
     def _lookup(self, available_packages: dict[str, dict[str, Any]] | None):
         def lookup(name: str, kind: str) -> dict[str, Any]:
             if available_packages:
-                for bucket in (node_key(kind, name), f"{name}:{kind}", name):
+                # Check name directly first — it has all versions. Kind-qualified
+                # keys like 'lang:libcore' may only have a subset (e.g. from
+                # cache augmentation which adds only installed versions).
+                raw = available_packages.get(name)
+                if isinstance(raw, dict) and raw:
+                    s0 = next(iter(raw.values()), None)
+                    if isinstance(s0, dict) and (
+                        "source" in s0 or "checksum" in s0
+                        or "sha256" in s0 or "url" in s0
+                        or "kind" in s0 or "dependencies" in s0
+                    ):
+                        return raw
+                for bucket in (node_key(kind, name), f"{name}:{kind}"):
                     hit = available_packages.get(bucket)
                     if isinstance(hit, dict) and hit:
                         sample = next(iter(hit.values()), None)
@@ -94,13 +106,6 @@ class DependencyResolver:
                             or "kind" in sample or "dependencies" in sample
                         ):
                             return hit
-                raw = available_packages.get(name)
-                if isinstance(raw, dict) and raw:
-                    kb = raw.get(kind.lower()) or raw.get(kind)
-                    if isinstance(kb, dict) and kb:
-                        s0 = next(iter(kb.values()), None)
-                        if isinstance(s0, dict):
-                            return kb
             if self.package_provider:
                 try:
                     got = self.package_provider(name, kind)
@@ -114,7 +119,7 @@ class DependencyResolver:
 
     def resolve(
         self,
-        roots: list[DependencySpec],
+        all_specs: list[DependencySpec],
         available_packages: dict[str, dict[str, Any]] | None = None,
     ) -> ResolutionPlan:
         """Resolve a set of root dependencies into a topological install plan.
@@ -124,7 +129,7 @@ class DependencyResolver:
         preference keeps previously working resolutions identical.
         """
         try:
-            result: SolveResult = solve(roots, self._lookup(available_packages))
+            result: SolveResult = solve(all_specs, self._lookup(available_packages))
         except SolverError as exc:
             raise ResolverError(str(exc)) from exc
 

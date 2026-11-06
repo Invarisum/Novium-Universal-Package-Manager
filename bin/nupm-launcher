@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# nupm-launcher — single entrypoint for NUPM, like Python's `py` launcher.
+# Finds a Python interpreter and execs novium-upm.py from the repo root.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+ENTRY="$ROOT_DIR/novium-upm.py"
+
+# Prefer python3, then python, then py (Windows launcher).
+for PY in python3 python py; do
+    if command -v "$PY" >/dev/null 2>&1; then
+        exec "$PY" "$ENTRY" "$@"
+    fi
+done
+
+echo "nupm: no Python interpreter found (tried python3, python, py)" >&2
+exit 127

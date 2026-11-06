@@ -50,6 +50,7 @@ class LockEntry:
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
+            "name": self.name,
             "version": str(self.version),
             "kind": self.kind,
             "source": self.source,
@@ -149,7 +150,7 @@ class Lockfile:
             for name, p_data in raw_pkgs.items():
                 if isinstance(p_data, dict):
                     packages[name] = LockEntry(
-                        name=name,
+                        name=str(p_data.get("name", name)),
                         version=SemVer.parse(str(p_data.get("version", "0.0.0"))),
                         kind=str(p_data.get("kind", "lang")),
                         source=str(p_data.get("source", "")),
@@ -204,11 +205,13 @@ class Lockfile:
                 problems.append(f"{name}: missing checksum (lockfile not trustworthy)")
             base = name.split(":", 1)[-1]
             kind = entry.kind or (name.split(":", 1)[0] if ":" in name else "?")
-            if base in seen and seen[base] != kind:
+            # Kind-qualified keys (lang:foo, cabi:foo) are already disambiguated;
+            # only flag conflation for v1 plain-name keys.
+            if ":" not in name and base in seen and seen[base] != kind:
                 problems.append(
                     f"{base}: present as both '{seen[base]}' and '{kind}' "
                     f"— kind-unaware tools will conflate them")
-            else:
+            elif ":" not in name:
                 seen.setdefault(base, kind)
             try:
                 str(entry.version)

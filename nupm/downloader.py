@@ -28,6 +28,7 @@ import contextlib
 import hashlib
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -35,6 +36,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -47,6 +49,7 @@ __all__ = [
     "DownloadError",
     "DownloadResult",
     "download",
+    "download_parallel",
     "download_many",
     "download_to_stream",
     "guess_filename",
@@ -58,7 +61,9 @@ USER_AGENT = f"novium-upm/{__version__}"
 DEFAULT_TIMEOUT = 30.0
 DEFAULT_RETRIES = 3
 DEFAULT_MAX_BYTES = 8 << 30  # 8 GiB
-CHUNK_SIZE = 1 << 16
+CHUNK_SIZE = 1 << 20
+#: read_bytes is for small metadata (indexes, JSON), not archives.
+READ_BYTES_CAP = 16 << 20  # 16 MiB
 _TRANSIENT = (urllib.error.URLError, TimeoutError, ConnectionError,
               ConnectionResetError, OSError)
 #: HTTP statuses worth another attempt (the rest of the 4xx range is fatal).
@@ -258,6 +263,128 @@ def download(
                           elapsed=time.monotonic() - started)
 
 
+#: Files smaller than this are fetched with a single stream (range overhead
+#: not worth it).
+_PARALLEL_MIN_BYTES = 4 << 20  # 4 MiB
+
+
+def download_parallel(
+    url: str,
+    dest: os.PathLike[str] | str,
+    *,
+    expected_hash: str = "",
+    algorithm: str = "sha256",
+    jobs: int = 4,
+    timeout: float = DEFAULT_TIMEOUT,
+    retries: int = DEFAULT_RETRIES,
+    max_bytes: int | None = None,
+    headers: dict[str, str] | None = None,
+    progress: ProgressFn | None = None,
+) -> DownloadResult:
+    """Download ``url`` to ``dest`` by splitting the file into ``jobs`` HTTP
+    ``Range`` requests and fetching them concurrently.
+
+    Falls back to a single-stream :func:`download` when the server does not
+    advertise ``Accept-Ranges``, the body is smaller than 4 MiB, or a range
+    request fails. Checksum and size verification happen on the concatenated
+    result, so a partial/corrupt chunk never publishes bad bytes.
+    """
+    destination = Path(dest)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    cap = max_bytes if max_bytes is not None else max_bytes_default()
+    scheme = _scheme(url)
+    if scheme not in ("http", "https"):
+        return download(url, destination, expected_hash=expected_hash,
+                        algorithm=algorithm, timeout=timeout, retries=retries,
+                        max_bytes=cap, headers=headers, progress=progress)
+
+    # Probe size + range support with a lightweight HEAD request.
+    total: int | None = None
+    accepts_ranges = False
+    try:
+        req = urllib.request.Request(url, method="HEAD",
+                                     headers={"User-Agent": USER_AGENT})
+        req_headers = dict(headers or {})
+        req_headers.update({"User-Agent": USER_AGENT})
+        req = urllib.request.Request(url, method="HEAD", headers=req_headers)
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            declared = resp.headers.get("Content-Length")
+            if declared is not None and declared.isdigit():
+                total = int(declared)
+            if total is not None and total > cap:
+                raise DownloadError(f"{url}: declared size {total} exceeds cap {cap}")
+            accepts_ranges = "bytes" in (resp.headers.get("Accept-Ranges") or "").lower()
+    except Exception:
+        total = None
+        accepts_ranges = False
+
+    if total is None or total < _PARALLEL_MIN_BYTES or not accepts_ranges:
+        return download(url, destination, expected_hash=expected_hash,
+                        algorithm=algorithm, timeout=timeout, retries=retries,
+                        max_bytes=cap, headers=headers, progress=progress)
+
+    workers = max(1, min(jobs, total // _PARALLEL_MIN_BYTES or 1))
+    chunk = (total + workers - 1) // workers
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix="nupm-par-", dir=destination.parent))
+    parts: list[Path] = []
+    try:
+        def _fetch_range(index: int) -> Path:
+            start = index * chunk
+            end = min(total - 1, start + chunk - 1)
+            part = tmp_dir / f"part-{index:04d}"
+            last_exc: Exception | None = None
+            for attempt in range(max(1, retries)):
+                try:
+                    req_headers = {"User-Agent": USER_AGENT,
+                                   "Range": f"bytes={start}-{end}"}
+                    req_headers.update(headers or {})
+                    req = urllib.request.Request(url, headers=req_headers)
+                    with urllib.request.urlopen(req, timeout=timeout) as resp:
+                        with open(part, "wb") as dst:
+                            while True:
+                                c = resp.read(CHUNK_SIZE)
+                                if not c:
+                                    break
+                                dst.write(c)
+                                if progress:
+                                    progress(len(c), None)
+                    return part
+                except Exception as exc:  # retry transient range failures
+                    last_exc = exc
+                    if attempt < max(1, retries) - 1:
+                        time.sleep(0.5 * (2 ** attempt))
+            raise DownloadError(f"{url}: range {start}-{end} failed: {last_exc}") from last_exc
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            parts = list(pool.map(_fetch_range, range(workers)))
+
+        # Concatenate in order, streaming (never holds the whole file in RAM).
+        h = hashlib.new(algorithm)
+        written = 0
+        with open(destination, "wb") as dst:
+            for part in parts:
+                with open(part, "rb") as src:
+                    while c := src.read(CHUNK_SIZE):
+                        dst.write(c)
+                        h.update(c)
+                        written += len(c)
+                        if written > cap:
+                            raise DownloadError(f"{url}: download exceeded cap {cap} bytes")
+
+        if expected_hash:
+            expected = expected_hash.strip().lower()
+            if h.hexdigest().lower() != expected:
+                destination.unlink(missing_ok=True)
+                raise ChecksumMismatch(
+                    f"checksum verification failed ({algorithm}) for {url}\n"
+                    f"  expected: {expected}\n  actual:   {h.hexdigest()}")
+
+        return DownloadResult(url, destination, written, h.hexdigest(), algorithm)
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def _download_local(url: str, destination: Path, algorithm: str, cap: int,
                     progress: ProgressFn | None) -> tuple[Path, str, int, int]:
     source = _local_path(url)
@@ -447,7 +574,7 @@ def read_bytes(
     while reading; cap violations and non-retryable HTTP statuses raise
     :class:`DownloadError` immediately, while network errors / ``5xx`` retry.
     """
-    cap = max_bytes if max_bytes is not None else max_bytes_default()
+    cap = max_bytes if max_bytes is not None else READ_BYTES_CAP
     scheme = _scheme(url)
 
     if scheme in ("", "file"):

@@ -237,7 +237,7 @@ triggers `install` before the build/run — no manual sync ever needed.
 | --- | --- | --- | --- |
 | `i` | `install`, `sync` | deps | resolve + install all declared dependencies, write `novium.lock.json` |
 | `up` | `update`, `upgrade` | deps | bump dependencies to newest compatible versions |
-| — | `add <spec>`, `remove <spec>` | deps | edit a dependency (`[kind:]name[@version]`) and re-sync |
+| — | `add <spec>`, `remove <spec>` | deps | edit a dependency (`[kind:]name[@version]`) and re-sync (`--editable` for local symlink) |
 | `b` | `build` | build | auto-sync then build the current folder |
 | `r` | `run` | build | auto-sync, build if needed, launch (`r -- <args>` forwards args) |
 | `t` | `test`, `stress` | quality | run the declared `ecosystem.nupm.test` task, else `novium_stress` |
@@ -253,6 +253,7 @@ triggers `install` before the build/run — no manual sync ever needed.
 | — | `clean [--all] [--software NAME]` | inspect | remove `.novium` artifacts (and lockfiles with `--all`) |
 | — | `pack`, `publish` | registry | build a `.nupkg`, publish to a local registry |
 | — | `cache list\|clean\|verify\|objects\|gc\|export\|import` | registry | manage the global cache (+ content-addressed store stats/GC/portability) |
+| — | `vendor [--out DIR] [--dry-run] [--offline] [--json]` | registry | materialize locked tree into `./vendor` for air-gapped/audited builds (`cargo vendor` style) |
 | — | `sbom [--diff A B]`, `licenses` | supply chain | CycloneDX 1.5 / SPDX 2.3 SBOM (+diff) and license policy inventory (§4.7) |
 | — | `workspace status\|audit\|sync\|build\|graph` | workspace | orchestrate the whole monorepo (+ targeted build & graph) |
 | — | `serve` | registry | run the embedded HTTP registry |
@@ -284,11 +285,137 @@ Applying an update reinstalls the manager source (`pip install -e .`).
 | `NOVIUM_REGISTRY` | default registry URL/path for install + self-update |
 | `NOVIUM_NO_SELF_UPDATE=1` | silence the "update available" notice on `b`/`r` |
 | `NOVIUM_OFFLINE=1` | never contact any registry from `b`/`r`/`self-update` |
+| `NOVIUM_JOBS` | default parallel fetch workers (default: 8) |
+| `NOVIUM_REQUIRE_SIGNATURE=1` | fail-closed on unsigned registries by default |
+| `NOVIUM_PUBLISHER_KEY` | default Ed25519 publisher public key (base64) |
+| `NOVIUM_ALLOW_SOURCE` | allow building from source when no binary matches (default: true) |
 | `NOVIUM_CMD_TIMEOUT` | seconds before a declared build/run command is killed (default 600, clamped 10–86400) |
 | `NOVIUM_CACHE_DIR` / `NOVIUM_PKG_CACHE` | override the global package cache root |
 | `NOVIUM_MAX_DOWNLOAD_BYTES` | per-file size cap for `nupm fetch` and handler downloads |
+| `NOVIUM_GRACEFUL=1` | on transient fetch/build failures, skip the offending package and keep running (patch window) |
 | `NOVIUM_LIBC` | force the Linux libc tag reported by `host_platform()` (`glibc`/`musl`) |
 | `NOVIUM_PYPI_URL` / `NOVIUM_CRATES_URL` | override the upstream index base for `nupm index` |
+
+#### Config file (`nupm.conf`)
+All env vars above can also be set in a TOML config file, looked up in this order
+(later overrides earlier):
+1. ``$NOVIUM_CONFIG`` (explicit path)
+2. ``./nupm.conf`` (project-local)
+3. ``~/.config/nupm/nupm.conf`` (XDG)
+4. ``~/.novium/nupm.conf`` (legacy)
+
+CLI flags override env vars, which override the config file, which overrides
+built-in defaults.
+
+```toml
+# ./nupm.conf
+registry = "http://internal.registry.example"
+jobs = 16
+graceful = true
+require_signature = true
+publisher_key = "base64-encoded-ed25519-public-key"
+```
+
+#### Auto-updating dependencies (`nupm update`)
+
+`nupm update` without a package spec checks the registry for newer versions of
+every locked package and bumps them according to the `--bump` level:
+
+| Flag | Meaning |
+|---|---|
+| `--bump patch` | Only same major.minor, higher patch (`1.2.3` → `1.2.4`) |
+| `--bump minor` | Only same major, higher minor (`1.2.3` → `1.3.0`, default) |
+| `--bump major` | Any higher major (`1.2.3` → `2.0.0`) |
+| `--all` | Update every workspace member |
+| `--dry-run` | Show what would change without writing |
+| `--json` | Machine-readable output |
+
+```powershell
+nupm update                          # bump all deps (minor level)
+nupm update --bump major             # allow major version bumps
+nupm update --all                    # update every workspace member
+nupm update --dry-run --json         # preview updates as JSON
+nupm update libcore@^2.0.0           # update a specific package
+```
+
+Auto-update respects `--no-source`, `--jobs`, `--offline`, `--require-signature`,
+and `--publisher-key` just like `nupm install`.
+
+#### Concurrency safety
+
+All `nupm` operations acquire a global advisory lock (`.novium-operation.lock`
+in the cache root) before mutating the cache or any project store. This means:
+
+- Multiple `nupm` processes for different projects run serially, not
+  concurrently corrupting the shared cache.
+- CI matrix jobs, background auto-update daemons, and interactive `nupm`
+  invocations can safely overlap.
+- Parallel downloads within a single install still use `jobs` workers
+  (HTTP Range requests), so I/O is concurrent even though the lock serializes
+  state changes.
+
+```powershell
+# Safe to run in parallel across projects/CI jobs:
+nupm i          # project A
+nupm i          # project B (waits on global lock, then proceeds)
+```
+
+#### Background auto-update daemon
+
+For continuous dependency freshness, run `nupm update` on a schedule (cron,
+Task Scheduler, or your CI runner). Combine with `--dry-run --json` to preview,
+then apply:
+
+```powershell
+# Daily auto-update preview
+nupm update --dry-run --json | ConvertFrom-Json
+
+# Apply when satisfied
+nupm update --all
+```
+
+#### Background jobs (`nupm update --background`, `nupm job`)
+
+Long-running operations can be queued in the background so the terminal
+returns immediately. Job state persists under the cache root (`<cache>/jobs/`),
+so status survives process restarts.
+
+```powershell
+# Queue an update in the background — returns a job id immediately
+nupm update --background
+nupm update --background --bump major
+nupm install --background
+nupm sync --background
+
+# Check job status
+nupm job list                           # all jobs
+nupm job status <id>                    # one job's status + result
+nupm job status <id> --json             # machine-readable
+nupm job cancel <id>                    # cancel a queued job
+```
+
+A background job runs through the normal install/update pipeline (resolve →
+fetch → install → lock) on a worker thread. The global operation lock ensures
+background jobs don't conflict with foreground `nupm` invocations.
+
+#### Resolution cache
+
+When you run `nupm i` / `nupm b` / `nupm r` and nothing has changed (same
+manifest fingerprint, same registry content), NUPM skips resolution entirely
+and reuses the cached plan from `.novium/resolution-cache/`. This makes
+repeated builds effectively instant.
+
+```powershell
+# First run: resolves and caches the plan
+nupm i
+
+# Second run: cache hit, skips resolution
+nupm i
+```
+
+The cache is invalidated automatically when the manifest changes or the
+registry index content changes. It's also skipped for `--dry-run`, `--frozen`,
+and `--offline` modes.
 
 ### 4.3 The Four Pillars (v1.0)
 
@@ -620,6 +747,58 @@ Mirrors / offline caches are supported via `NOVIUM_PYPI_URL` and
 `NOVIUM_CRATES_URL`. Registry index and archive fetches also delegate to the
 shared downloader transport (`nupm.downloader.read_bytes`), so the same
 size-cap, retry and HTTP-status policy applies everywhere.
+
+---
+
+## 4.10 Resilience, Performance & Dev Workflow
+
+**Fast-path install.** When you run `nupm i` (no `package-spec`) and the
+lockfile's `manifestFingerprint` matches the current manifest and every locked
+package is already in the cache, NUPM skips resolution entirely and just re-stamps
+the lockfile. This makes `b`/`r`/`t` effectively no-ops when nothing changed.
+
+**Graceful degradation (`NOVIUM_GRACEFUL=1`).** During a patch window or flaky
+network, transient fetch/build/store failures skip the offending package and
+keep installing instead of aborting. Resolution failures (unknown package) still
+fail fast.
+
+```powershell
+NOVIUM_GRACEFUL=1 nupm i        # skip broken artifacts, keep going
+```
+
+**Editable installs (`nupm add --editable <path>`).** Symlink (or copy on
+cross-volume) a local directory into `.novium/packages/<name>/0.0.0/` instead of
+downloading. Records `editable: true` in the lockfile so the Novium runtime team
+can iterate on local C++/Rust code without a publish step.
+
+```powershell
+nupm add --editable ./libnovium_runtime
+```
+
+**Vendor (`nupm vendor [--out DIR]`).** Materialize the entire locked dependency
+tree into `./vendor/<kind>/<name>/<version>/` for air-gapped or audited builds
+(`cargo vendor` / `pip download` style). Supports `--dry-run`, `--offline`, `--json`.
+
+```powershell
+nupm vendor --out ./vendor          # air-gap ready
+nupm vendor --dry-run               # preview, no writes
+nupm vendor --json                  # machine-readable manifest
+```
+
+**Launcher (`bin/nupm-launcher`).** Single entrypoint like Python's `py` launcher
+— finds a Python interpreter (`python3`, `python`, `py`) and execs
+`novium-upm.py`. Use it when you want one `nupm` command that works regardless of
+which Python is on PATH.
+
+```powershell
+bin\nupm-launcher.cmd --version     # Windows
+./bin/nupm-launcher --version       # POSIX
+```
+
+**Parallel downloads.** Large archives (≥ 4 MiB) are fetched over HTTP `Range`
+requests split across concurrent workers, then reassembled in order with checksum
+verification. Small files and servers without `Accept-Ranges` fall back to
+single-stream automatically.
 
 ---
 

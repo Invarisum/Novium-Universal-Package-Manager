@@ -18,6 +18,7 @@ from typing import Any
 from .cache import PackageCache
 from .handlers import get_handler
 from .install import _load_registry_index, execute_install
+from .jobs import cancel_job, create_job, get_job, list_jobs
 from .lockfile import Lockfile
 from .manifest import NoviumManifest, SemVer
 from .registry import PackageRegistry, RegistrySignatureError
@@ -46,6 +47,64 @@ def cmd_init(args: argparse.Namespace) -> int:
     saved = m.save(dest)
     print(f"Created new Novium package manifest: {saved}")
     return 0
+
+
+def cmd_job(args: argparse.Namespace) -> int:
+    """Manage background jobs: list, status, cancel."""
+    action = args.action
+    if action == "list":
+        jobs = list_jobs()
+        if getattr(args, "json", False):
+            print(json.dumps({"jobs": jobs}, indent=2, sort_keys=True))
+            return 0
+        if not jobs:
+            print("No background jobs.")
+            return 0
+        print(f"{'ID':<38} {'STATUS':<10} {'COMMAND':<15} {'CREATED'}")
+        print("-" * 80)
+        for j in jobs:
+            created = (j.get("created") or "")[:19]
+            print(f"{j['id']:<38} {j['status']:<10} {j['command']:<15} {created}")
+        return 0
+
+    if action == "status":
+        job_id = args.id or ""
+        if not job_id:
+            print("nupm job status: job id required", file=sys.stderr)
+            return 2
+        job = get_job(job_id)
+        if job is None:
+            print(f"nupm job status: job {job_id} not found", file=sys.stderr)
+            return 1
+        if getattr(args, "json", False):
+            print(json.dumps(job, indent=2, sort_keys=True))
+            return 0
+        print(f"Job: {job['id']}")
+        print(f"  Command: {job['command']}")
+        print(f"  Status:  {job['status']}")
+        print(f"  Created: {job.get('created', '-')}")
+        print(f"  Started: {job.get('started', '-')}")
+        print(f"  Finished: {job.get('finished', '-')}")
+        print(f"  Progress: {job.get('progress', 0)}%")
+        if job.get("error"):
+            print(f"  Error: {job['error']}")
+        if job.get("result"):
+            print(f"  Result: {job['result']}")
+        return 0
+
+    if action == "cancel":
+        job_id = args.id or ""
+        if not job_id:
+            print("nupm job cancel: job id required", file=sys.stderr)
+            return 2
+        if cancel_job(job_id):
+            print(f"Job {job_id} cancelled.")
+            return 0
+        print(f"nupm job cancel: job {job_id} not found or not queued", file=sys.stderr)
+        return 1
+
+    print(f"nupm job: unknown action {action}", file=sys.stderr)
+    return 2
 
 
 def _signature_kwargs(args: argparse.Namespace) -> dict[str, Any]:
@@ -93,15 +152,30 @@ def _add_frozen_flag(p: argparse.ArgumentParser) -> None:
 
 
 def cmd_add(args: argparse.Namespace) -> int:
+    flags = _install_flags(args)
+    flags["editable"] = bool(getattr(args, "editable", False))
     return execute_install(Path.cwd(), registry_url=args.registry or "",
-                           package_spec=args.package,
-                           **_install_flags(args))
+                           package_spec=args.package, **flags)
 
 
 def cmd_remove(args: argparse.Namespace) -> int:
     p_dir = Path.cwd()
     m = NoviumManifest.load(p_dir)
     name = args.package
+    background = bool(getattr(args, "background", False))
+
+    if background:
+        from .jobs import create_job
+        job_id = create_job("remove", {
+            "project_dir": str(p_dir),
+            "registry_url": args.registry or "",
+            "package": name,
+            "dry_run": bool(getattr(args, "dry_run", False)),
+            "json_out": bool(getattr(args, "json", False)),
+        })
+        print(f"Background job queued: {job_id}")
+        print(f"  Run `nupm job status {job_id}` to check progress.")
+        return 0
 
     if name in m.dependencies:
         del m.dependencies[name]
@@ -124,7 +198,81 @@ def cmd_remove(args: argparse.Namespace) -> int:
                            **_install_flags(args))
 
 
+def cmd_uninstall(args: argparse.Namespace) -> int:
+    """Remove a package from the project store without touching the manifest.
+
+    Unlike `nupm remove`, this does not edit novium.json or re-resolve the
+    dependency graph. It simply removes the installed package tree from
+    .novium/packages/ and removes the entry from novium.lock.json.
+    """
+    from .lockfile import Lockfile, LockEntry
+
+    p_dir = Path.cwd()
+    lock = Lockfile.load(p_dir)
+    if lock is None or not lock.packages:
+        print("No lockfile found. Run `nupm install` first.", file=sys.stderr)
+        return 1
+
+    name = args.package
+    kind = getattr(args, "kind", "lang")
+
+    # Find the locked entry (keyed by kind:name)
+    key = f"{kind}:{name}"
+    if key not in lock.packages:
+        # Try plain name fallback (v1 lockfiles)
+        for k, entry in lock.packages.items():
+            if entry.name == name:
+                key = k
+                break
+        else:
+            print(f"Package '{name}' (kind={kind}) not found in lockfile.",
+                  file=sys.stderr)
+            return 1
+
+    entry = lock.packages[key]
+    cache = PackageCache()
+
+    # Remove from project store
+    store_dir = cache.package_path(name, entry.version, entry.kind)
+    removed = False
+    if store_dir.is_dir():
+        import shutil as _shutil
+        _shutil.rmtree(store_dir, ignore_errors=True)
+        removed = True
+
+    # Remove from lockfile
+    del lock.packages[key]
+    lock.save(p_dir)
+
+    if removed:
+        print(f"Uninstalled [{entry.kind}] {name}@{entry.version}.")
+    else:
+        print(f"Package [{entry.kind}] {name}@{entry.version} was not installed; "
+              f"removed from lockfile.")
+    return 0
+
+
 def cmd_install(args: argparse.Namespace) -> int:
+    background = bool(getattr(args, "background", False))
+    if background:
+        from .jobs import create_job
+        job_id = create_job("install", {
+            "project_dir": str(Path.cwd()),
+            "registry_url": args.registry or "",
+            "package_spec": None,
+            "allow_source": not getattr(args, "no_source", False),
+            "jobs": int(getattr(args, "jobs", 8)),
+            "require_signature": bool(getattr(args, "require_signature", False)),
+            "publisher_key": getattr(args, "publisher_key", "") or "",
+            "dry_run": bool(getattr(args, "dry_run", False)),
+            "json_out": bool(getattr(args, "json", False)),
+            "frozen": bool(getattr(args, "frozen", False)),
+            "offline": bool(getattr(args, "offline", False)),
+            "editable": False,
+        })
+        print(f"Background job queued: {job_id}")
+        print(f"  Run `nupm job status {job_id}` to check progress.")
+        return 0
     return execute_install(Path.cwd(), registry_url=args.registry or "",
                            **_install_flags(args))
 
@@ -245,6 +393,82 @@ def cmd_publish(args: argparse.Namespace) -> int:
     meta = PackageRegistry.publish_local(p_dir, reg_path, sign_key=sign_key, publisher=publisher)
     signed = " (signed)" if sign_key else ""
     print(f"Published {meta['name']}@{meta['version']} to {reg_path}{signed}")
+    return 0
+
+
+def cmd_vendor(args: argparse.Namespace) -> int:
+    """Materialize the locked dependency tree into ./vendor for air-gapped
+    or audited builds (cargo vendor / pip download style)."""
+    p_dir = Path(args.path or ".").resolve()
+    lock = Lockfile.load(p_dir)
+    if not lock or not lock.packages:
+        print("No packages locked. Run `nupm install` first.", file=sys.stderr)
+        return 1
+
+    cache = PackageCache()
+    out = Path(args.out or p_dir / "vendor")
+    dry_run = bool(getattr(args, "dry_run", False))
+    offline = bool(getattr(args, "offline", False))
+    json_out = bool(getattr(args, "json", False))
+
+    if not dry_run:
+        out.mkdir(parents=True, exist_ok=True)
+
+    vendored: list[dict[str, Any]] = []
+    for key, entry in sorted(lock.packages.items()):
+        kind = entry.kind
+        name = entry.name
+        ver = str(entry.version)
+        label = f"{kind}:{name}@{ver}"
+        dest = out / kind / name / ver
+
+        cached = cache.get(name, ver, kind)
+        if cached and cached.path.is_dir():
+            src = cached.path
+        else:
+            # Fall back to the project store if the package was installed there.
+            from .cache import local_store_dir
+            proj_store = local_store_dir(p_dir, kind, name, ver)
+            src = proj_store if proj_store.is_dir() else None
+
+        if src is None:
+            msg = f"{label}: not in cache or project store"
+            if json_out:
+                vendored.append({"label": label, "status": "missing", "reason": msg})
+            else:
+                print(f"  [skip] {msg}", file=sys.stderr)
+            continue
+
+        if dry_run:
+            if json_out:
+                vendored.append({"label": label, "status": "would-vendor",
+                                 "source": str(src), "dest": str(dest)})
+            else:
+                print(f"  [would] {label} -> {dest}")
+            continue
+
+        if dest.exists():
+            shutil.rmtree(dest, ignore_errors=True)
+        # Symlink into vendor when possible (same volume), byte-copy otherwise.
+        try:
+            os.symlink(src, dest, target_is_directory=True)
+            method = "symlink"
+        except OSError:
+            shutil.copytree(src, dest, symlinks=True)
+            method = "copy"
+
+        if json_out:
+            vendored.append({"label": label, "status": "vendored",
+                             "method": method, "source": str(src), "dest": str(dest)})
+        else:
+            print(f"  [ok] {label} -> {dest} ({method})")
+
+    if json_out:
+        print(json.dumps({"vendored": vendored, "count": len(vendored),
+                          "out": str(out), "dryRun": dry_run},
+                         indent=2, sort_keys=True))
+    else:
+        print(f"Vendored {len(vendored)} package(s) into {out}")
     return 0
 
 
@@ -1049,18 +1273,110 @@ def cmd_update(args: argparse.Namespace) -> int:
     p_dir = Path.cwd()
     m = NoviumManifest.load(p_dir)
     dry = bool(getattr(args, "dry_run", False))
+    background = bool(getattr(args, "background", False))
     if not (dry and getattr(args, "json", False)):
         print(f"Updating dependencies for {m.name}...")
     pkg = getattr(args, "package", None)
-    rc = execute_install(p_dir, registry_url=args.registry or "", package_spec=pkg,
-                         **_install_flags(args))
-    if rc == 0 and not dry:
-        try:
-            from .smart import stamp_lockfile
-            stamp_lockfile(p_dir)
-        except Exception:
-            pass
-    return rc
+    bump = getattr(args, "bump", "minor")
+    all_members = bool(getattr(args, "all", False))
+
+    if background:
+        # Queue the update as a background job and return immediately.
+        from .jobs import create_job
+        job_id = create_job("update", {
+            "project_dir": str(p_dir),
+            "registry_url": args.registry or "",
+            "package": pkg,
+            "bump": bump,
+            "dry_run": dry,
+            "json_out": args.json,
+        })
+        print(f"Background job queued: {job_id}")
+        print(f"  Run `nupm job status {job_id}` to check progress.")
+        return 0
+
+    if all_members:
+        from .workspace import WorkspaceManager
+        ws = WorkspaceManager(p_dir)
+        any_fail = False
+        for mem in sorted(ws.members.values(), key=lambda m: m.key):
+            if not mem.path.is_dir():
+                continue
+            print(f"\n=== Updating {mem.key} ===")
+            rc = _update_one(mem.path, args.registry or "", pkg, bump,
+                             dry, args.json)
+            if rc != 0:
+                any_fail = True
+        return 1 if any_fail else 0
+
+    if pkg:
+        rc = execute_install(p_dir, registry_url=args.registry or "",
+                             package_spec=pkg, **_install_flags(args))
+        if rc == 0 and not dry:
+            try:
+                from .smart import stamp_lockfile
+                stamp_lockfile(p_dir)
+            except Exception:
+                pass
+        return rc
+
+    # No package specified: auto-check for newer versions and bump them.
+    from .install import check_for_updates
+    flags = _install_flags(args)
+    lock = Lockfile.load(p_dir)
+    if lock is None or not lock.packages:
+        # Nothing to update yet — just install (creates the lockfile).
+        rc = execute_install(p_dir, registry_url=args.registry or "",
+                             **flags)
+        if rc == 0 and not dry:
+            try:
+                from .smart import stamp_lockfile
+                stamp_lockfile(p_dir)
+            except Exception:
+                pass
+        return rc
+    return check_for_updates(
+        p_dir, registry_url=args.registry or "",
+        allow_source=flags["allow_source"], jobs=flags["jobs"],
+        require_signature=flags["require_signature"],
+        publisher_key=flags["publisher_key"],
+        bump=bump, dry_run=dry, json_out=args.json,
+    )
+
+
+def _update_one(project_dir: Path, registry_url: str, pkg: str | None,
+                bump: str, dry: bool, json_out: bool) -> int:
+    """Update one project directory; used by --all workspace mode."""
+    m = NoviumManifest.load(project_dir)
+    print(f"\n=== {m.name} ===")
+    if pkg:
+        rc = execute_install(project_dir, registry_url=registry_url,
+                             package_spec=pkg, **_install_flags_simple())
+        return rc
+    from .install import check_for_updates
+    lock = Lockfile.load(project_dir)
+    if lock is None or not lock.packages:
+        rc = execute_install(project_dir, registry_url=registry_url,
+                             **_install_flags_simple())
+        return rc
+    return check_for_updates(
+        project_dir, registry_url=registry_url, bump=bump,
+        dry_run=dry, json_out=json_out,
+    )
+
+
+def _install_flags_simple() -> dict[str, Any]:
+    return {
+        "allow_source": True,
+        "jobs": 8,
+        "dry_run": False,
+        "json_out": False,
+        "frozen": False,
+        "offline": False,
+        "require_signature": False,
+        "publisher_key": "",
+        "editable": False,
+    }
 
 
 def _resolve_workspace_member(software: str) -> Path | None:

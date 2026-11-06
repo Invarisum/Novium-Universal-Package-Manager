@@ -79,5 +79,29 @@ class TestDeterministicLockfile(unittest.TestCase):
             self.assertEqual(main(["lock", "verify", "--path", str(p)]), 1)
 
 
+class TestKindAwareLockfile(unittest.TestCase):
+    def test_lang_and_cabi_same_name_coexist(self):
+        lf = Lockfile()
+        lf.packages["lang:foo"] = LockEntry(name="foo", version=SemVer(1, 0, 0),
+                                            kind="lang", source="s", checksum="c1")
+        lf.packages["cabi:foo"] = LockEntry(name="foo", version=SemVer(2, 0, 0),
+                                            kind="cabi", source="t", checksum="c2")
+        self.assertEqual(len(lf.packages), 2)
+        self.assertIn("lang:foo", lf.packages)
+        self.assertIn("cabi:foo", lf.packages)
+        problems = lf.verify_checksums()
+        self.assertEqual(problems, [])
+
+    def test_kind_aware_keys_in_content_hash(self):
+        lf = Lockfile()
+        lf.packages["lang:foo"] = LockEntry(name="foo", version=SemVer(1, 0, 0),
+                                            kind="lang", source="s", checksum="c1")
+        h1 = lf.compute_content_hash()
+        lf.packages["cabi:foo"] = LockEntry(name="foo", version=SemVer(2, 0, 0),
+                                            kind="cabi", source="t", checksum="c2")
+        h2 = lf.compute_content_hash()
+        self.assertNotEqual(h1, h2)
+
+
 if __name__ == "__main__":
     unittest.main()

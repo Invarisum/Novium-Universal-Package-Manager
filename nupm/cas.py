@@ -38,7 +38,7 @@ def hash_tree(root: Path | str) -> str:
             continue
         h.update(rel.encode("utf-8") + b"\x00")
         with open(f, "rb") as fh:
-            while chunk := fh.read(65536):
+            while chunk := fh.read(1 << 20):
                 h.update(chunk)
         h.update(b"\x00")
     return h.hexdigest()

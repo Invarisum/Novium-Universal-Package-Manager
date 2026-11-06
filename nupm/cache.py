@@ -20,7 +20,7 @@ from typing import Any
 from .cas import ContentStore, hash_tree
 from .locking import FileLock
 from .manifest import SemVer
-from .security import hash_bytes, safe_extract, safe_join
+from .security import hash_bytes, hash_file, safe_extract, safe_extract_file, safe_join
 
 #: Canonical ``<project>/.novium/<subdir>`` for every package domain.
 #:
@@ -156,6 +156,54 @@ class PackageCache:
             meta["version"] = str(version)
             meta["kind"] = kind
             meta["checksum"] = checksum or hash_bytes(archive_data)
+            meta["contentHash"] = digest
+
+            meta_path = dest / ".novium-package.json"
+            meta_path.write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+        return CachedPackage(
+            name=name,
+            version=SemVer.parse(str(version)),
+            kind=kind,
+            path=dest,
+            checksum=meta["checksum"],
+            metadata=meta,
+        )
+
+    def store_archive_file(
+        self,
+        name: str,
+        version: str | SemVer,
+        archive_path: Path | str,
+        kind: str = "lang",
+        metadata: dict[str, Any] | None = None,
+        checksum: str = "",
+    ) -> CachedPackage:
+        """Extract a package zip from a file on disk into the content store and
+        link it into place. Never buffers the whole archive in memory.
+
+        The extracted tree is content-addressed (one copy globally) and
+        hardlinked into this package's store directory.
+        """
+        dest = self.package_path(name, version, kind)
+        src = Path(archive_path)
+        with FileLock(self.lock_path):
+            tmp = Path(tempfile.mkdtemp(prefix="nupm-cas-", dir=self.root))
+            try:
+                safe_extract_file(src, tmp)
+                digest = self.content.put_tree(tmp)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+
+            if dest.exists():
+                shutil.rmtree(dest, ignore_errors=True)
+            self.content.link_into(dest, digest)
+
+            meta = metadata.copy() if metadata else {}
+            meta["name"] = name
+            meta["version"] = str(version)
+            meta["kind"] = kind
+            meta["checksum"] = checksum or hash_file(src)
             meta["contentHash"] = digest
 
             meta_path = dest / ".novium-package.json"

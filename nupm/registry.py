@@ -15,10 +15,12 @@ from pathlib import Path
 from typing import Any
 
 from .downloader import DownloadError as _DownloadError
+from .downloader import download as _download
+from .downloader import download_parallel as _download_parallel
 from .downloader import read_bytes as _read_bytes
 from .locking import FileLock
 from .manifest import NoviumManifest
-from .security import hash_file, verify_checksum
+from .security import hash_file, verify_checksum, verify_signature_file
 from .signing import TrustStore, verify_index_signature, verify_package_signature
 
 
@@ -46,15 +48,37 @@ def _max_download_bytes() -> int:
     return DEFAULT_MAX_DOWNLOAD_BYTES
 
 
+def _auth_headers() -> dict[str, str]:
+    """Build HTTP authorization headers from environment variables.
+
+    Supports:
+      - NOVIUM_REGISTRY_TOKEN       -> Bearer token
+      - NOVIUM_REGISTRY_USER + NOVIUM_REGISTRY_PASS -> Basic auth
+    """
+    headers: dict[str, str] = {}
+    token = os.environ.get("NOVIUM_REGISTRY_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    user = os.environ.get("NOVIUM_REGISTRY_USER", "").strip()
+    password = os.environ.get("NOVIUM_REGISTRY_PASS", "").strip()
+    if user:
+        import base64
+        credentials = base64.b64encode(f"{user}:{password}".encode()).decode()
+        headers["Authorization"] = f"Basic {credentials}"
+    return headers
+
+
 def _http_get_bytes(url: str, timeout: float, max_bytes: int,
-                    retries: int = HTTP_RETRIES) -> bytes:
+                    retries: int = HTTP_RETRIES,
+                    headers: dict[str, str] | None = None) -> bytes:
     """GET ``url`` with bounded size and transient retries (see downloader).
 
     Delegates to :func:`nupm.downloader.read_bytes` so the registry shares one
     hardened fetch implementation; failures surface as :class:`RegistryError`.
     """
     try:
-        return _read_bytes(url, timeout=timeout, retries=retries, max_bytes=max_bytes)
+        return _read_bytes(url, timeout=timeout, retries=retries,
+                           max_bytes=max_bytes, headers=headers)
     except _DownloadError as exc:
         raise RegistryError(str(exc)) from exc
 
@@ -64,11 +88,14 @@ class PackageRegistry:
 
     def __init__(self, registry_url: str | None = None,
                  trust_store: TrustStore | None = None,
-                 require_signature: bool = False):
+                 require_signature: bool = False,
+                 headers: dict[str, str] | None = None):
         self.url = registry_url or os.environ.get("NOVIUM_REGISTRY", "")
         self.trust_store = trust_store
         self.require_signature = require_signature
         self._cached_index: dict[str, Any] | None = None
+        self.headers = dict(headers or {})
+        self.headers.update(_auth_headers())
 
     def load_index(self) -> dict[str, Any]:
         """Fetch and parse registry JSON index (bounded size, retried)."""
@@ -89,7 +116,8 @@ class PackageRegistry:
                 raise RegistryError(f"Registry index {file_path} exceeds {INDEX_MAX_BYTES} bytes")
             content_bytes = file_path.read_bytes()
         elif parsed.scheme in ("http", "https"):
-            content_bytes = _http_get_bytes(self.url, HTTP_TIMEOUT, INDEX_MAX_BYTES)
+            content_bytes = _http_get_bytes(self.url, HTTP_TIMEOUT, INDEX_MAX_BYTES,
+                                            headers=self.headers)
         else:
             raise RegistryError(f"Unsupported registry protocol: {parsed.scheme}")
 
@@ -128,7 +156,8 @@ class PackageRegistry:
         try:
             payload = _read_bytes(url, timeout=HTTP_TIMEOUT,
                                   retries=HTTP_RETRIES,
-                                  max_bytes=_max_download_bytes())
+                                  max_bytes=_max_download_bytes(),
+                                  headers=self.headers)
         except _DownloadError as exc:
             raise RegistryError(str(exc)) from exc
 
@@ -144,6 +173,52 @@ class PackageRegistry:
                 raise RegistrySignatureError(f"package {url!r} signature rejected: {reason}")
 
         return payload
+
+    def download_package_to_file(
+        self,
+        url: str,
+        dest: Path | str,
+        expected_sha256: str = "",
+        signature: Any = None,
+        jobs: int = 4,
+    ) -> Path:
+        """Stream a package archive to ``dest`` on disk, verifying checksum and
+        (optionally) Ed25519 signature fail-closed.
+
+        Uses :func:`download_parallel` for large archives (HTTP Range requests
+        fetched concurrently, reassembled in order) and falls back to single
+        stream for small files or servers without ``Accept-Ranges``. Never
+        buffers the whole payload in memory — safe for multi-GB model
+        checkpoints."""
+        destination = Path(dest)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            _download_parallel(
+                url, destination,
+                expected_hash=expected_sha256,
+                timeout=HTTP_TIMEOUT,
+                retries=HTTP_RETRIES,
+                max_bytes=_max_download_bytes(),
+                headers=self.headers,
+                jobs=jobs,
+            )
+        except _DownloadError as exc:
+            raise RegistryError(str(exc)) from exc
+
+        # Per-package signature: defense-in-depth on top of the signed index.
+        # Verify via memory-mapped file so multi-GB checkpoints don't OOM.
+        if signature is not None:
+            sig_b64 = signature.get("value", "") if isinstance(signature, dict) else str(signature)
+            pub_b64 = signature.get("public_key", "") if isinstance(signature, dict) else ""
+            if not sig_b64 or not pub_b64:
+                destination.unlink(missing_ok=True)
+                raise RegistrySignatureError(
+                    f"package {url!r} has malformed signature block")
+            if not verify_signature_file(destination, sig_b64, pub_b64):
+                destination.unlink(missing_ok=True)
+                raise RegistrySignatureError(f"package {url!r} signature rejected")
+
+        return destination
 
     @staticmethod
     def pack(project_dir: Path, out_dir: Path | None = None, version_override: str | None = None) -> tuple[Path, dict[str, Any]]:

@@ -29,6 +29,7 @@ from .commands import (
     cmd_info,
     cmd_init,
     cmd_install,
+    cmd_job,
     cmd_keygen,
     cmd_licenses,
     cmd_lint,
@@ -49,13 +50,15 @@ from .commands import (
     cmd_t,
     cmd_tree,
     cmd_trust,
+    cmd_uninstall,
     cmd_update,
     cmd_verify,
+    cmd_vendor,
     cmd_why,
     cmd_workspace,
 )
 from .downloader import DEFAULT_TIMEOUT
-from .install import execute_install, parse_package_spec
+from .install import check_for_updates, execute_install, parse_package_spec
 
 __all__ = [
     "build_parser",
@@ -74,6 +77,7 @@ __all__ = [
     "cmd_index",
     "cmd_info",
     "cmd_init",
+    "cmd_job",
     "cmd_install",
     "cmd_keygen",
     "cmd_licenses",
@@ -95,8 +99,10 @@ __all__ = [
     "cmd_t",
     "cmd_tree",
     "cmd_trust",
+    "cmd_uninstall",
     "cmd_update",
     "cmd_verify",
+    "cmd_vendor",
     "cmd_why",
     "cmd_workspace",
     "execute_install",
@@ -127,6 +133,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_add = subparsers.add_parser("add", help="Add and install a dependency")
     p_add.add_argument("package", help="Package spec: [kind:]name[@version], e.g. cabi:runtime@1.0.0 or math@^1.0")
     p_add.add_argument("--no-source", action="store_true", help="Never build from source")
+    p_add.add_argument("--editable", action="store_true",
+                       help="Symlink a local path into the project store instead of copying (dev mode)")
     p_add.add_argument("--jobs", type=int, default=8, help="Parallel fetch workers")
     _add_common_install_flags(p_add)
     p_add.set_defaults(func=cmd_add)
@@ -134,13 +142,26 @@ def build_parser() -> argparse.ArgumentParser:
     # remove
     p_remove = subparsers.add_parser("remove", help="Remove a dependency")
     p_remove.add_argument("package", help="Package name to remove")
+    p_remove.add_argument("--background", action="store_true",
+                          help="Run removal in the background; returns a job id immediately")
     _add_common_install_flags(p_remove)
     p_remove.set_defaults(func=cmd_remove)
+
+    # uninstall
+    p_uninstall = subparsers.add_parser("uninstall", help="Uninstall a package from the store (no manifest change)")
+    p_uninstall.add_argument("package", help="Package name to uninstall")
+    p_uninstall.add_argument("--kind", default="lang", help="Package kind (default: lang)")
+    p_uninstall.add_argument("--background", action="store_true",
+                             help="Run uninstall in the background; returns a job id immediately")
+    _add_common_install_flags(p_uninstall)
+    p_uninstall.set_defaults(func=cmd_uninstall)
 
     # install / sync
     p_install = subparsers.add_parser("install", help="Install and resolve all dependencies")
     p_install.add_argument("--no-source", action="store_true", help="Never build from source")
     p_install.add_argument("--jobs", type=int, default=8, help="Parallel fetch workers")
+    p_install.add_argument("--background", action="store_true",
+                           help="Run install in the background; returns a job id immediately")
     _add_common_install_flags(p_install)
     _add_frozen_flag(p_install)
     p_install.set_defaults(func=cmd_install)
@@ -148,6 +169,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_sync = subparsers.add_parser("sync", help="Synchronize dependencies with lockfile")
     p_sync.add_argument("--no-source", action="store_true", help="Never build from source")
     p_sync.add_argument("--jobs", type=int, default=8, help="Parallel fetch workers")
+    p_sync.add_argument("--background", action="store_true",
+                        help="Run sync in the background; returns a job id immediately")
     _add_common_install_flags(p_sync)
     _add_frozen_flag(p_sync)
     p_sync.set_defaults(func=cmd_install)
@@ -157,6 +180,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_update.add_argument("package", nargs="?", help="Specific package to update")
     p_update.add_argument("--no-source", action="store_true", help="Never build from source")
     p_update.add_argument("--jobs", type=int, default=8, help="Parallel fetch workers")
+    p_update.add_argument("--all", action="store_true", help="Update every workspace member")
+    p_update.add_argument("--bump", choices=["patch", "minor", "major"], default="minor",
+                          help="How far to bump versions (default: minor)")
+    p_update.add_argument("--background", action="store_true",
+                          help="Run update in the background; returns a job id immediately")
     _add_common_install_flags(p_update)
     p_update.set_defaults(func=cmd_update)
 
@@ -164,6 +192,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_upgrade.add_argument("package", nargs="?", help="Specific package to update")
     p_upgrade.add_argument("--no-source", action="store_true", help="Never build from source")
     p_upgrade.add_argument("--jobs", type=int, default=8, help="Parallel fetch workers")
+    p_upgrade.add_argument("--all", action="store_true", help="Update every workspace member")
+    p_upgrade.add_argument("--bump", choices=["patch", "minor", "major"], default="minor",
+                           help="How far to bump versions (default: minor)")
+    p_upgrade.add_argument("--background", action="store_true",
+                           help="Run update in the background; returns a job id immediately")
     _add_common_install_flags(p_upgrade)
     p_upgrade.set_defaults(func=cmd_update)
 
@@ -246,6 +279,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_cache.add_argument("--out", default="", help="For `export`: output archive path")
     p_cache.add_argument("file", nargs="?", default="", help="For `import`: archive path")
     p_cache.set_defaults(func=cmd_cache)
+
+    # vendor: materialize locked tree into ./vendor for air-gapped/audited builds
+    p_vendor = subparsers.add_parser("vendor", help="Vendor locked packages into ./vendor")
+    p_vendor.add_argument("--path", default=".", help="Project directory (default: cwd)")
+    p_vendor.add_argument("--out", default="", help="Output directory (default: ./vendor)")
+    p_vendor.add_argument("--dry-run", action="store_true", help="Report without writing")
+    p_vendor.add_argument("--offline", action="store_true", help="Use cache only (no network)")
+    p_vendor.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
+    p_vendor.set_defaults(func=cmd_vendor)
 
     # workspace
     p_ws = subparsers.add_parser("workspace", help="Multi-project workspace operations")
@@ -416,6 +458,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_su.set_defaults(func=cmd_self_update)
     p_su2 = subparsers.add_parser("up-self", help="Alias for self-update")
     p_su2.set_defaults(func=cmd_self_update)
+
+    # job: background job management
+    p_job = subparsers.add_parser("job", help="Manage background jobs")
+    p_job.add_argument("action", choices=["list", "status", "cancel"],
+                       help="list | status <id> | cancel <id>")
+    p_job.add_argument("id", nargs="?", help="Job id (for status/cancel)")
+    p_job.set_defaults(func=cmd_job)
 
     # harden: v1.0 security & consistency gate (alias h)
     p_hard = subparsers.add_parser("harden", help="Security & consistency gate (manifest, lockfile, commands, cache)")
