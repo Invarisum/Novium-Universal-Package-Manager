@@ -7,22 +7,37 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import difflib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from typing import Any
 
 from .cache import PackageCache
+from .env import EnvironmentManager, apply_to_environ
 from .handlers import get_handler
-from .install import _load_registry_index, execute_install
+from .install import (
+    _apply_dependency,
+    _load_registry_index,
+    _materialize_environment,
+    execute_install,
+    parse_package_spec,
+)
 from .jobs import cancel_job, create_job, get_job, list_jobs
-from .lockfile import Lockfile
-from .manifest import NoviumManifest, SemVer
+from .lockfile import Lockfile, LockEntry
+from .manifest import NoviumManifest, SemVer, DependencySpec
+from .profiles import get_profile, profile_names
 from .registry import PackageRegistry, RegistrySignatureError
 from .resolver import ResolvedNode
+from .suggestions import (
+    candidate_names,
+    prompt_install_correction,
+    suggest_corrections,
+)
 from .workspace import WorkspaceManager
 
 
@@ -131,6 +146,12 @@ def _install_flags(args: argparse.Namespace) -> dict[str, Any]:
         "json_out": bool(getattr(args, "json", False)),
         "frozen": bool(getattr(args, "frozen", False)),
         "offline": bool(getattr(args, "offline", False)),
+        "auto_install": bool(getattr(args, "yes", False)),
+        "interactive": bool(getattr(args, "interactive", False)),
+        "missing_only": bool(getattr(args, "missing_only", False)),
+        "install_to": getattr(args, "to", "") or "",
+        "from_file": getattr(args, "from_file", "") or "",
+        "reinstall": bool(getattr(args, "reinstall", False)),
         **_signature_kwargs(args),
     }
 
@@ -142,6 +163,18 @@ def _add_common_install_flags(p: argparse.ArgumentParser) -> None:
                    help="Emit machine-readable JSON (with --dry-run)")
     p.add_argument("--offline", action="store_true",
                    help="Never touch the network; install only from the local cache")
+    p.add_argument("--yes", "-y", action="store_true",
+                   help="Automatically install a suggested correction without prompting")
+    p.add_argument("--interactive", "-I", action="store_true",
+                   help="Prompt before installing each package / version choice")
+    p.add_argument("--missing-only", action="store_true",
+                   help="Skip packages already in the local cache; only fetch what's missing")
+    p.add_argument("--to", default="", metavar="PATH",
+                   help="Install packages into this directory instead of the default project store")
+    p.add_argument("--from-file", default="", metavar="FILE",
+                   help="Install multiple package specs, one per line, from this file")
+    p.add_argument("--reinstall", action="store_true",
+                   help="Force re-download and re-install, bypassing the cache")
     _add_signature_flags(p)
 
 
@@ -154,6 +187,31 @@ def _add_frozen_flag(p: argparse.ArgumentParser) -> None:
 def cmd_add(args: argparse.Namespace) -> int:
     flags = _install_flags(args)
     flags["editable"] = bool(getattr(args, "editable", False))
+    from_file = flags.pop("from_file", "")
+    if from_file:
+        # Install multiple specs from a file, one per line.
+        specs: list[str] = []
+        try:
+            with open(from_file, encoding="utf-8") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if line and not line.startswith("#"):
+                        specs.append(line)
+        except OSError as exc:
+            print(f"nupm add: cannot read {from_file}: {exc}", file=sys.stderr)
+            return 1
+        if not specs:
+            print(f"nupm add: no package specs found in {from_file}.",
+                  file=sys.stderr)
+            return 1
+        rc = 0
+        for spec in specs:
+            print(f"nupm add: {spec}")
+            spec_rc = execute_install(Path.cwd(), registry_url=args.registry or "",
+                                      package_spec=spec, **flags)
+            if spec_rc != 0:
+                rc = spec_rc
+        return rc
     return execute_install(Path.cwd(), registry_url=args.registry or "",
                            package_spec=args.package, **flags)
 
@@ -163,6 +221,8 @@ def cmd_remove(args: argparse.Namespace) -> int:
     m = NoviumManifest.load(p_dir)
     name = args.package
     background = bool(getattr(args, "background", False))
+    flags = _install_flags(args)
+    flags.pop("from_file", None)
 
     if background:
         from .jobs import create_job
@@ -195,7 +255,7 @@ def cmd_remove(args: argparse.Namespace) -> int:
         m.save(p_dir)
         print(f"Removed dependency '{name}'. Updating packages...")
     return execute_install(p_dir, registry_url=args.registry or "",
-                           **_install_flags(args))
+                           **flags)
 
 
 def cmd_uninstall(args: argparse.Namespace) -> int:
@@ -252,29 +312,495 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_reinstall(args: argparse.Namespace) -> int:
+    """Reinstall all locked packages, forcing re-download and re-build.
+
+    Evicts every cached package from the local cache so nothing is reused,
+    then runs a normal install to restore the project from the lockfile.
+    """
+    p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+    lock = Lockfile.load(p_dir)
+    if lock is None or not lock.packages:
+        print("No lockfile found. Run `nupm install` first.", file=sys.stderr)
+        return 1
+
+    print(f"nupm reinstall: evicting {len(lock.packages)} cached package(s)...")
+    cache = PackageCache()
+    for name, entry in lock.packages.items():
+        try:
+            pkg_dir = cache.package_path(entry.name, entry.version, entry.kind)
+            if pkg_dir.is_dir():
+                shutil.rmtree(pkg_dir, ignore_errors=True)
+                print(f"  evicted [{entry.kind}] {name}@{entry.version}")
+        except Exception:
+            pass
+
+    print("nupm reinstall: re-installing from lockfile...")
+    flags = _install_flags(args)
+    flags.pop("from_file", None)
+    flags["reinstall"] = True
+    return execute_install(p_dir, registry_url=args.registry or "", **flags)
+
+
+def cmd_repair(args: argparse.Namespace) -> int:
+    """Repair broken or missing package installations.
+
+    Verifies every locked package's presence and checksum, reinstalls any
+    missing or corrupt packages, then re-materializes the environment so all
+    installed software is back on PATH. Nothing is removed from the manifest
+    or lockfile — this only restores what should already be there.
+    """
+    p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+    auto = bool(getattr(args, "yes", False))
+    skip_verify = bool(getattr(args, "no_verify", False))
+    flags = _install_flags(args)
+    flags.pop("from_file", None)
+
+    lock = Lockfile.load(p_dir)
+    if lock is None or not lock.packages:
+        print("No lockfile found. Run `nupm install` first.", file=sys.stderr)
+        return 1
+
+    cache = PackageCache()
+    missing: list[str] = []
+    corrupt: list[str] = []
+    ok: list[str] = []
+
+    for key, entry in sorted(lock.packages.items()):
+        pkg_dir = cache.package_path(entry.name, entry.version, entry.kind)
+        if not pkg_dir.is_dir():
+            missing.append(key)
+            continue
+        if not skip_verify:
+            meta_file = pkg_dir / ".novium-package.json"
+            recorded = ""
+            if meta_file.is_file():
+                try:
+                    recorded = str(json.loads(
+                        meta_file.read_text(encoding="utf-8")).get("checksum", ""))
+                except Exception:
+                    recorded = ""
+            if recorded and recorded not in ("", "editable-local", "local-dev"):
+                # Verify the content hash of the installed package tree.
+                from .cas import ContentStore, hash_tree
+                try:
+                    current = hash_tree(pkg_dir)
+                    if current != recorded:
+                        corrupt.append(key)
+                        continue
+                except Exception:
+                    # If we cannot hash, treat as intact rather than blocking.
+                    pass
+            ok.append(key)
+        else:
+            ok.append(key)
+
+    broken = missing + corrupt
+    if broken:
+        print(f"nupm repair: {len(missing)} missing, {len(corrupt)} corrupt, "
+              f"{len(ok)} intact out of {len(lock.packages)} locked package(s).")
+        for m_ in missing:
+            print(f"  [missing] {m_}")
+        for c_ in corrupt:
+            print(f"  [corrupt] {c_}")
+    else:
+        print(f"nupm repair: all {len(ok)} locked package(s) intact.")
+
+    if broken and not auto:
+        if not sys.stdin.isatty():
+            print("nupm repair: non-interactive; pass --yes to apply.",
+                  file=sys.stderr)
+            return 1
+        answer = input("Reinstall missing/corrupt packages? [y/N]: ").strip().lower()
+        if answer not in ("y", "yes"):
+            print("nupm repair: aborted.")
+            return 0
+
+    # Reinstall (force re-download of anything missing/corrupt).
+    flags["reinstall"] = True
+    rc = execute_install(p_dir, registry_url=args.registry or "", **flags)
+    if rc == 0:
+        try:
+            _materialize_environment(p_dir,
+                                     json_out=bool(getattr(args, "json", False)))
+        except Exception as exc:  # pragma: no cover - defensive
+            print(f"warning: could not materialize environment: {exc}",
+                  file=sys.stderr)
+        print("nupm repair: complete — packages restored and environment refreshed.")
+    return rc
+
+
+BUNDLE_DIR_NAME = "bundles"
+
+
+def _bundle_dir(project_dir: Path) -> Path:
+    return project_dir / ".novium" / BUNDLE_DIR_NAME
+
+
+def _bundle_path(project_dir: Path, name: str) -> Path:
+    return _bundle_dir(project_dir) / f"{name}.json"
+
+
+def _load_bundle(project_dir: Path, name: str) -> dict[str, Any] | None:
+    path = _bundle_path(project_dir, name)
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _save_bundle(project_dir: Path, name: str, data: dict[str, Any]) -> Path:
+    bdir = _bundle_dir(project_dir)
+    bdir.mkdir(parents=True, exist_ok=True)
+    path = bdir / f"{name}.json"
+    path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8")
+    return path
+
+
+def cmd_bundle(args: argparse.Namespace) -> int:
+    """Manage named bundles: groups of packages installed together.
+
+    Bundles are stored in ``.novium/bundles/<name>.json`` and can contain any
+    package spec, including URLs.
+    """
+    p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+    action = args.action
+
+    if action == "create":
+        name = args.name
+        specs = list(args.specs or [])
+        if not specs:
+            print("nupm bundle create: at least one package spec is required",
+                  file=sys.stderr)
+            return 2
+        existing = _load_bundle(p_dir, name)
+        if existing and not getattr(args, "force", False):
+            print(f"nupm bundle create: bundle '{name}' already exists. "
+                  f"Use --force to overwrite.", file=sys.stderr)
+            return 1
+        data = {
+            "name": name,
+            "packages": specs,
+        }
+        try:
+            import datetime
+            data["created_at"] = datetime.datetime.now(
+                datetime.timezone.utc).isoformat()
+        except Exception:
+            pass
+        _save_bundle(p_dir, name, data)
+        print(f"nupm bundle: created '{name}' with {len(specs)} package(s):")
+        for s in specs:
+            print(f"  - {s}")
+        return 0
+
+    if action == "list":
+        bdir = _bundle_dir(p_dir)
+        if not bdir.is_dir():
+            print("No bundles found.")
+            return 0
+        bundles = sorted(bdir.glob("*.json"))
+        if not bundles:
+            print("No bundles found.")
+            return 0
+        print(f"Bundles in {bdir}:")
+        for path in bundles:
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                pkgs = data.get("packages", [])
+                print(f"  {path.stem}: {len(pkgs)} package(s)")
+                for s in pkgs[:5]:
+                    print(f"    - {s}")
+                if len(pkgs) > 5:
+                    print(f"    ... and {len(pkgs) - 5} more")
+            except Exception:
+                print(f"  {path.stem}: (unreadable)")
+        return 0
+
+    if action == "install":
+        name = args.name
+        data = _load_bundle(p_dir, name)
+        if data is None:
+            print(f"nupm bundle install: bundle '{name}' not found. "
+                  f"Run `nupm bundle list` to see available bundles.",
+                  file=sys.stderr)
+            return 1
+        specs = data.get("packages", [])
+        if not specs:
+            print(f"nupm bundle install: bundle '{name}' is empty.")
+            return 0
+        print(f"nupm bundle install: installing {len(specs)} package(s) "
+              f"from bundle '{name}'...")
+        flags = _install_flags(args)
+        flags.pop("from_file", None)
+        rc = 0
+        for spec in specs:
+            print(f"nupm bundle: {spec}")
+            spec_rc = execute_install(
+                p_dir, registry_url=args.registry or "",
+                package_spec=spec, **flags)
+            if spec_rc != 0:
+                rc = spec_rc
+                print(f"nupm bundle: {spec} failed (rc={spec_rc})",
+                      file=sys.stderr)
+        if rc == 0:
+            print(f"nupm bundle install: bundle '{name}' installed successfully.")
+        else:
+            print(f"nupm bundle install: bundle '{name}' completed with errors.",
+                  file=sys.stderr)
+        return rc
+
+    if action == "remove":
+        name = args.name
+        path = _bundle_path(p_dir, name)
+        if not path.is_file():
+            print(f"nupm bundle remove: bundle '{name}' not found.",
+                  file=sys.stderr)
+            return 1
+        if not getattr(args, "yes", False):
+            if not sys.stdin.isatty():
+                print("nupm bundle remove: non-interactive; pass --yes.",
+                      file=sys.stderr)
+                return 1
+            answer = input(f"Remove bundle '{name}'? [y/N]: ").strip().lower()
+            if answer not in ("y", "yes"):
+                print("nupm bundle remove: aborted.")
+                return 1
+        path.unlink()
+        print(f"nupm bundle: removed '{name}'.")
+        return 0
+
+    print(f"nupm bundle: unknown action '{action}'.", file=sys.stderr)
+    return 2
+
+
+def cmd_fix(args: argparse.Namespace) -> int:
+    """Diagnose and auto-repair common project issues.
+
+    Checks for manifest/lockfile drift, missing env activation scripts, and
+    stale resolution cache, then offers to fix each one.
+    """
+    p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+    auto = bool(getattr(args, "yes", False))
+    fixes: list[str] = []
+
+    # 1. Manifest / lockfile drift
+    manifest = NoviumManifest.load(p_dir)
+    lock = Lockfile.load(p_dir)
+    drift = False
+    if lock and lock.packages:
+        from .smart import manifest_fingerprint
+        try:
+            raw = (p_dir / "novium.lock.json").read_text(encoding="utf-8")
+            locked_fp = __import__("json").loads(raw).get("manifestFingerprint", "")
+            if locked_fp and locked_fp != manifest_fingerprint(p_dir):
+                drift = True
+        except Exception:
+            drift = True
+    elif lock and not lock.packages:
+        drift = True  # empty lockfile with a manifest is suspicious
+
+    if drift:
+        fixes.append("lockfile out of date with manifest")
+
+    # 2. Missing env activation scripts
+    mgr = EnvironmentManager(p_dir)
+    env_json = mgr.env_dir / "env.json"
+    missing_env = not env_json.is_file()
+    if missing_env:
+        fixes.append("missing environment activation scripts")
+
+    # 3. Stale resolution cache
+    res_cache = p_dir / ".novium" / "resolution-cache"
+    stale_cache = res_cache.is_dir() and any(res_cache.iterdir())
+    if stale_cache:
+        fixes.append("stale resolution cache")
+
+    if not fixes:
+        print("nupm fix: no issues found — project looks healthy.")
+        return 0
+
+    print(f"nupm fix: found {len(fixes)} issue(s) in {p_dir}:")
+    for f in fixes:
+        print(f"  - {f}")
+
+    if not auto:
+        if not sys.stdin.isatty():
+            print("nupm fix: non-interactive; pass --yes to apply fixes.",
+                  file=sys.stderr)
+            return 1
+        answer = input("Apply all fixes? [y/N]: ").strip().lower()
+        if answer not in ("y", "yes"):
+            print("nupm fix: aborted.")
+            return 1
+
+    applied = 0
+    if "lockfile out of date with manifest" in fixes:
+        fix_flags = _install_flags(args)
+        fix_flags.pop("from_file", None)
+        rc = execute_install(p_dir, registry_url=args.registry or "",
+                             **fix_flags)
+        if rc == 0:
+            applied += 1
+            print("  [fix] lockfile refreshed via `nupm install`.")
+        else:
+            print("  [fix] lockfile refresh failed (rc=%d)." % rc, file=sys.stderr)
+
+    if "missing environment activation scripts" in fixes:
+        try:
+            _materialize_environment(p_dir, json_out=False)
+            applied += 1
+            print("  [fix] environment activation scripts created.")
+        except Exception as exc:
+            print(f"  [fix] environment creation failed: {exc}", file=sys.stderr)
+
+    if "stale resolution cache" in fixes:
+        try:
+            shutil.rmtree(res_cache, ignore_errors=True)
+            applied += 1
+            print("  [fix] stale resolution cache cleared.")
+        except Exception as exc:
+            print(f"  [fix] cache clear failed: {exc}", file=sys.stderr)
+
+    print(f"nupm fix: applied {applied}/{len(fixes)} fix(es).")
+    return 0 if applied == len(fixes) else 1
+
+
+def cmd_rollback(args: argparse.Namespace) -> int:
+    """Revert to the previous install snapshot.
+
+    Restores novium.lock.json (and novium.json if a snapshot exists) from
+    ``.novium/lockfile.prev.json`` written by the install engine on every
+    successful install, then re-installs to match.
+    """
+    p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+    auto = bool(getattr(args, "yes", False))
+    snapshot = p_dir / ".novium" / "lockfile.prev.json"
+    manifest_snapshot = p_dir / ".novium" / "manifest.prev.json"
+
+    if not snapshot.is_file():
+        print(f"nupm rollback: no previous snapshot found at {snapshot}",
+              file=sys.stderr)
+        print("Run `nupm install` once to create a snapshot.", file=sys.stderr)
+        return 1
+
+    if not auto:
+        if not sys.stdin.isatty():
+            print("nupm rollback: non-interactive; pass --yes to apply.",
+                  file=sys.stderr)
+            return 1
+        print(f"nupm rollback: restore lockfile from {snapshot.name}?")
+        answer = input("Continue? [y/N]: ").strip().lower()
+        if answer not in ("y", "yes"):
+            print("nupm rollback: aborted.")
+            return 1
+
+    # Restore lockfile
+    shutil.copy2(snapshot, p_dir / "novium.lock.json")
+    print(f"  [rollback] restored novium.lock.json from snapshot.")
+
+    # Restore manifest if a snapshot exists
+    if manifest_snapshot.is_file():
+        shutil.copy2(manifest_snapshot, p_dir / "novium.json")
+        print(f"  [rollback] restored novium.json from snapshot.")
+
+    # Re-install to match the restored state
+    rc = execute_install(p_dir, registry_url=args.registry or "",
+                         **_install_flags(args))
+    if rc == 0:
+        print("nupm rollback: reinstalled to match restored snapshot.")
+        return 0
+    print(f"nupm rollback: reinstall failed (rc={rc}).", file=sys.stderr)
+    return rc
+
+
 def cmd_install(args: argparse.Namespace) -> int:
+    flags = _install_flags(args)
+    from_file = flags.pop("from_file", "")
     background = bool(getattr(args, "background", False))
+
+    # Handle --dev / --usual profile flags: add the profile's packages to the
+    # manifest so they persist across reinstalls and `nupm repair`.
+    dev = bool(getattr(args, "dev", False))
+    usual = bool(getattr(args, "usual", False))
+    if dev and usual:
+        print("nupm install: --dev and --usual are mutually exclusive; pick one.",
+              file=sys.stderr)
+        return 1
+    profile = "dev" if dev else ("usual" if usual else None)
+    if profile:
+        from .profiles import get_profile, profile_names
+        pkgs = get_profile(profile)
+        if not pkgs:
+            print(f"nupm install: unknown profile '{profile}'.",
+                  file=sys.stderr)
+            print(f"Available profiles: {', '.join(profile_names())}",
+                  file=sys.stderr)
+            return 1
+        p_dir = Path.cwd()
+        m = NoviumManifest.load(p_dir)
+        added = 0
+        for pkg in pkgs:
+            _apply_dependency(m, pkg.name, pkg.requirement, pkg.kind,
+                              source=pkg.source)
+            added += 1
+        m.save(p_dir)
+        print(f"nupm install: added {added} package(s) from '{profile}' "
+              f"profile to manifest (they will persist across reinstalls).")
+
     if background:
         from .jobs import create_job
         job_id = create_job("install", {
             "project_dir": str(Path.cwd()),
             "registry_url": args.registry or "",
             "package_spec": None,
-            "allow_source": not getattr(args, "no_source", False),
-            "jobs": int(getattr(args, "jobs", 8)),
-            "require_signature": bool(getattr(args, "require_signature", False)),
-            "publisher_key": getattr(args, "publisher_key", "") or "",
-            "dry_run": bool(getattr(args, "dry_run", False)),
-            "json_out": bool(getattr(args, "json", False)),
-            "frozen": bool(getattr(args, "frozen", False)),
-            "offline": bool(getattr(args, "offline", False)),
+            "allow_source": flags["allow_source"],
+            "jobs": flags["jobs"],
+            "require_signature": flags["require_signature"],
+            "publisher_key": flags["publisher_key"],
+            "dry_run": flags["dry_run"],
+            "json_out": flags["json_out"],
+            "frozen": flags["frozen"],
+            "offline": flags["offline"],
             "editable": False,
+            "auto_install": flags["auto_install"],
+            "interactive": flags["interactive"],
+            "missing_only": flags["missing_only"],
+            "install_to": flags["install_to"],
+            "reinstall": flags["reinstall"],
         })
         print(f"Background job queued: {job_id}")
         print(f"  Run `nupm job status {job_id}` to check progress.")
         return 0
+    if from_file:
+        # Install multiple specs from a file, one per line.
+        specs: list[str] = []
+        try:
+            with open(from_file, encoding="utf-8") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if line and not line.startswith("#"):
+                        specs.append(line)
+        except OSError as exc:
+            print(f"nupm install: cannot read {from_file}: {exc}", file=sys.stderr)
+            return 1
+        if not specs:
+            print(f"nupm install: no package specs found in {from_file}.",
+                  file=sys.stderr)
+            return 1
+        rc = 0
+        for spec in specs:
+            print(f"nupm install: {spec}")
+            spec_rc = execute_install(Path.cwd(), registry_url=args.registry or "",
+                                      package_spec=spec, **flags)
+            if spec_rc != 0:
+                rc = spec_rc
+        return rc
     return execute_install(Path.cwd(), registry_url=args.registry or "",
-                           **_install_flags(args))
+                           **flags)
 
 
 def _ver_sort_key(v: str) -> tuple[int, SemVer]:
@@ -1080,6 +1606,19 @@ def cmd_info(args: argparse.Namespace) -> int:
             print("  Dependencies:")
             for d_name, d_req in deps.items():
                 print(f"    - {d_name} ({d_req})")
+        # Package health: maintenance + advisory status.
+        print("  Health:")
+        released = meta.get("released") or meta.get("published") or ""
+        if released:
+            print(f"    Last release: {released}")
+        maintainers = meta.get("maintainers") or meta.get("maintainer") or ""
+        if maintainers:
+            print(f"    Maintainers:  {maintainers}")
+        advisory = meta.get("advisory") or meta.get("vulnerability") or ""
+        if advisory:
+            print(f"    Advisory:     {advisory}")
+        else:
+            print(f"    Advisory:     none known")
         return 0
 
     # Fallback to project lockfile (kind-aware keys first, plain name second)
@@ -1097,6 +1636,8 @@ def cmd_info(args: argparse.Namespace) -> int:
                 print("  Dependencies:")
                 for d_name, d_req in entry.dependencies.items():
                     print(f"    - {d_name} ({d_req})")
+            print("  Health:")
+            print(f"    Advisory:     none known (not in registry cache)")
             return 0
 
     print(f"Package '{name}' not found in cache or local project.", file=sys.stderr)
@@ -1310,8 +1851,10 @@ def cmd_update(args: argparse.Namespace) -> int:
         return 1 if any_fail else 0
 
     if pkg:
+        up_flags = _install_flags(args)
+        up_flags.pop("from_file", None)
         rc = execute_install(p_dir, registry_url=args.registry or "",
-                             package_spec=pkg, **_install_flags(args))
+                             package_spec=pkg, **up_flags)
         if rc == 0 and not dry:
             try:
                 from .smart import stamp_lockfile
@@ -1323,6 +1866,7 @@ def cmd_update(args: argparse.Namespace) -> int:
     # No package specified: auto-check for newer versions and bump them.
     from .install import check_for_updates
     flags = _install_flags(args)
+    flags.pop("from_file", None)
     lock = Lockfile.load(p_dir)
     if lock is None or not lock.packages:
         # Nothing to update yet — just install (creates the lockfile).

@@ -7,6 +7,7 @@ names are re-exported here for backwards compatibility.
 from __future__ import annotations
 
 import argparse
+import difflib
 import sys
 
 from . import __version__ as _pkg_version
@@ -23,12 +24,16 @@ from .commands import (
     cmd_doctor,
     cmd_env,
     cmd_export_cdeps,
+    cmd_bundle,
     cmd_fetch,
+    cmd_fix,
     cmd_harden,
     cmd_index,
+    cmd_install,
+    cmd_repair,
+    cmd_reinstall,
     cmd_info,
     cmd_init,
-    cmd_install,
     cmd_job,
     cmd_keygen,
     cmd_licenses,
@@ -41,6 +46,7 @@ from .commands import (
     cmd_publish,
     cmd_r,
     cmd_remove,
+    cmd_rollback,
     cmd_sbom,
     cmd_search,
     cmd_self_update,
@@ -65,6 +71,7 @@ __all__ = [
     "cmd_add",
     "cmd_audit",
     "cmd_b",
+    "cmd_bundle",
     "cmd_cache",
     "cmd_ci",
     "cmd_clean",
@@ -73,12 +80,13 @@ __all__ = [
     "cmd_env",
     "cmd_export_cdeps",
     "cmd_fetch",
+    "cmd_fix",
     "cmd_harden",
     "cmd_index",
     "cmd_info",
     "cmd_init",
-    "cmd_job",
     "cmd_install",
+    "cmd_job",
     "cmd_keygen",
     "cmd_licenses",
     "cmd_lint",
@@ -90,6 +98,9 @@ __all__ = [
     "cmd_publish",
     "cmd_r",
     "cmd_remove",
+    "cmd_reinstall",
+    "cmd_repair",
+    "cmd_rollback",
     "cmd_sbom",
     "cmd_search",
     "cmd_self_update",
@@ -156,12 +167,45 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common_install_flags(p_uninstall)
     p_uninstall.set_defaults(func=cmd_uninstall)
 
+    # rollback: revert to the previous lockfile + manifest snapshot
+    p_rollback = subparsers.add_parser("rollback", help="Revert to the previous install snapshot")
+    p_rollback.add_argument("--path", default=".", help="Project directory (default: .)")
+    p_rollback.add_argument("--yes", "-y", action="store_true",
+                            help="Apply rollback without prompting")
+    p_rollback.set_defaults(func=cmd_rollback)
+
+    # reinstall: force re-download and re-install all locked packages
+    p_reinstall = subparsers.add_parser("reinstall", help="Reinstall all locked packages, bypassing cache")
+    p_reinstall.add_argument("--path", default=".", help="Project directory (default: .)")
+    p_reinstall.add_argument("--registry", default="", help="Registry URL or local path override")
+    _add_common_install_flags(p_reinstall)
+    p_reinstall.set_defaults(func=cmd_reinstall)
+
+    # bundle: named groups of packages installed together
+    p_bundle = subparsers.add_parser("bundle", help="Manage named package bundles")
+    p_bundle.add_argument("action", choices=["create", "list", "install", "remove"],
+                          help="create | list | install <name> | remove <name>")
+    p_bundle.add_argument("name", nargs="?", help="Bundle name (for create/install/remove)")
+    p_bundle.add_argument("specs", nargs="*", help="Package specs (for create)")
+    p_bundle.add_argument("--path", default=".", help="Project directory (default: .)")
+    p_bundle.add_argument("--yes", "-y", action="store_true",
+                          help="Apply without prompting")
+    p_bundle.add_argument("--force", action="store_true",
+                          help="Overwrite existing bundle on create")
+    p_bundle.set_defaults(func=cmd_bundle)
+
     # install / sync
     p_install = subparsers.add_parser("install", help="Install and resolve all dependencies")
     p_install.add_argument("--no-source", action="store_true", help="Never build from source")
     p_install.add_argument("--jobs", type=int, default=8, help="Parallel fetch workers")
     p_install.add_argument("--background", action="store_true",
                            help="Run install in the background; returns a job id immediately")
+    p_install.add_argument("--dev", action="store_true",
+                           help="Install the developer profile (python, rust, go, cmake, "
+                                "ninja, ctest, msys, flutter, uv, node, git, docker, etc.)")
+    p_install.add_argument("--usual", action="store_true",
+                           help="Install the usual profile for normal users (chrome, firefox, "
+                                "vscode, vlc, discord, spotify, zoom, obsidian, etc.)")
     _add_common_install_flags(p_install)
     _add_frozen_flag(p_install)
     p_install.set_defaults(func=cmd_install)
@@ -427,6 +471,22 @@ def build_parser() -> argparse.ArgumentParser:
         p_fetch.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
         p_fetch.set_defaults(func=cmd_fetch)
 
+    # fix: diagnose and auto-repair common broken states
+    p_fix = subparsers.add_parser("fix", help="Diagnose and auto-repair common project issues")
+    p_fix.add_argument("--path", default=".", help="Project directory (default: .)")
+    p_fix.add_argument("--yes", "-y", action="store_true",
+                       help="Apply fixes without prompting")
+    p_fix.set_defaults(func=cmd_fix)
+
+    # repair: verify and reinstall missing or corrupt locked packages
+    p_repair = subparsers.add_parser("repair", help="Repair broken or missing package installations")
+    p_repair.add_argument("--path", default=".", help="Project directory (default: .)")
+    p_repair.add_argument("--yes", "-y", action="store_true",
+                          help="Apply repairs without prompting")
+    p_repair.add_argument("--no-verify", action="store_true",
+                          help="Skip checksum verification; just reinstall everything")
+    p_repair.set_defaults(func=cmd_repair)
+
     # index: query an upstream ecosystem index and translate it to a NUPM entry
     p_index = subparsers.add_parser(
         "index", help="Query a PyPI/crates.io package and translate its metadata")
@@ -541,9 +601,35 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _suggest_command(mistyped: str, parser: argparse.ArgumentParser) -> str | None:
+    """Return a close subcommand match for ``mistyped``, or None."""
+    subparsers_actions = [
+        a for a in parser._actions if isinstance(a, argparse._SubParsersAction)
+    ]
+    if not subparsers_actions:
+        return None
+    choices = list(subparsers_actions[0].choices.keys())
+    matches = difflib.get_close_matches(mistyped, choices, n=1, cutoff=0.5)
+    return matches[0] if matches else None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        # argparse calls sys.exit(2) on an invalid subcommand; suggest a
+        # correction before giving up. Code 0 (--help/--version) must
+        # propagate so callers/tests see the original behaviour.
+        if exc.code == 2 and argv:
+            suggestion = _suggest_command(argv[0], parser)
+            if suggestion:
+                print(
+                    f"nupm: unknown command '{argv[0]}'. Did you mean '{suggestion}'?",
+                    file=sys.stderr,
+                )
+                print(f"Try: nupm {suggestion} {' '.join(argv[1:])}", file=sys.stderr)
+        raise
     try:
         return args.func(args)
     except KeyboardInterrupt:
