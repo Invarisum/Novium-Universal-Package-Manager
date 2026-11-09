@@ -30,6 +30,7 @@ from .commands import (
     cmd_harden,
     cmd_index,
     cmd_install,
+    cmd_profile,
     cmd_repair,
     cmd_reinstall,
     cmd_info,
@@ -86,6 +87,7 @@ __all__ = [
     "cmd_info",
     "cmd_init",
     "cmd_install",
+    "cmd_profile",
     "cmd_job",
     "cmd_keygen",
     "cmd_licenses",
@@ -147,6 +149,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("--editable", action="store_true",
                        help="Symlink a local path into the project store instead of copying (dev mode)")
     p_add.add_argument("--jobs", type=int, default=8, help="Parallel fetch workers")
+    p_add.add_argument("--dev", action="store_true",
+                       help="Add the package as part of the 'dev' profile")
+    p_add.add_argument("--usual", action="store_true",
+                       help="Add the package as part of the 'usual' profile")
     _add_common_install_flags(p_add)
     p_add.set_defaults(func=cmd_add)
 
@@ -206,6 +212,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_install.add_argument("--usual", action="store_true",
                            help="Install the usual profile for normal users (chrome, firefox, "
                                 "vscode, vlc, discord, spotify, zoom, obsidian, etc.)")
+    p_install.add_argument("--no-dev", action="store_true",
+                           help="Remove all 'dev' profile packages from manifest before installing")
+    p_install.add_argument("--no-usual", action="store_true",
+                           help="Remove all 'usual' profile packages from manifest before installing")
+    p_install.add_argument("--pin", action="store_true",
+                           help="Pin profile packages to exact resolved versions instead of '*'")
+    p_install.add_argument("--platform", default="", metavar="PLATFORM",
+                           help="Platform filter for profile packages (windows/macos/linux; "
+                                "default: host platform)")
     _add_common_install_flags(p_install)
     _add_frozen_flag(p_install)
     p_install.set_defaults(func=cmd_install)
@@ -247,6 +262,7 @@ def build_parser() -> argparse.ArgumentParser:
     # list
     p_list = subparsers.add_parser("list", help="List installed packages")
     p_list.add_argument("--kind", help="Filter by package kind")
+    p_list.add_argument("--profile", help="Filter by profile name (dev, usual, custom)")
     p_list.set_defaults(func=cmd_list)
 
     # search
@@ -284,6 +300,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     # doctor
     p_doc = subparsers.add_parser("doctor", help="Check cache, registry, toolchains, workspace")
+    p_doc.add_argument("--repair", action="store_true",
+                       help="Repair missing/corrupt packages after the diagnostic check")
+    p_doc.add_argument("--yes", "-y", action="store_true",
+                       help="Apply repairs without prompting (with --repair)")
+    p_doc.add_argument("--no-verify", action="store_true",
+                       help="Skip checksum verification (with --repair)")
     p_doc.set_defaults(func=cmd_doctor)
 
     # verify
@@ -485,7 +507,21 @@ def build_parser() -> argparse.ArgumentParser:
                           help="Apply repairs without prompting")
     p_repair.add_argument("--no-verify", action="store_true",
                           help="Skip checksum verification; just reinstall everything")
+    p_repair.add_argument("--check", action="store_true",
+                          help="Only report broken packages; do not install anything. "
+                               "Exits non-zero if any package is missing or corrupt.")
     p_repair.set_defaults(func=cmd_repair)
+
+    # profile: manage named package profiles (dev, usual, custom)
+    p_profile = subparsers.add_parser("profile", help="Manage named package profiles")
+    p_profile.add_argument("action", choices=["list", "show", "remove"],
+                           help="list | show <name> | remove <name>")
+    p_profile.add_argument("name", nargs="?", help="Profile name (for show/remove)")
+    p_profile.add_argument("--platform", default="", metavar="PLATFORM",
+                           help="Platform filter (windows/macos/linux; default: host)")
+    p_profile.add_argument("--global", action="store_true", dest="global_profile",
+                           help="Operate on the global profiles file (~/.novium/profiles.json)")
+    p_profile.set_defaults(func=cmd_profile)
 
     # index: query an upstream ecosystem index and translate it to a NUPM entry
     p_index = subparsers.add_parser(

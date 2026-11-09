@@ -263,6 +263,10 @@ class NoviumManifest:
     skill_dependencies: list[dict[str, Any]] = field(default_factory=list)  # Agent tools / MCP skills
     hardware_profiles: list[dict[str, Any]] = field(default_factory=list)   # Emulator profiles
 
+    # Profile tracking: which profile each installed package came from
+    profile_dependencies: dict[str, str] = field(default_factory=dict)      # name -> profile name
+    profiles: dict[str, list[str]] = field(default_factory=dict)             # user-defined profiles
+
     # Build and export settings
     build: dict[str, Any] = field(default_factory=lambda: {"target": "native", "profile": "debug"})
     exports: dict[str, Any] = field(default_factory=dict)
@@ -338,6 +342,11 @@ class NoviumManifest:
         if self.hardware_profiles:
             out["hardware_profiles"] = self.hardware_profiles
 
+        if self.profile_dependencies:
+            out["profile_dependencies"] = self.profile_dependencies
+        if self.profiles:
+            out["profiles"] = self.profiles
+
         if self.build:
             out["build"] = self.build
         if self.exports:
@@ -400,6 +409,8 @@ class NoviumManifest:
             crate_dependencies=dict(data.get("crate_dependencies", {})),
             skill_dependencies=list(data.get("skill_dependencies", [])),
             hardware_profiles=list(data.get("hardware_profiles", [])),
+            profile_dependencies=dict(data.get("profile_dependencies", {})),
+            profiles=dict(data.get("profiles", {})),
             build=dict(data.get("build", {"target": "native", "profile": "debug"})),
             exports=dict(data.get("exports", {})),
             ecosystem=dict(data.get("ecosystem", {})),

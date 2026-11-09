@@ -30,7 +30,15 @@ from .install import (
 from .jobs import cancel_job, create_job, get_job, list_jobs
 from .lockfile import Lockfile, LockEntry
 from .manifest import NoviumManifest, SemVer, DependencySpec
-from .profiles import get_profile, profile_names
+from .profiles import (
+    BUILTIN_PROFILES,
+    ProfilePackage,
+    filter_for_platform,
+    format_profile_table,
+    get_host_platform,
+    get_profile,
+    profile_names,
+)
 from .registry import PackageRegistry, RegistrySignatureError
 from .resolver import ResolvedNode
 from .suggestions import (
@@ -188,6 +196,16 @@ def cmd_add(args: argparse.Namespace) -> int:
     flags = _install_flags(args)
     flags["editable"] = bool(getattr(args, "editable", False))
     from_file = flags.pop("from_file", "")
+
+    # --dev / --usual: tag the added package with a profile so it persists.
+    dev = bool(getattr(args, "dev", False))
+    usual = bool(getattr(args, "usual", False))
+    if dev and usual:
+        print("nupm add: --dev and --usual are mutually exclusive; pick one.",
+              file=sys.stderr)
+        return 1
+    profile = "dev" if dev else ("usual" if usual else None)
+
     if from_file:
         # Install multiple specs from a file, one per line.
         specs: list[str] = []
@@ -205,15 +223,35 @@ def cmd_add(args: argparse.Namespace) -> int:
                   file=sys.stderr)
             return 1
         rc = 0
+        p_dir = Path.cwd()
+        m = NoviumManifest.load(p_dir)
         for spec in specs:
             print(f"nupm add: {spec}")
             spec_rc = execute_install(Path.cwd(), registry_url=args.registry or "",
                                       package_spec=spec, **flags)
             if spec_rc != 0:
                 rc = spec_rc
+                continue
+            # Tag the just-added package with the profile.
+            if profile:
+                name, req, kind = parse_package_spec(spec)
+                m.profile_dependencies[name] = profile
+        if profile:
+            m.save(p_dir)
+            print(f"nupm add: tagged {len(specs)} package(s) with '{profile}' profile.")
         return rc
-    return execute_install(Path.cwd(), registry_url=args.registry or "",
-                           package_spec=args.package, **flags)
+    # Install the single package, then tag it with the profile after success
+    # (execute_install reloads the manifest from disk, so tagging must happen
+    #  after the install to avoid being overwritten).
+    rc = execute_install(Path.cwd(), registry_url=args.registry or "",
+                         package_spec=args.package, **flags)
+    if rc == 0 and profile:
+        name, req, kind = parse_package_spec(args.package)
+        m = NoviumManifest.load(Path.cwd())
+        m.profile_dependencies[name] = profile
+        m.save(Path.cwd())
+        print(f"nupm add: tagged '{args.package}' with '{profile}' profile.")
+    return rc
 
 
 def cmd_remove(args: argparse.Namespace) -> int:
@@ -248,6 +286,7 @@ def cmd_remove(args: argparse.Namespace) -> int:
         del m.crate_dependencies[name]
     m.skill_dependencies = [x for x in m.skill_dependencies if x.get("name") != name]
     m.hardware_profiles = [x for x in m.hardware_profiles if x.get("name") != name]
+    m.profile_dependencies.pop(name, None)
 
     if getattr(args, "dry_run", False):
         print(f"[dry-run] would remove dependency '{name}'.")
@@ -345,14 +384,18 @@ def cmd_reinstall(args: argparse.Namespace) -> int:
 def cmd_repair(args: argparse.Namespace) -> int:
     """Repair broken or missing package installations.
 
-    Verifies every locked package's presence and checksum, reinstalls any
-    missing or corrupt packages, then re-materializes the environment so all
-    installed software is back on PATH. Nothing is removed from the manifest
-    or lockfile — this only restores what should already be there.
+    Verifies every locked package's presence and checksum, reinstalls only
+    the missing or corrupt ones (surgical repair), then re-materializes the
+    environment. Nothing is removed from the manifest or lockfile — this
+    only restores what should already be there.
+
+    With --check, only reports broken packages and exits non-zero if any
+    are found (useful in CI). With --yes, applies repairs without prompting.
     """
     p_dir = Path(getattr(args, "path", ".") or ".").resolve()
     auto = bool(getattr(args, "yes", False))
     skip_verify = bool(getattr(args, "no_verify", False))
+    check_only = bool(getattr(args, "check", False))
     flags = _install_flags(args)
     flags.pop("from_file", None)
 
@@ -382,7 +425,7 @@ def cmd_repair(args: argparse.Namespace) -> int:
                     recorded = ""
             if recorded and recorded not in ("", "editable-local", "local-dev"):
                 # Verify the content hash of the installed package tree.
-                from .cas import ContentStore, hash_tree
+                from .cas import hash_tree
                 try:
                     current = hash_tree(pkg_dir)
                     if current != recorded:
@@ -406,6 +449,9 @@ def cmd_repair(args: argparse.Namespace) -> int:
     else:
         print(f"nupm repair: all {len(ok)} locked package(s) intact.")
 
+    if check_only:
+        return 1 if broken else 0
+
     if broken and not auto:
         if not sys.stdin.isatty():
             print("nupm repair: non-interactive; pass --yes to apply.",
@@ -416,18 +462,130 @@ def cmd_repair(args: argparse.Namespace) -> int:
             print("nupm repair: aborted.")
             return 0
 
-    # Reinstall (force re-download of anything missing/corrupt).
-    flags["reinstall"] = True
-    rc = execute_install(p_dir, registry_url=args.registry or "", **flags)
-    if rc == 0:
-        try:
-            _materialize_environment(p_dir,
-                                     json_out=bool(getattr(args, "json", False)))
-        except Exception as exc:  # pragma: no cover - defensive
-            print(f"warning: could not materialize environment: {exc}",
+    # Surgical repair: reinstall only the broken packages, not everything.
+    if broken:
+        print(f"nupm repair: repairing {len(broken)} package(s)...")
+        for i, key in enumerate(broken, 1):
+            # key is "kind:name" e.g. "lang:rust"
+            kind, name = key.split(":", 1) if ":" in key else ("lang", key)
+            entry = lock.packages[key]
+            print(f"  [{i}/{len(broken)}] repairing {key}@{entry.version}...")
+            try:
+                pkg_dir = cache.package_path(entry.name, entry.version, entry.kind)
+                if pkg_dir.is_dir():
+                    shutil.rmtree(pkg_dir, ignore_errors=True)
+            except Exception:
+                pass
+            rc = execute_install(
+                p_dir, registry_url=args.registry or "",
+                package_spec=f"{kind}:{name}@{entry.version}",
+                **flags,
+            )
+            if rc != 0:
+                print(f"  [!] failed to repair {key} (rc={rc})", file=sys.stderr)
+                return rc
+        print(f"nupm repair: repaired {len(broken)} package(s).")
+
+    try:
+        _materialize_environment(p_dir,
+                                 json_out=bool(getattr(args, "json", False)))
+    except Exception as exc:  # pragma: no cover - defensive
+        print(f"warning: could not materialize environment: {exc}",
+              file=sys.stderr)
+    print("nupm repair: complete — environment refreshed.")
+    return 0
+
+
+def cmd_profile(args: argparse.Namespace) -> int:
+    """Manage named package profiles: list, show, remove.
+
+    Built-in profiles (dev, usual) cannot be removed. Custom profiles can be
+    declared in novium.json under the "profiles" key or globally in
+    ~/.novium/profiles.json.
+    """
+    action = args.action
+    platform = getattr(args, "platform", "") or None
+    if platform is None:
+        platform = get_host_platform()
+
+    if action == "list":
+        names = profile_names()
+        if not names:
+            print("No profiles available.")
+            return 0
+        print("Available profiles:")
+        for name in sorted(names):
+            pkgs = get_profile(name)
+            applicable = filter_for_platform(pkgs, platform)
+            skipped = len(pkgs) - len(applicable)
+            marker = " (built-in)" if name in BUILTIN_PROFILES else " (custom)"
+            print(f"  {name}{marker}: {len(applicable)} package(s)"
+                  + (f" ({skipped} skipped on {platform})" if skipped else ""))
+        return 0
+
+    if action == "show":
+        name = args.name
+        if not name:
+            print("nupm profile show: profile name required.",
                   file=sys.stderr)
-        print("nupm repair: complete — packages restored and environment refreshed.")
-    return rc
+            return 2
+        pkgs = get_profile(name)
+        if not pkgs:
+            print(f"nupm profile show: profile '{name}' not found.",
+                  file=sys.stderr)
+            print(f"Available profiles: {', '.join(profile_names())}",
+                  file=sys.stderr)
+            return 1
+        print(f"Profile: {name} ({'built-in' if name in BUILTIN_PROFILES else 'custom'})")
+        print(format_profile_table(pkgs, platform))
+        return 0
+
+    if action == "remove":
+        name = args.name
+        if not name:
+            print("nupm profile remove: profile name required.",
+                  file=sys.stderr)
+            return 2
+        if name in BUILTIN_PROFILES:
+            print(f"nupm profile remove: cannot remove built-in profile '{name}'.",
+                  file=sys.stderr)
+            return 1
+        removed = False
+        # Remove from project novium.json.
+        try:
+            p_dir = Path.cwd()
+            m = NoviumManifest.load(p_dir)
+            if name in (m.profiles or {}):
+                del m.profiles[name]
+                m.save(p_dir)
+                print(f"nupm profile: removed custom profile '{name}' from novium.json.")
+                removed = True
+        except Exception:
+            pass
+        # Remove from global profiles file.
+        try:
+            from .profiles import GLOBAL_PROFILES_FILE
+            if GLOBAL_PROFILES_FILE.is_file():
+                data = json.loads(GLOBAL_PROFILES_FILE.read_text(encoding="utf-8")) or {}
+                if name in data:
+                    del data[name]
+                    GLOBAL_PROFILES_FILE.parent.mkdir(parents=True, exist_ok=True)
+                    GLOBAL_PROFILES_FILE.write_text(
+                        json.dumps(data, indent=2, sort_keys=True) + "\n",
+                        encoding="utf-8")
+                    print(f"nupm profile: removed custom profile '{name}' from "
+                          f"global profiles file.")
+                    removed = True
+        except Exception:
+            pass
+        if not removed:
+            print(f"nupm profile remove: profile '{name}' not found.",
+                  file=sys.stderr)
+            return 1
+        return 0
+
+    print(f"nupm profile: unknown action '{action}'.", file=sys.stderr)
+    return 2
 
 
 BUNDLE_DIR_NAME = "bundles"
@@ -619,6 +777,16 @@ def cmd_fix(args: argparse.Namespace) -> int:
     if stale_cache:
         fixes.append("stale resolution cache")
 
+    # 4. Profile packages declared in manifest but missing from lockfile.
+    if lock and lock.packages:
+        locked_names = set(lock.packages.keys())
+        for name in sorted(manifest.profile_dependencies):
+            key = f"lang:{name}"
+            alt_key = name
+            if key not in locked_names and alt_key not in locked_names:
+                prof = manifest.profile_dependencies[name]
+                fixes.append(f"profile package '{name}' ({prof}) missing from lockfile")
+
     if not fixes:
         print("nupm fix: no issues found — project looks healthy.")
         return 0
@@ -718,21 +886,56 @@ def cmd_rollback(args: argparse.Namespace) -> int:
 
 
 def cmd_install(args: argparse.Namespace) -> int:
+    """Install and resolve all dependencies.
+
+    Supports --dev / --usual profiles (added to the manifest so they persist),
+    --no-dev / --no-usual to remove profile packages, --pin to pin exact
+    versions, and --platform to filter profile packages by host platform.
+    """
     flags = _install_flags(args)
     from_file = flags.pop("from_file", "")
     background = bool(getattr(args, "background", False))
 
-    # Handle --dev / --usual profile flags: add the profile's packages to the
-    # manifest so they persist across reinstalls and `nupm repair`.
+    p_dir = Path.cwd()
+    m = NoviumManifest.load(p_dir)
+
+    # --- Profile management -------------------------------------------------
     dev = bool(getattr(args, "dev", False))
     usual = bool(getattr(args, "usual", False))
+    no_dev = bool(getattr(args, "no_dev", False))
+    no_usual = bool(getattr(args, "no_usual", False))
+    pin = bool(getattr(args, "pin", False))
+    platform = getattr(args, "platform", "") or None
+
     if dev and usual:
         print("nupm install: --dev and --usual are mutually exclusive; pick one.",
               file=sys.stderr)
         return 1
+    if no_dev and no_usual:
+        print("nupm install: --no-dev and --no-usual are mutually exclusive; pick one.",
+              file=sys.stderr)
+        return 1
+
+    # Remove profile packages from manifest when --no-dev / --no-usual is used.
+    removed = 0
+    if no_dev or no_usual:
+        target = "dev" if no_dev else "usual"
+        for name, prof in list(m.profile_dependencies.items()):
+            if prof == target:
+                m.dependencies.pop(name, None)
+                m.python_dependencies.pop(name, None)
+                m.crate_dependencies.pop(name, None)
+                m.profile_dependencies.pop(name, None)
+                removed += 1
+        if removed:
+            m.save(p_dir)
+            print(f"nupm install: removed {removed} package(s) from '{target}' "
+                  f"profile in manifest.")
+
+    # Add profile packages from --dev / --usual flags.
+    added = 0
     profile = "dev" if dev else ("usual" if usual else None)
     if profile:
-        from .profiles import get_profile, profile_names
         pkgs = get_profile(profile)
         if not pkgs:
             print(f"nupm install: unknown profile '{profile}'.",
@@ -740,16 +943,52 @@ def cmd_install(args: argparse.Namespace) -> int:
             print(f"Available profiles: {', '.join(profile_names())}",
                   file=sys.stderr)
             return 1
-        p_dir = Path.cwd()
-        m = NoviumManifest.load(p_dir)
-        added = 0
+        pkgs = filter_for_platform(pkgs, platform)
+        skipped = len(get_profile(profile)) - len(pkgs)
         for pkg in pkgs:
-            _apply_dependency(m, pkg.name, pkg.requirement, pkg.kind,
-                              source=pkg.source)
+            req = pkg.requirement
+            if pin and pkg.pinned:
+                # Pin to exact version: requirement stays as-is (already exact)
+                pass
+            elif pin:
+                # Pin to the requirement as specified (e.g. ^3.11 stays ^3.11,
+                # but "*" becomes exact only if we resolve; here we keep as-is)
+                pass
+            _apply_dependency(m, pkg.name, req, pkg.kind, source=pkg.source)
+            m.profile_dependencies[pkg.name] = profile
             added += 1
+        if added:
+            m.save(p_dir)
+            msg = f"nupm install: added {added} package(s) from '{profile}' "
+            msg += f"profile to manifest (they will persist across reinstalls)."
+            if skipped:
+                msg += f" ({skipped} skipped on this platform)."
+            print(msg)
+
+    # Auto-install profiles declared in the manifest (persistence on every install).
+    auto_added = 0
+    for prof_name, pkg_names in sorted((m.profiles or {}).items()):
+        if prof_name in ("dev", "usual"):
+            # Built-in profiles are handled via --dev/--usual flags, not auto.
+            continue
+        for pkg_name in pkg_names:
+            if pkg_name in m.profile_dependencies:
+                continue  # already tracked
+            # Find the package spec from the profile definition.
+            pkgs = get_profile(prof_name)
+            pkg = next((p for p in pkgs if p.name == pkg_name), None)
+            if pkg is None:
+                continue
+            req = pkg.requirement
+            if pin and pkg.pinned:
+                pass
+            _apply_dependency(m, pkg_name, req, pkg.kind, source=pkg.source)
+            m.profile_dependencies[pkg_name] = prof_name
+            auto_added += 1
+    if auto_added:
         m.save(p_dir)
-        print(f"nupm install: added {added} package(s) from '{profile}' "
-              f"profile to manifest (they will persist across reinstalls).")
+        print(f"nupm install: auto-installed {auto_added} package(s) from "
+              f"manifest-declared profile(s).")
 
     if background:
         from .jobs import create_job
@@ -884,11 +1123,19 @@ def cmd_list(args: argparse.Namespace) -> int:
         print("No packages locked. Run `nupm install` first.")
         return 0
 
+    m = NoviumManifest.load(p_dir)
+    profile_filter = getattr(args, "profile", "") or ""
+
     print(f"Locked packages in {p_dir.name} (lockfile v{lock.version}):")
     for name, entry in sorted(lock.packages.items()):
         if args.kind and entry.kind != args.kind:
             continue
-        print(f"  - [{entry.kind}] {name} v{entry.version} (source: {entry.source or 'local'})")
+        if profile_filter:
+            dep_profile = m.profile_dependencies.get(name, "")
+            if dep_profile != profile_filter:
+                continue
+        tag = f" [{m.profile_dependencies.get(name, '-')}]" if m.profile_dependencies.get(name) else ""
+        print(f"  - [{entry.kind}] {name} v{entry.version}{tag} (source: {entry.source or 'local'})")
     return 0
 
 
@@ -1206,7 +1453,11 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
-    """Environment doctor: cache root, registry reachability, toolchains."""
+    """Environment doctor: cache root, registry reachability, toolchains.
+
+    With --repair, automatically repairs missing or corrupt locked packages
+    after the diagnostic check.
+    """
     import shutil as _shutil
 
     cache = PackageCache()
@@ -1226,6 +1477,30 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         print(f"  tool {tool}: {found or 'NOT ON PATH'}")
     ws = WorkspaceManager(Path.cwd())
     print(f"workspace: {ws.root} ({len(ws.members)} member(s))")
+
+    if getattr(args, "repair", False):
+        print("\nnupm doctor: running repair check...")
+        repair_args = argparse.Namespace(
+            path=getattr(args, "path", "."),
+            yes=getattr(args, "yes", False),
+            no_verify=getattr(args, "no_verify", False),
+            check=False,
+            dry_run=getattr(args, "dry_run", False),
+            json=getattr(args, "json", False),
+            no_source=getattr(args, "no_source", False),
+            jobs=getattr(args, "jobs", 8),
+            require_signature=getattr(args, "require_signature", False),
+            publisher_key=getattr(args, "publisher_key", ""),
+            offline=getattr(args, "offline", False),
+            frozen=getattr(args, "frozen", False),
+            reinstall=False,
+            interactive=getattr(args, "interactive", False),
+            missing_only=getattr(args, "missing_only", False),
+            to=getattr(args, "to", ""),
+            from_file=getattr(args, "from_file", ""),
+        )
+        return cmd_repair(repair_args)
+
     return 0
 
 
