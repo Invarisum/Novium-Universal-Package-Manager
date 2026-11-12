@@ -133,11 +133,15 @@ def _explain(conflicts: list[_Conflict], lookup: LookupFn) -> str:
                 f"Available: {avail}")
 
     # conflict: an already-chosen version contradicts a later constraint.
-    reqs = sorted({f"'{c.requirement}' (from {c.source})" for c in conflicts
-                   if c.key == worst.key})
-    return (f"Version conflict for package '{worst.key}': the chosen versions cannot "
-            f"satisfy all requirements — {'; '.join(reqs)}. "
-            f"No combination of available versions satisfies the full requirement set.")
+    conflict_reqs = sorted({f"'{c.requirement}' (from {c.source})" for c in conflicts
+                            if c.key == worst.key})
+    name = worst.key.split(":", 1)[-1]
+    kind = worst.key.split(":", 1)[0]
+    avail = _available_str(lookup(name, kind))
+    return (f"Version conflict for package '{worst.key}': no single version satisfies "
+            f"all declared requirements — {'; '.join(conflict_reqs)}. "
+            f"Available versions: {avail}. "
+            f"Try relaxing one of the conflicting constraints in novium.json.")
 
 
 class _SearchAborted(Exception):

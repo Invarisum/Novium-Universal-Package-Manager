@@ -9,23 +9,28 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from .config import config_bool, config_int, config_str, load_config
 from .cache import PackageCache
+from .env import EnvironmentManager
 from .handlers import get_handler
 from .locking import FileLock
 from .lockfile import LockEntry, Lockfile
 from .manifest import NoviumManifest, SemVer
 from .registry import PackageRegistry, RegistrySignatureError
-from .resolver import DependencyResolver, ResolutionPlan, ResolvedNode
+from .resolver import DependencyResolver, ResolutionPlan, ResolvedNode, ResolverError
 from .security import safe_join
 from .smart import stamp_lockfile
+from .suggestions import candidate_names, prompt_install_correction, suggest_corrections
+from .register import DEFAULT_VERSION, load_registrations, record_usage, save_registrations, source_checksum
 
 #: Global advisory lock so concurrent `nupm` processes (different projects,
 #: CI matrix jobs, background auto-update daemon) cannot corrupt the shared
@@ -287,11 +292,16 @@ def parse_package_spec(spec_str: str, default_kind: str = "lang") -> tuple[str, 
 
     If the spec is an existing local directory path, the name is the directory
     basename and the source is the resolved path (editable/dev mode).
+
+    Returns (name, requirement, kind). For URL specs the name is derived from
+    the archive metadata after download; the requirement is the URL itself so
+    the installer can fetch it.
     """
     raw = spec_str.strip()
     kind = default_kind
 
-    if ":" in raw and not (raw.startswith("http://") or raw.startswith("https://") or raw.startswith("file://")):
+    is_url = raw.startswith("http://") or raw.startswith("https://") or raw.startswith("file://")
+    if ":" in raw and not is_url:
         prefix, rest = raw.split(":", 1)
         if prefix in ("lang", "cabi", "model", "dataset", "crate", "python", "skill", "hardware"):
             kind = prefix
@@ -301,18 +311,202 @@ def parse_package_spec(spec_str: str, default_kind: str = "lang") -> tuple[str, 
     if not name:
         raise ValueError(f"Invalid package specifier: {spec_str}")
 
-    # Detect a local directory path (editable/dev mode).
-    # When --editable is passed, a local directory becomes the package source.
-    local_path = ""
-    if not separator:
-        candidate = Path(raw).expanduser().resolve()
-        if candidate.is_dir():
-            local_path = str(candidate)
-            name = candidate.name
-            version = "*"
+    # For URL specs, the requirement is the full URL so the installer fetches it.
+    if is_url:
+        req = raw
+    else:
+        # Detect a local directory path (editable/dev mode).
+        # When --editable is passed, a local directory becomes the package source.
+        local_path = ""
+        if not separator:
+            candidate = Path(raw).expanduser().resolve()
+            if candidate.is_dir():
+                local_path = str(candidate)
+                name = candidate.name
+                version = "*"
 
-    req = local_path if local_path else (version if separator else "*")
+        req = local_path if local_path else (version if separator else "*")
     return name, req, kind
+
+
+def is_url_spec(spec_str: str) -> bool:
+    """Return True when ``spec_str`` is a direct archive/package URL."""
+    raw = spec_str.strip()
+    return raw.startswith("http://") or raw.startswith("https://") or raw.startswith("file://")
+
+
+def _extract_url_metadata(archive_path: Path) -> dict[str, Any]:
+    """Read package metadata (.novium-package.json or novium.json) from an
+    extracted archive directory."""
+    import zipfile
+
+    # If it's a directory (already extracted), look for metadata files directly.
+    if archive_path.is_dir():
+        for meta_name in (".novium-package.json", "novium.json"):
+            meta_file = archive_path / meta_name
+            if meta_file.is_file():
+                try:
+                    return json.loads(meta_file.read_text(encoding="utf-8"))
+                except Exception:
+                    continue
+        return {}
+
+    # Otherwise it's an archive: read metadata from inside.
+    meta = {}
+    try:
+        with zipfile.ZipFile(archive_path) as zf:
+            for meta_name in (".novium-package.json", "novium.json"):
+                try:
+                    data = zf.read(meta_name)
+                    meta = json.loads(data.decode("utf-8"))
+                    break
+                except KeyError:
+                    continue
+                except Exception:
+                    continue
+    except Exception:
+        pass
+    return meta
+
+
+def _install_from_url(
+    project_dir: Path,
+    url: str,
+    cache: PackageCache,
+    registry: PackageRegistry,
+    manifest: NoviumManifest,
+    kind: str,
+    allow_source: bool,
+    jobs: int,
+    require_signature: bool,
+    publisher_key: str,
+    dry_run: bool,
+    json_out: bool,
+) -> int:
+    """Install a package directly from a URL archive.
+
+    Downloads the archive, extracts its metadata to learn the package
+    name/version/kind, then installs it into the project store like a normal
+    resolved package.
+    """
+    import tempfile
+    import zipfile
+
+    from .security import safe_extract_file
+
+    if dry_run:
+        if not json_out:
+            print(f"[dry-run] would install from URL: {url}")
+        return 0
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix="nupm-url-"))
+    try:
+        archive_path = tmp_dir / "package"
+        try:
+            archive_path = registry.download_package_to_file(
+                url, archive_path, expected_sha256="", signature=None)
+        except Exception as exc:
+            print(f"nupm install: could not download {url}: {exc}", file=sys.stderr)
+            return 1
+
+        # Extract to read metadata.
+        extract_dir = tmp_dir / "extract"
+        try:
+            safe_extract_file(archive_path, extract_dir)
+        except Exception as exc:
+            # Not a zip or extraction failed; try treating the file itself.
+            extract_dir = archive_path
+
+        meta = _extract_url_metadata(extract_dir)
+        pkg_name = str(meta.get("name", "")) or archive_path.name.rsplit(".", 1)[0]
+        pkg_ver = str(meta.get("version", "0.0.0"))
+        pkg_kind = str(meta.get("kind", kind or "lang"))
+        pkg_deps = meta.get("dependencies", {}) or {}
+        pkg_checksum = str(meta.get("checksum", ""))
+
+        if not json_out:
+            print(f"  -> Installing [{pkg_kind}] {pkg_name} @ {pkg_ver} from {url}")
+
+        # Store in cache.
+        try:
+            cached = cache.store_archive_file(
+                pkg_name, pkg_ver, archive_path, kind=pkg_kind,
+                metadata={"source": url, "url_installed": True,
+                          "dependencies": pkg_deps},
+                checksum=pkg_checksum)
+        except Exception as exc:
+            print(f"nupm install: could not cache {pkg_name}: {exc}", file=sys.stderr)
+            return 1
+
+        # Record the dependency in the manifest so `nupm add <url>` persists
+        # the dependency. Use the URL as the requirement string so that
+        # re-reading the manifest produces a valid URL spec.
+        if pkg_kind == "lang":
+            manifest.dependencies[pkg_name] = url
+        elif pkg_kind == "python":
+            manifest.python_dependencies[pkg_name] = url
+        elif pkg_kind == "crate":
+            manifest.crate_dependencies[pkg_name] = url
+        elif pkg_kind == "cabi":
+            manifest.c_dependencies = [c for c in manifest.c_dependencies
+                                       if c.get("name") != pkg_name]
+            manifest.c_dependencies.append({"name": pkg_name, "version": url,
+                                            "source": url})
+        elif pkg_kind == "model":
+            manifest.model_dependencies = [m for m in manifest.model_dependencies
+                                           if m.get("name") != pkg_name]
+            manifest.model_dependencies.append({"name": pkg_name, "version": url,
+                                                "source": url})
+        elif pkg_kind == "dataset":
+            manifest.dataset_dependencies = [d for d in manifest.dataset_dependencies
+                                             if d.get("name") != pkg_name]
+            manifest.dataset_dependencies.append({"name": pkg_name, "version": url,
+                                                  "source": url})
+        elif pkg_kind == "skill":
+            manifest.skill_dependencies = [s for s in manifest.skill_dependencies
+                                           if s.get("name") != pkg_name]
+            manifest.skill_dependencies.append({"name": pkg_name, "version": url,
+                                                "source": url})
+        elif pkg_kind == "hardware":
+            manifest.hardware_profiles = [h for h in manifest.hardware_profiles
+                                          if h.get("name") != pkg_name]
+            manifest.hardware_profiles.append({"name": pkg_name, "version": url,
+                                               "source": url})
+
+        # Install via handler.
+        handler = get_handler(pkg_kind)
+        node = ResolvedNode(
+            name=pkg_name, version=SemVer.parse(pkg_ver), kind=pkg_kind,
+            source=url, checksum=pkg_checksum,
+            dependencies=pkg_deps, options={"source": url, "url_installed": True})
+        proj_lock = project_dir / ".novium" / ".nupm-project.lock"
+        with FileLock(proj_lock):
+            handler.install(node, project_dir, cache)
+
+        # Record in lockfile so `nupm reinstall` can find it.
+        lock = Lockfile()
+        lock.packages[f"{pkg_kind}:{pkg_name}"] = LockEntry(
+            name=pkg_name, version=SemVer.parse(pkg_ver), kind=pkg_kind,
+            source=url, checksum=pkg_checksum,
+            dependencies=pkg_deps,
+            options={"source": url, "url_installed": True})
+        lock.save(project_dir)
+        stamp_lockfile(project_dir)
+
+        # Persist the manifest with the new dependency.
+        try:
+            manifest.save(project_dir)
+        except Exception as exc:
+            if _graceful():
+                print(f"warning: degraded: manifest write failed: {exc}",
+                      file=sys.stderr)
+            else:
+                raise
+
+        print(f"  [ok] Installed [{pkg_kind}] {pkg_name} @ {pkg_ver} from {url}")
+        return 0
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def _apply_dependency(manifest: NoviumManifest, name: str, req: str, kind: str,
@@ -367,6 +561,154 @@ def _load_registry_index(registry: PackageRegistry) -> dict[str, Any]:
         if registry.url:
             print(f"warning: registry {registry.url!r} unavailable: {exc}", file=sys.stderr)
         return {}
+
+
+#: Extracts the plain package name from a solver "not found" message, e.g.
+#: "Package 'lang:maths' not found ..." or "Package 'maths' not found ...".
+_NOT_FOUND_RE = re.compile(r"Package '(?:[^']*:)?([^']+)' not found", re.IGNORECASE)
+
+
+def _extract_missing_name(error_message: str) -> str | None:
+    """Return the plain package name a resolver ``not found`` error is about."""
+    match = _NOT_FOUND_RE.search(error_message or "")
+    return match.group(1) if match else None
+
+
+def _revert_dependency(manifest: NoviumManifest, name: str, kind: str) -> None:
+    """Undo ``_apply_dependency`` for ``name``/``kind`` on an in-memory manifest.
+
+    Used when auto-correcting a mistyped package spec so the wrong name never
+    gets committed to novium.json.
+    """
+    if kind == "lang":
+        manifest.dependencies.pop(name, None)
+    elif kind == "python":
+        manifest.python_dependencies.pop(name, None)
+    elif kind == "crate":
+        manifest.crate_dependencies.pop(name, None)
+    elif kind == "cabi":
+        manifest.c_dependencies = [c for c in manifest.c_dependencies if c.get("name") != name]
+    elif kind == "model":
+        manifest.model_dependencies = [m for m in manifest.model_dependencies if m.get("name") != name]
+    elif kind == "dataset":
+        manifest.dataset_dependencies = [d for d in manifest.dataset_dependencies if d.get("name") != name]
+    elif kind == "skill":
+        manifest.skill_dependencies = [s for s in manifest.skill_dependencies if s.get("name") != name]
+    elif kind == "hardware":
+        manifest.hardware_profiles = [h for h in manifest.hardware_profiles if h.get("name") != name]
+
+
+def _refresh_registered_sources(
+    manifest: NoviumManifest, cache: PackageCache, project_dir: Path,
+) -> list[str]:
+    """Evict cached copies of registered sources whose content changed since
+    registration, so the next resolution reinstalls them from the live source.
+
+    This is what makes an edit to a registered local file (or a new cloud
+    artifact) propagate to a project on the next ``nupm install``. Returns the
+    names of sources that changed (and were evicted).
+    """
+    sources = load_registrations()
+    if not sources:
+        return []
+    # Index registered sources by their live source path so manifest entries
+    # (which record source = path/URL) can be matched back to a registration.
+    by_path = {s.source: s for s in sources.values()}
+    lock = Lockfile.load(project_dir)
+    changed: list[str] = []
+    dirty = False
+    for spec in manifest.all_dependencies():
+        src_entry = by_path.get(spec.source) if spec.source else None
+        if src_entry is None:
+            continue
+        try:
+            current = source_checksum(spec.source)
+        except Exception:
+            # A transiently-unreachable cloud source must not block an install.
+            continue
+        if current == src_entry.checksum:
+            continue
+        key = f"{spec.kind}:{spec.name}"
+        version = DEFAULT_VERSION
+        if lock and key in lock.packages:
+            version = str(lock.packages[key].version)
+        shutil.rmtree(cache.package_path(spec.name, version, spec.kind),
+                      ignore_errors=True)
+        src_entry.checksum = current
+        dirty = True
+        changed.append(src_entry.name)
+    if dirty:
+        save_registrations(sources)
+    return changed
+
+
+def _print_not_found_suggestion(message: str, reg_index: dict[str, Any],
+                                package_spec: str | None) -> None:
+    """Pretty-print a resolver ``not found`` failure plus correction hints."""
+    print(message, file=sys.stderr)
+    missing = _extract_missing_name(message)
+    if missing:
+        suggestions = suggest_corrections(missing, candidate_names(reg_index))
+        if suggestions:
+            best = suggestions[0]
+            print(f"Did you mean '{best}'?", file=sys.stderr)
+            print(f"Do you wanna install this with the command: nupm install {best}",
+                  file=sys.stderr)
+            print(f"Or add it as a dependency: nupm add {best}", file=sys.stderr)
+        elif package_spec:
+            print(f"No close match for '{missing}' in the registry or local cache.",
+                  file=sys.stderr)
+            print("Check the spelling, or run `nupm search <name>` to find it.",
+                  file=sys.stderr)
+
+
+def _detect_shell() -> str:
+    """Detect the user's shell from environment variables."""
+    shell = os.environ.get("SHELL", "")
+    comspec = os.environ.get("COMSPEC", "")
+    if comspec and ("cmd.exe" in comspec.lower() or "powershell" in comspec.lower()):
+        return "cmd"
+    if shell:
+        base = Path(shell).name.lower()
+        if base in ("pwsh", "powershell.exe"):
+            return "powershell"
+        if base in ("bash", "zsh", "sh", "dash", "fish"):
+            return base
+    if sys.platform == "win32":
+        return "cmd"
+    return "sh"
+
+
+def _materialize_environment(project_dir: Path, json_out: bool = False) -> None:
+    """Create the isolated environment so installed software is on PATH.
+
+    Materializes ``.novium/env`` (activation scripts that prepend every
+    installed package's bin directory onto PATH). Never fails the install:
+    problems are surfaced as a warning only.
+    """
+    mgr = EnvironmentManager(project_dir)
+    descriptor, _ = mgr.create(venv=False, dry_run=False)
+    path_dirs = list((descriptor.to_dict().get("prepend") or {}).get("PATH") or [])
+    if json_out:
+        return
+    if path_dirs:
+        print("Installed software is available on PATH (.novium/env):")
+        for d in path_dirs:
+            print(f"  {d}")
+    shell = _detect_shell()
+    print("Activate the environment to use it on PATH:")
+    if shell == "powershell":
+        print(f"  PowerShell:  . {mgr.env_dir / 'activate.ps1'}   (detected shell)")
+        print(f"  bash:        . {mgr.env_dir / 'activate.sh'}")
+        print(f"  cmd.exe:     {mgr.env_dir / 'activate.cmd'}")
+    elif shell == "cmd":
+        print(f"  cmd.exe:     {mgr.env_dir / 'activate.cmd'}   (detected shell)")
+        print(f"  PowerShell:  . {mgr.env_dir / 'activate.ps1'}")
+        print(f"  bash:        . {mgr.env_dir / 'activate.sh'}")
+    else:
+        print(f"  {shell}:       . {mgr.env_dir / 'activate.sh'}   (detected shell)")
+        print(f"  PowerShell:  . {mgr.env_dir / 'activate.ps1'}")
+        print(f"  cmd.exe:     {mgr.env_dir / 'activate.cmd'}")
 
 
 def _nodes_from_lock(lock: Lockfile) -> list[ResolvedNode]:
@@ -487,6 +829,30 @@ def _node_artifact(node: ResolvedNode, allow_source: bool) -> dict[str, Any]:
             "reason": "declared source"}
 
 
+def _download_with_retry(registry: PackageRegistry, url: str, dest: Path,
+                         expected_sha256: str = "", signature: Any = None,
+                         retries: int = 3, delay: float = 1.0) -> Path:
+    """Download a package archive, retrying transient failures a few times.
+
+    "ps acting up" (a flaky network/registry) should not abort an install of a
+    package whose name is correct: try again a bounded number of times before
+    giving up.
+    """
+    last_exc: Exception | None = None
+    for attempt in range(1, retries + 1):
+        try:
+            return registry.download_package_to_file(
+                url, dest, expected_sha256=expected_sha256, signature=signature)
+        except Exception as exc:
+            last_exc = exc
+            if attempt < retries:
+                print(f"    download failed ({exc}); retry {attempt}/{retries} "
+                      f"in {delay * attempt:.0f}s ...")
+                time.sleep(delay * attempt)
+    assert last_exc is not None
+    raise last_exc
+
+
 def _install_from_source(node: ResolvedNode, cache: PackageCache,
                          registry: PackageRegistry, url: str,
                          expected_sha256: str = "", signature: Any = None) -> bool:
@@ -505,11 +871,11 @@ def _install_from_source(node: ResolvedNode, cache: PackageCache,
     try:
         archive_path = tmp_src / "source"
         try:
-            archive_path = registry.download_package_to_file(
-                url, archive_path,
+            archive_path = _download_with_retry(
+                registry, url, archive_path,
                 expected_sha256=expected_sha256, signature=signature)
         except Exception as exc:
-            print(f"  warning: could not fetch source for {node.name}: {exc}")
+            print(f"  warning: could not fetch source for {node.name} after retries: {exc}")
             return False
 
         tmp = Path(tempfile.mkdtemp(prefix="nupm-src-extract-"))
@@ -564,6 +930,11 @@ def execute_install(
     frozen: bool | None = None,
     offline: bool | None = None,
     editable: bool | None = False,
+    auto_install: bool = False,
+    interactive: bool = False,
+    missing_only: bool = False,
+    install_to: str = "",
+    reinstall: bool = False,
     skip_fast_path: bool = False,
 ) -> int:
     # Acquire the global operation lock so concurrent `nupm` processes
@@ -590,7 +961,8 @@ def execute_install(
         return _execute_install_inner(
             project_dir, registry_url, package_spec, allow_source, jobs,
             require_signature, publisher_key, dry_run, json_out,
-            frozen, offline, editable, skip_fast_path,
+            frozen, offline, editable, auto_install, interactive,
+            missing_only, install_to, reinstall, skip_fast_path,
         )
     finally:
         if lock_acquired:
@@ -610,6 +982,11 @@ def _execute_install_inner(
     frozen: bool | None = None,
     offline: bool | None = None,
     editable: bool | None = False,
+    auto_install: bool = False,
+    interactive: bool = False,
+    missing_only: bool = False,
+    install_to: str = "",
+    reinstall: bool = False,
     skip_fast_path: bool = False,
 ) -> int:
     cfg = load_config()
@@ -627,11 +1004,24 @@ def _execute_install_inner(
     frozen = config_bool(cfg, "frozen", "NOVIUM_FROZEN", frozen, False)
     offline = config_bool(cfg, "offline", "NOVIUM_OFFLINE", offline, False)
     editable = config_bool(cfg, "editable", "NOVIUM_EDITABLE", editable, False)
+    interactive = config_bool(cfg, "interactive", "NOVIUM_INTERACTIVE", interactive, False)
+    missing_only = config_bool(cfg, "missing_only", "NOVIUM_MISSING_ONLY", missing_only, False)
+    install_to = config_str(cfg, "install_to", "NOVIUM_INSTALL_TO", install_to, "")
+    reinstall = config_bool(cfg, "reinstall", "NOVIUM_REINSTALL", reinstall, False)
 
     manifest = NoviumManifest.load(project_dir)
     cache = PackageCache()
     offline = offline or os.environ.get("NOVIUM_OFFLINE", "").strip() in ("1", "true", "yes")
     frozen = frozen or os.environ.get("NOVIUM_FROZEN", "").strip() in ("1", "true", "yes")
+
+    # Auto-propagate changes from registered sources (--register-local /
+    # --register-cloud): evict cached copies whose content changed since
+    # registration so the next resolution reinstalls them from the live source.
+    refreshed = _refresh_registered_sources(manifest, cache, project_dir)
+    if refreshed and not json_out:
+        print(f"nupm install: registered source(s) changed: {', '.join(refreshed)} "
+              f"— reinstalling from the live source.")
+
     trust_store = None
     if publisher_key or require_signature:
         from .signing import default_trust_store
@@ -641,9 +1031,64 @@ def _execute_install_inner(
     registry = PackageRegistry(registry_url, trust_store=trust_store,
                                require_signature=require_signature)
 
+    # Reinstall: evict locked packages from the cache so they are re-downloaded
+    # and re-built instead of reused from cache.
+    if reinstall and not package_spec:
+        lock_for_reinstall = Lockfile.load(project_dir)
+        if lock_for_reinstall and lock_for_reinstall.packages:
+            for name, entry in lock_for_reinstall.packages.items():
+                try:
+                    cache_dir = cache.package_path(
+                        entry.name, entry.version, entry.kind)
+                    if cache_dir.is_dir():
+                        shutil.rmtree(cache_dir, ignore_errors=True)
+                        if not json_out:
+                            print(f"  evicted {entry.name}@{entry.version} from cache")
+                except Exception:
+                    pass  # non-fatal: install will still try
+
     spec_applied = False
+    applied_name: str | None = None
+    applied_kind: str = "lang"
+    reg_used = False
     if package_spec:
         name, req, kind = parse_package_spec(package_spec)
+
+        # If the spec names a registered source (--register-local /
+        # --register-cloud), install from its live source instead of the
+        # registry. The resolver synthesizes a pinned candidate from the
+        # declared source, and the handler copies from that live location.
+        registered_source = ""
+        reg_name = ""
+        try:
+            _src_entry = load_registrations().get(package_spec)
+        except Exception:
+            _src_entry = None
+        reg_used = False
+        if _src_entry is not None:
+            registered_source = _src_entry.source
+            reg_name = package_spec
+            reg_used = True
+
+        # URL spec: install directly from an archive URL, bypassing resolution.
+        if is_url_spec(package_spec):
+            return _install_from_url(
+                project_dir, package_spec, cache, registry, manifest, kind,
+                allow_source, jobs, require_signature, publisher_key,
+                dry_run, json_out)
+
+        # Reinstall a single spec: evict it from cache first so it is
+        # re-downloaded rather than reused.
+        if reinstall:
+            try:
+                pkg_dir = cache.package_path(name, req or "*", kind)
+                if pkg_dir.is_dir():
+                    shutil.rmtree(pkg_dir, ignore_errors=True)
+                    if not json_out:
+                        print(f"  evicted {name} from cache for reinstall")
+            except Exception:
+                pass
+
         if editable and req and Path(req).is_dir():
             # Editable/dev mode: symlink a local path into the project store,
             # skip resolution, record directly in the lockfile.
@@ -707,11 +1152,72 @@ def _execute_install_inner(
                   f"({method}).")
             return 0
         else:
-            _apply_dependency(manifest, name, req, kind)
+            _apply_dependency(manifest, name, req, kind,
+                              source=registered_source)
             spec_applied = True
+            applied_name = name
+            applied_kind = kind
 
     all_specs = manifest.all_dependencies()
+    if missing_only:
+        # Only keep specs whose package is not already in the local cache.
+        missing_specs: list[DependencySpec] = []
+        for spec in all_specs:
+            cached = cache.has(spec.name, "*", spec.kind or "lang")
+            # cache.has() needs a real version; check each version bucket instead.
+            found = False
+            for cached_pkg in cache.list_packages(kind=spec.kind or "lang"):
+                if cached_pkg.name == spec.name:
+                    found = True
+                    break
+            if not found:
+                missing_specs.append(spec)
+        skipped = len(all_specs) - len(missing_specs)
+        all_specs = missing_specs
+        if not json_out and skipped:
+            print(f"Skipping {skipped} already-cached package(s) (--missing-only).")
+
+    # URL specs: install directly from archive URLs, bypassing resolution.
+    url_specs = [s for s in all_specs if is_url_spec(s.requirement)]
+    all_specs = [s for s in all_specs if not is_url_spec(s.requirement)]
+    url_installed = False
+    for spec in url_specs:
+        rc = _install_from_url(
+            project_dir, spec.requirement, cache, registry, manifest,
+            spec.kind or "lang", allow_source, jobs, require_signature,
+            publisher_key, dry_run, json_out)
+        if rc != 0:
+            return rc
+        url_installed = True
+        spec_applied = True
     if not all_specs:
+        if url_installed and not json_out:
+            print(f"Installed {len(url_specs)} package(s) from URL(s).")
+        if spec_applied:
+            try:
+                manifest.save(project_dir)
+            except Exception:
+                pass
+        # Only save an empty lockfile when no URL packages were installed
+        # (they already saved their own lockfile in _install_from_url).
+        if not url_installed:
+            try:
+                Lockfile().save(project_dir)
+            except Exception:
+                pass
+        try:
+            stamp_lockfile(project_dir)
+        except Exception:
+            pass
+        if not dry_run:
+            try:
+                _materialize_environment(project_dir, json_out=json_out)
+            except Exception:
+                pass
+        lock = Lockfile.load(project_dir)
+        installed = len(lock.packages) if lock else 0
+        print(f"Successfully installed and locked {installed} package(s).")
+        return 0
         if json_out:
             print(json.dumps({"dryRun": dry_run, "packages": []}, indent=2, sort_keys=True))
             return 0
@@ -728,7 +1234,8 @@ def _execute_install_inner(
 
     # Fast path: lockfile is current (contentHash matches manifest fingerprint)
     # and every locked package is already in the cache -> skip resolution entirely.
-    if not skip_fast_path and not package_spec and not dry_run and not frozen and not offline:
+    if (not skip_fast_path and not package_spec and not dry_run
+            and not frozen and not offline and not reinstall):
         lock_candidate = Lockfile.load(project_dir)
         if lock_candidate and lock_candidate.packages:
             from .smart import manifest_fingerprint
@@ -747,6 +1254,13 @@ def _execute_install_inner(
                         if not json_out:
                             print("Lockfile current and all packages cached — skipping resolution.")
                         stamp_lockfile(project_dir)
+                        # Keep the PATH environment current even on cache hits.
+                        if not dry_run:
+                            try:
+                                _materialize_environment(project_dir, json_out=json_out)
+                            except Exception as exc:  # pragma: no cover - defensive
+                                print(f"warning: could not materialize environment: {exc}",
+                                      file=sys.stderr)
                         print(f"Successfully installed and locked {len(lock_candidate.packages)} package(s).")
                         return 0
             except Exception:
@@ -819,7 +1333,52 @@ def _execute_install_inner(
                 use_cached = False
 
         if not use_cached:
-            plan = resolver.resolve(all_specs, available_packages=reg_index)
+            # Resolution with one auto-correction retry: when the user
+            # mistypes a package spec (`nupm add maths`), suggest the closest
+            # match and offer to install it with `nupm install <name>` /
+            # `nupm add <name>`; with --yes (or a TTY confirmation) retry the
+            # install under the corrected name automatically.
+            tried_correction = False
+            while True:
+                try:
+                    plan = resolver.resolve(all_specs, available_packages=reg_index)
+                except ResolverError as exc:
+                    message = str(exc)
+                    # Only mistypings get the suggestion treatment; version
+                    # conflicts and unsatisfiable constraints propagate as
+                    # before so callers/tests see the original error.
+                    if "not found" not in message.lower():
+                        raise
+                    if (not tried_correction and spec_applied):
+                        missing_key = _extract_missing_name(message)
+                        if missing_key:
+                            missing_name, _req, _kind = parse_package_spec(
+                                missing_key)
+                            suggestions = suggest_corrections(
+                                missing_name, candidate_names(reg_index))
+                            chosen = prompt_install_correction(
+                                missing_name, suggestions,
+                                auto_install=bool(auto_install))
+                            if chosen:
+                                # Drop the mistyped spec from the in-memory
+                                # manifest so only the fix gets committed.
+                                if applied_name:
+                                    _revert_dependency(manifest, applied_name,
+                                                       applied_kind)
+                                    spec_applied = False
+                                chosen_kind = _kind or "lang"
+                                _apply_dependency(manifest, chosen, "*",
+                                                  chosen_kind)
+                                spec_applied = True
+                                applied_name = chosen
+                                applied_kind = chosen_kind
+                                all_specs = manifest.all_dependencies()
+                                tried_correction = True
+                                continue
+                    _print_not_found_suggestion(message, reg_index,
+                                                package_spec)
+                    return 1
+                break
 
             # Cache the resolution result for next time.
             if not dry_run:
@@ -848,6 +1407,19 @@ def _execute_install_inner(
 
     if not json_out:
         print(f"Plan resolved: {len(plan.nodes)} package(s) to install.")
+        for node in plan.nodes:
+            print(f"  -> [{node.kind}] {node.name} @ {node.version}")
+
+    # Interactive mode: ask for confirmation before installing.
+    if interactive and not dry_run and not json_out:
+        if not sys.stdin.isatty():
+            print("nupm: --interactive requires a TTY; proceeding automatically.",
+                  file=sys.stderr)
+        else:
+            answer = input("Install the above packages? [y/N]: ").strip().lower()
+            if answer not in ("y", "yes"):
+                print("nupm install: aborted by user.")
+                return 1
 
     lock = Lockfile()
 
@@ -904,8 +1476,8 @@ def _execute_install_inner(
             key, (url, sha, sig) = item
             try:
                 tmp_dest = cache.downloads_dir / f"{key.replace(':', '_')}.download"
-                path = registry.download_package_to_file(
-                    url, tmp_dest, expected_sha256=sha, signature=sig)
+                path = _download_with_retry(
+                    registry, url, tmp_dest, expected_sha256=sha, signature=sig)
                 return key, path
             except Exception as exc:
                 return key, exc
@@ -928,10 +1500,11 @@ def _execute_install_inner(
                 print("nupm install: aborting on failed fetch(es)", file=sys.stderr)
                 return 1
 
-    for node in plan.nodes:
+    total_nodes = len(plan.nodes)
+    for idx, node in enumerate(plan.nodes, 1):
         info = artifacts[node.key]
-        print(f"  -> Installing [{node.kind}] {node.name} @ {node.version} "
-              f"({info['reason']})...")
+        print(f"[{idx}/{total_nodes}] Installing [{node.kind}] {node.name} "
+              f"@ {node.version} ({info['reason']})...")
 
         try:
             if info["source"]:
@@ -990,11 +1563,15 @@ def _execute_install_inner(
                 print(f"     warning: {info['reason']} for {node.name}")
 
             handler = get_handler(node.kind)
+            # --to <path>: install packages into <path>/.novium/ instead of the
+            # default project store. The manifest and lockfile stay in the
+            # actual project directory.
+            install_dir = Path(install_to) if install_to else project_dir
             # Serialize project-store writes so concurrent `nupm` processes
             # cannot interleave rtree + extract and corrupt the project store.
-            proj_lock = project_dir / ".novium" / ".nupm-project.lock"
+            proj_lock = install_dir / ".novium" / ".nupm-project.lock"
             with FileLock(proj_lock):
-                handler.install(node, project_dir, cache)
+                handler.install(node, install_dir, cache)
 
             # Record the *actually chosen* artifact so the lockfile is platform-true.
             # Keyed by <kind>:<name> so lang:foo and cabi:foo coexist.
@@ -1037,6 +1614,22 @@ def _execute_install_inner(
                 print(f"warning: degraded: manifest write failed: {exc}", file=sys.stderr)
             else:
                 raise
+
+    # Snapshot the current lockfile + manifest before overwriting, so
+    # `nupm rollback` can restore the previous working state.
+    if not dry_run:
+        try:
+            snapshot_dir = project_dir / ".novium"
+            snapshot_dir.mkdir(parents=True, exist_ok=True)
+            current_lock = project_dir / "novium.lock.json"
+            if current_lock.is_file():
+                shutil.copy2(current_lock, snapshot_dir / "lockfile.prev.json")
+            current_manifest = project_dir / "novium.json"
+            if current_manifest.is_file():
+                shutil.copy2(current_manifest, snapshot_dir / "manifest.prev.json")
+        except Exception:  # pragma: no cover - defensive
+            pass  # snapshot failure must never block an install
+
     try:
         lock.save(project_dir)
     except Exception as exc:
@@ -1051,6 +1644,33 @@ def _execute_install_inner(
             print(f"warning: degraded: lockfile stamp failed: {exc}", file=sys.stderr)
         else:
             raise
+    # Make every installed piece of software reachable on PATH via the
+    # isolated Novium environment (.novium/env prepends each package's bin
+    # directory to PATH on activation). Non-fatal: never rolls back a
+    # successful install.
+    if not dry_run:
+        try:
+            _materialize_environment(project_dir, json_out=json_out)
+        except Exception as exc:  # pragma: no cover - defensive
+            print(f"warning: could not materialize environment: {exc}",
+                  file=sys.stderr)
+
     installed = len(lock.packages)
     print(f"Successfully installed and locked {installed} package(s).")
+
+    # Remember that this project uses a registered source so `nupm register
+    # sync` can re-propagate it everywhere when the source changes.
+    if reg_used and applied_name:
+        try:
+            lock_for_ver = Lockfile.load(project_dir)
+            version = DEFAULT_VERSION
+            if lock_for_ver:
+                entry = lock_for_ver.packages.get(f"{applied_kind}:{applied_name}")
+                if entry is not None:
+                    version = str(entry.version)
+            record_usage(reg_name, str(project_dir), applied_name,
+                         applied_kind, version)
+        except Exception:
+            pass
+
     return 0

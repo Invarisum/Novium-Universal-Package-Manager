@@ -28,10 +28,13 @@ from nupm.solver import SolverError, solve
 
 requires_hypothesis = unittest.skipUnless(HAVE_HYPOTHESIS, "hypothesis not installed")
 
-FAST = settings(max_examples=60, deadline=None)
-
-
 if HAVE_HYPOTHESIS:
+    try:
+        FAST = settings(max_examples=60, deadline=None)
+    except TypeError:
+        # Newer hypothesis removed `deadline`; fall back without it.
+        FAST = settings(max_examples=60)
+
     _ident = st.one_of(
         st.integers(0, 30).map(str),
         st.sampled_from(["alpha", "beta", "rc", "dev"]),
@@ -44,6 +47,8 @@ if HAVE_HYPOTHESIS:
         patch=st.integers(0, 20),
         prerelease=_prerelease,
     )
+else:
+    FAST = None  # type: ignore[assignment]
 
 
 @requires_hypothesis

@@ -104,6 +104,31 @@ NUPM strictly adheres to the official Novium Workspace Contract:
 
 ---
 
+## NUPM's Own Runtime & Version Manager
+
+NUPM ships with its own runtime family (the Novium language `.nvm`/`.nvi`/`.nvw`
+toolchain and the native `libnovium_runtime`). These are versioned like any other
+package and managed with `nupm runtime`:
+
+```
+# Install a runtime from a local directory or URL
+nupm runtime install novium-lang@1.0.0 /path/to/novium-lang --kind lang --active
+
+# List installed runtimes (* marks active)
+nupm runtime list
+
+# Switch the active runtime
+nupm runtime use novium-lang@1.0.0 --kind lang
+
+# Show the active runtime
+nupm runtime current
+```
+
+The active runtime is what `nupm r` / `nupm b` resolve against when building or
+running Novium-language projects.
+
+---
+
 ## 4. Quickstart
 
 ### Installation & Shell Wrappers
@@ -112,6 +137,10 @@ NUPM comes with out-of-the-box launchers:
 - **Windows CMD**: `bin/nupm.cmd`
 - **Bash / POSIX**: `bin/nupm`
 - **Python**: `python novium-upm.py <command>` or `pip install -e .`
+- **Bootstrap installer**: `scripts/install.sh` (POSIX) or `scripts/install.ps1` (Windows)
+  clones the repo and puts `nupm` on your PATH.
+
+You need Python 3.10+ on PATH to run NUPM; the launchers locate it automatically.
 
 To add `nupm` to your PATH in PowerShell:
 ```powershell

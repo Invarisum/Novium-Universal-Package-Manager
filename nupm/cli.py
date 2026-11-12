@@ -29,11 +29,21 @@ from .commands import (
     cmd_fix,
     cmd_harden,
     cmd_index,
+    cmd_info,
     cmd_install,
     cmd_profile,
+    cmd_prune,
+    cmd_config,
+    cmd_export,
+    cmd_import,
+    cmd_git,
+    cmd_runtime,
+    cmd_x,
     cmd_repair,
     cmd_reinstall,
-    cmd_info,
+    cmd_register,
+    cmd_register_cloud,
+    cmd_register_local,
     cmd_init,
     cmd_job,
     cmd_keygen,
@@ -88,6 +98,16 @@ __all__ = [
     "cmd_init",
     "cmd_install",
     "cmd_profile",
+    "cmd_prune",
+    "cmd_config",
+    "cmd_export",
+    "cmd_import",
+    "cmd_git",
+    "cmd_register",
+    "cmd_register_cloud",
+    "cmd_register_local",
+    "cmd_runtime",
+    "cmd_x",
     "cmd_job",
     "cmd_keygen",
     "cmd_licenses",
@@ -263,6 +283,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_list = subparsers.add_parser("list", help="List installed packages")
     p_list.add_argument("--kind", help="Filter by package kind")
     p_list.add_argument("--profile", help="Filter by profile name (dev, usual, custom)")
+    p_list.add_argument("--json", action="store_true",
+                        help="Emit machine-readable JSON")
     p_list.set_defaults(func=cmd_list)
 
     # search
@@ -321,6 +343,7 @@ def build_parser() -> argparse.ArgumentParser:
     # info
     p_info = subparsers.add_parser("info", help="Show package details")
     p_info.add_argument("package", help="Package name")
+    p_info.add_argument("--registry", default="", help="Registry URL to look up the package in")
     p_info.set_defaults(func=cmd_info)
 
     # pack
@@ -336,12 +359,111 @@ def build_parser() -> argparse.ArgumentParser:
     p_publish.add_argument("--publisher", default="", help="Publisher name embedded in the signature")
     p_publish.set_defaults(func=cmd_publish)
 
+    # register-local: track a local file/dir so edits propagate everywhere.
+    p_reg_local = subparsers.add_parser(
+        "register-local",
+        help="Register a local file/directory as a watched source.",
+    )
+    p_reg_local.add_argument("name", help="Name to register the source under.")
+    p_reg_local.add_argument("path", help="Local file or directory path.")
+    p_reg_local.set_defaults(func=cmd_register_local)
+
+    # register-cloud: track a cloud URL so updates propagate everywhere.
+    p_reg_cloud = subparsers.add_parser(
+        "register-cloud",
+        help="Register a cloud URL as a watched source.",
+    )
+    p_reg_cloud.add_argument("name", help="Name to register the source under.")
+    p_reg_cloud.add_argument("url", help="Cloud URL of the file/archive.")
+    p_reg_cloud.set_defaults(func=cmd_register_cloud)
+
+    # register: list / sync / remove registered sources.
+    p_reg = subparsers.add_parser("register", help="Manage registered sources.")
+    p_reg.add_argument("action", choices=["list", "sync", "remove"],
+                       help="list | sync | remove <name>")
+    p_reg.add_argument("name", nargs="?", help="Source name (for remove).")
+    p_reg.add_argument("--json", action="store_true",
+                       help="Emit machine-readable JSON (with sync).")
+    p_reg.set_defaults(func=cmd_register)
+
+    # git: cooperate with git (.gitignore, init, status)
+    p_git = subparsers.add_parser("git", help="Cooperate with git (.gitignore, init, status)")
+    p_git.add_argument("action", choices=["ignore", "status", "init"],
+                       help="ignore | status | init")
+    p_git.add_argument("--path", default=".", help="Project directory (default: .)")
+    p_git.set_defaults(func=cmd_git)
+
+    # prune: remove packages not required by novium.json
+    p_prune = subparsers.add_parser("prune", help="Remove packages not required by novium.json")
+    p_prune.add_argument("--path", default=".", help="Project directory (default: .)")
+    p_prune.add_argument("--dry-run", action="store_true",
+                         help="Report what would be pruned without removing anything")
+    p_prune.add_argument("--yes", "-y", action="store_true",
+                         help="Apply prune without prompting")
+    p_prune.add_argument("--json", action="store_true",
+                         help="Emit machine-readable JSON")
+    p_prune.set_defaults(func=cmd_prune)
+
+    # runtime: Novium runtime version manager
+    p_rt = subparsers.add_parser("runtime", help="Manage Novium runtime toolchains (version manager)")
+    p_rt.add_argument("action", choices=["install", "list", "use", "current", "remove"],
+                      help="install | list | use <name>@<version> | current | remove <name>@<version>")
+    p_rt.add_argument("name", nargs="?", help="Runtime name")
+    p_rt.add_argument("version", nargs="?", help="Runtime version (for install/use/remove)")
+    p_rt.add_argument("source", nargs="?", help="Local path or URL to runtime archive (for install)")
+    p_rt.add_argument("--kind", default="runtime", choices=["lang", "runtime", "compiler", "emulator"],
+                      help="Runtime kind (default: runtime)")
+    p_rt.add_argument("--active", action="store_true",
+                      help="Set as active after install (for install)")
+    p_rt.set_defaults(func=cmd_runtime)
+
+    # x: one-off execution without touching the project manifest
+    p_x = subparsers.add_parser("x", help="Run a package one-off without installing to the project")
+    p_x.add_argument("package", help="Package spec to run")
+    p_x.add_argument("extra", nargs=argparse.REMAINDER, help="Args passed to the package entrypoint")
+    p_x.add_argument("--registry", default="", help="Registry URL to resolve the package from")
+    p_x.set_defaults(func=cmd_x)
+
+    # config: get / set / list configuration values
+    p_config = subparsers.add_parser("config", help="Manage NUPM configuration")
+    p_config.add_argument("action", choices=["get", "set", "list"],
+                          help="get <key> | set <key> <value> | list")
+    p_config.add_argument("key", nargs="?", help="Config key (for get/set)")
+    p_config.add_argument("value", nargs="?", help="Config value (for set)")
+    p_config.add_argument("--json", action="store_true",
+                          help="Emit machine-readable JSON (with list)")
+    p_config.set_defaults(func=cmd_config)
+
+    # export: bundle project + locked packages into a tarball
+    p_export = subparsers.add_parser("export",
+                                     help="Export project + locked packages to a tarball")
+    p_export.add_argument("--path", default=".", help="Project directory (default: .)")
+    p_export.add_argument("--out", default="", help="Output archive path")
+    p_export.add_argument("--dry-run", action="store_true",
+                          help="Report what would be exported without writing")
+    p_export.add_argument("--json", action="store_true",
+                          help="Emit machine-readable JSON")
+    p_export.set_defaults(func=cmd_export)
+
+    # import: restore a project export tarball
+    p_import = subparsers.add_parser("import",
+                                     help="Import a project export tarball")
+    p_import.add_argument("file", help="Export archive path")
+    p_import.add_argument("--path", default=".", help="Project directory (default: .)")
+    p_import.add_argument("--registry", default="", help="Registry URL for re-install")
+    p_import.add_argument("--dry-run", action="store_true",
+                          help="Report what would be imported without writing")
+    p_import.add_argument("--json", action="store_true",
+                          help="Emit machine-readable JSON")
+    p_import.set_defaults(func=cmd_import)
+
     # cache
     p_cache = subparsers.add_parser("cache", help="Manage global package cache")
     p_cache.add_argument("action",
                          choices=["list", "clean", "verify", "objects", "gc", "export", "import"])
     p_cache.add_argument("--kind", help="Filter by kind")
-    p_cache.add_argument("--dry-run", action="store_true", help="For `gc`: report without deleting")
+    p_cache.add_argument("--dry-run", action="store_true", help="For `gc`/`clean`: report without deleting")
+    p_cache.add_argument("--all", action="store_true", help="For `clean`: also remove downloaded archives and content objects")
     p_cache.add_argument("--out", default="", help="For `export`: output archive path")
     p_cache.add_argument("file", nargs="?", default="", help="For `import`: archive path")
     p_cache.set_defaults(func=cmd_cache)

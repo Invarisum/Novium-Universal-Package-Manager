@@ -164,6 +164,97 @@ network, and every locked package is checked against offline advisory data.
   the same `VersionConstraint` matcher as resolution; a match fails the audit
   (`tests/test_audit.py`).
 
+## Cross-cutting — Typo recovery, download retries, and PATH (`nupm/install.py`,
+`nupm/suggestions.py`)
+
+**Guarantee:** mistyped or missing package names get a suggested correction the
+user can install with one command; a flaky registry ("ps acting up") retries a
+bounded number of times instead of failing a correctly-named package; and every
+installed piece of software lands on `PATH` through the per-project environment.
+
+**Behaviour**
+- When the resolver reports a package `not found`, `nupm/suggestions.py` finds
+  close matches (`difflib.get_close_matches`, cutoff `0.45`) among every name in
+  the registry index and local cache, and prints `Did you mean '<match>'?`
+  plus `nupm install <match>` / `nupm add <match>`. On a TTY it prompts to
+  install the match; `--yes`/`-y` installs it without prompting. The mistyped
+  name is reverted from the in-memory manifest so only the correction is ever
+  written to `novium.json`. Version conflicts and unsatisfiable constraints are
+  **not** treated as typos — they propagate as `ResolverError` unchanged.
+- Every package archive download (parallel fetch pool and source builds) is
+  retried up to 3 times with backoff (`_download_with_retry`), so a transient
+  network/registry failure does not fail a package whose name is correct.
+- After a successful install (and on lockfile cache-hits) `nupm install`
+  materializes `.novium/env/` (`env.json` + `activate.ps1`/`sh`/`cmd`), which
+  prepends each installed package's `bin`/`Scripts` directory onto `PATH`.
+  Packages are reachable once the activation script is sourced. This is
+  non-fatal: a failed environment materialization never rolls back a successful
+  install.
+
+**Invariants**
+- A correction is retried at most once (`tests/test_suggestions.py` covers
+  `suggest_corrections`, `candidate_names`, `prompt_install_correction`).
+- Download retries are bounded (3 attempts) and never silent — each retry is
+  logged before the next attempt.
+- PATH materialization never causes an install to fail (defensive try/except,
+  warning-only).
+
+## Cross-cutting — URL installs, bundles, reinstall, and rollback (`nupm/install.py`,
+`nupm/commands.py`)
+
+**Guarantee:** packages can be installed from direct URLs, grouped into named
+bundles, force-reinstalled bypassing the cache, and rolled back to a previous
+snapshot.
+
+**Behaviour**
+- `nupm add <url>` / `nupm install <url>` installs a package directly from an
+  `http://`, `https://`, or `file://` URL pointing to a `.nupkg` archive. NUPM
+  downloads the archive, reads its embedded `novium.json`/`.novium-package.json`
+  metadata to learn the name/version/kind, then installs it like a normal
+  package. The URL is recorded as the dependency requirement so reinstalls
+  re-fetch from the same location.
+- `nupm bundle create <name> <spec>...` creates a named bundle in
+  `.novium/bundles/<name>.json` containing any number of package specs,
+  including URLs. `nupm bundle install <name>` installs every spec in the
+  bundle, with per-spec typo suggestions.
+- `nupm reinstall` evicts every locked package from the local cache and
+  re-installs from the lockfile, forcing a clean re-download/re-build.
+- `nupm install --reinstall` does the same via a flag.
+- `nupm install --missing-only` skips packages already in the local cache,
+  fetching only what's absent — faster for iterative development.
+- `nupm install --to PATH` installs packages into `PATH/.novium/` instead of
+  the default project store; manifest and lockfile stay in the project.
+- `nupm install --from-file FILE` installs multiple specs one per line from a
+  file (comments start with `#`).
+- `nupm install --interactive` shows the resolved plan and asks for
+  confirmation before installing.
+- Every successful install snapshots `novium.lock.json` and `novium.json` to
+  `.novium/lockfile.prev.json` and `.novium/manifest.prev.json`.
+- `nupm rollback` restores the previous snapshot and re-installs to match.
+
+**Invariants**
+- URL specs bypass the resolver entirely — they are downloaded and installed
+  directly, so they never fail on version-constraint parsing.
+- Bundles install each spec independently; a failure in one spec does not stop
+  the rest, and the exit code reflects whether any spec failed.
+- Reinstall evicts from cache before re-resolving, so cached copies are never
+  reused.
+- Snapshots are non-fatal: if snapshot creation fails, the install still
+  proceeds.
+- `rollback` requires a previous snapshot; it exits non-zero if none exists.
+
+## Cross-cutting — Maintenance commands (`nupm/commands.py`)
+
+**Guarantee:** common broken project states can be diagnosed and repaired with
+a single command.
+
+**Behaviour**
+- `nupm fix` checks for: manifest/lockfile drift (fingerprint mismatch),
+  missing `.novium/env/` activation scripts, and stale resolution cache. It
+  lists each issue and offers to fix it (auto-applied with `--yes`).
+- Lockfile drift is fixed by re-running `nupm install`. Missing env scripts
+  are created via `_materialize_environment`. Stale cache is deleted.
+
 ## Infrastructure as Code
 
 The dev/CI environment is declared in `pixi.toml`, `pyproject.toml`,

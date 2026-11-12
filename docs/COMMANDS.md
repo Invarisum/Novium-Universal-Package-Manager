@@ -98,10 +98,24 @@ Memorable one-letter aliases, each auto-syncing dependencies first. They work in
 | `trust` | supply chain | Manage the TOFU trust store. |
 | `pack` | registry | Build a `.nupkg` archive. |
 | `publish` | registry | Publish a package to a registry. |
+| `prune` | maintenance | Remove packages not required by novium.json. |
+| `config` | meta | Get, set, or list configuration values. |
+| `export` | maintenance | Export project + locked packages to a tarball. |
+| `import` | maintenance | Import a project export tarball. |
+| `git` | maintenance | Cooperate with git (.gitignore, init, status). |
+| `runtime` | meta | Manage Novium runtime toolchains (version manager). |
+| `x` | meta | Run a package one-off without installing to the project. |
 | `serve` | registry | Run the embedded HTTP registry. |
 | `cache` | cache | Manage the global package cache. |
 | `fetch` / `download` | download | Download files from file/http(s) URLs. |
+| `fix` | maintenance | Diagnose and auto-repair common project issues. |
 | `index` | download | Query a PyPI/crates.io package and translate its metadata. |
+| `rollback` | maintenance | Revert to the previous install snapshot. |
+| `bundle` | maintenance | Manage named package bundles (groups installed together). |
+| `reinstall` | maintenance | Force re-download and re-install all locked packages. |
+| `register-local` | sources | Register a local file/directory as a watched source. |
+| `register-cloud` | sources | Register a cloud URL as a watched source. |
+| `register` | sources | List, sync, or remove registered sources. |
 | `workspace` | workspace | Multi-project workspace operations. |
 | `export-c-deps` | build | Regenerate `.novium-cdeps.json`. |
 | `lock` | lockfile | Deterministic lockfile utilities. |
@@ -167,19 +181,61 @@ add leaves `novium.json` byte-for-byte unchanged.
 
 ```
 nupm add <package-spec> [--no-source] [--jobs N] [--dry-run] [--json]
-        [--offline] [--require-signature] [--publisher-key B64]
+        [--offline] [--yes|-y] [--interactive|-I] [--missing-only]
+        [--to PATH] [--from-file FILE] [--reinstall]
+        [--require-signature] [--publisher-key B64]
 ```
 
 | Argument / option | Description |
 | --- | --- |
-| `package-spec` | `[kind:]name[@version]`, e.g. `cabi:runtime@1.0.0` or `math@^1.0`. |
+| `package-spec` | `[kind:]name[@version]`, a URL (`http://`, `https://`, `file://`), or `[kind:]name[@version]`. e.g. `cabi:runtime@1.0.0`, `math@^1.0`, or `https://example.com/pkg.nupkg`. |
 | `--no-source` | Never build from source (binaries/wheels only). |
 | `--jobs N` | Parallel fetch workers (default 8). |
 | `--dry-run` | Resolve and print the plan without changing anything. |
 | `--json` | Machine-readable JSON (with `--dry-run`). |
 | `--offline` | Never touch the network; use the local cache only. |
+| `--yes`, `-y` | Automatically install the closest suggested correction when a package is mistyped or missing, without prompting. |
+| `--interactive`, `-I` | Show the resolved plan and ask for confirmation before installing. Prompts on typo corrections even without a TTY. |
+| `--missing-only` | Skip packages already in the local cache; only fetch what's missing. |
+| `--to PATH` | Install packages into `PATH/.novium/` instead of the default project store. Manifest and lockfile stay in the project directory. |
+| `--from-file FILE` | Install multiple package specs, one per line, from this file. Lines starting with `#` are ignored. |
+| `--reinstall` | Force re-download and re-install, bypassing the cache. |
 | `--require-signature` | Refuse to install from an unsigned/untrusted registry. |
 | `--publisher-key B64` | Pin an out-of-band Ed25519 public key. |
+
+**Install from a URL.** `package-spec` can be a direct URL to a `.nupkg`
+archive. NUPM downloads it, reads its metadata, and installs it:
+
+```
+nupm add https://example.com/packages/math-1.0.0.nupkg
+nupm add file:///C:/Downloads/pkg.nupkg
+```
+
+If you mistype a package (`nupm add maths`) NUPM looks up close matches in the
+registry/local cache and asks "Did you mean 'math'? Install it instead?" —
+answer `y` (or pass `--yes`) and NUPM installs the corrected name and records
+only that name in `novium.json`. If nothing is close enough, NUPM prints the
+closest match and the command to run manually (`nupm install <name>` /
+`nupm add <name>`).
+
+Version conflicts are explained with the competing requirements and available
+versions, so you know exactly which constraint to relax.
+
+Every download is retried up to 3 times with backoff, so a flaky network or
+registry ("ps acting up") won't fail a correctly-named package.
+
+After every successful install, NUPM materializes `.novium/env/` which
+prepends each installed package's `bin`/`Scripts` directory onto `PATH`. The
+activation command for your detected shell is shown first:
+
+```
+Installed software is available on PATH (.novium/env):
+  ...\.novium\packages\math\1.0.0\bin
+Activate the environment to use it on PATH:
+  cmd.exe:     ...\.novium\env\activate.cmd   (detected shell)
+  PowerShell:  . ...\.novium\env\activate.ps1
+  bash:        . ...\.novium/env/activate.sh
+```
 
 ### `nupm remove`
 
@@ -199,7 +255,9 @@ lockfile.
 
 ```
 nupm install [--no-source] [--jobs N] [--dry-run] [--json] [--offline]
-             [--frozen] [--require-signature] [--publisher-key B64]
+             [--frozen] [--yes|-y] [--interactive|-I] [--missing-only]
+             [--to PATH] [--from-file FILE] [--reinstall]
+             [--require-signature] [--publisher-key B64]
 ```
 
 | Option | Description |
@@ -208,10 +266,41 @@ nupm install [--no-source] [--jobs N] [--dry-run] [--json] [--offline]
 | `--offline` | Never touch the network; only the local cache is consulted, failing loudly on a cache miss. |
 | `--dry-run` / `--json` | Print the resolved plan without installing. |
 | `--no-source` / `--jobs N` | Disable source builds / set parallel fetchers. |
+| `--yes`, `-y` | Automatically install the closest suggested correction when a package is mistyped or missing, without prompting. |
+| `--interactive`, `-I` | Show the resolved plan and ask for confirmation before installing. |
+| `--missing-only` | Skip packages already in the local cache; only fetch what's missing. |
+| `--to PATH` | Install packages into `PATH/.novium/` instead of the default project store. |
+| `--from-file FILE` | Install multiple package specs, one per line, from this file. |
+| `--reinstall` | Force re-download and re-install, bypassing the cache. |
 
 `--frozen --offline` together give a fully hermetic, reproducible install. Both
 flags also honour the `NOVIUM_FROZEN` / `NOVIUM_OFFLINE` environment variables
 (`1`/`true`/`yes`).
+
+**Typo recovery.** When resolution fails because a package is missing or
+misspelled, NUPM prints the error plus the closest match and the command to
+run:
+
+```
+Package 'maths' not found ... Did you mean 'math'?
+Do you wanna install this with the command: nupm install math
+```
+
+On a TTY it prompts to install the match; pass `--yes` to skip the prompt. The
+mistyped name is never written to `novium.json`.
+
+**PATH.** After every successful install (and on lockfile cache-hits) NUPM
+materializes `.novium/env/`, which prepends each installed package's `bin` /
+`Scripts` directory onto `PATH`. The activation command for your detected
+shell is shown first, followed by the alternatives:
+
+```
+cmd.exe:     .novium\env\activate.cmd   (detected shell)
+PowerShell:  . .novium\env\activate.ps1
+bash:        . .novium/env/activate.sh
+```
+
+Then every installed tool is on `PATH` for that shell.
 
 ### `nupm sync`
 
@@ -239,10 +328,11 @@ nupm upgrade [package] [--no-source] [--jobs N] [--dry-run] [--json] [--offline]
 ### `nupm list`
 
 ```
-nupm list [--kind KIND]
+nupm list [--kind KIND] [--profile PROFILE] [--json]
 ```
 
-List locked packages (kind, name, version, source).
+List locked packages (kind, name, version, source). `--json` emits
+machine-readable JSON.
 
 ### `nupm search`
 
@@ -275,12 +365,14 @@ non-zero if the package is not required.
 ### `nupm info`
 
 ```
-nupm info <package>
+nupm info <package> [--registry URL]
 ```
 
 Show details for a cached package (kind, version, path, checksum, description,
 license, dependencies). Falls back to the project lockfile entry if not cached.
-Exits non-zero if not found.
+With `--registry`, looks the package up in a remote/local registry index
+instead, showing available versions and the latest. Exits non-zero if not
+found.
 
 ### `nupm outdated`
 
@@ -423,6 +515,91 @@ unknown publisher (rotation can never silently bootstrap trust).
 
 ---
 
+## Maintenance
+
+### `nupm fix`
+
+Diagnose and auto-repair common project issues: manifest/lockfile drift,
+missing environment activation scripts, and stale resolution cache.
+
+```
+nupm fix [--path DIR] [--yes|-y]
+```
+
+| Option | Description |
+| --- | --- |
+| `--path DIR` | Project directory (default: `.`). |
+| `--yes`, `-y` | Apply all fixes without prompting. |
+
+Without `--yes`, NUPM lists the issues found and asks for confirmation before
+applying them.
+
+### `nupm rollback`
+
+Revert to the previous install snapshot. On every successful install, NUPM
+saves `novium.lock.json` and `novium.json` to `.novium/lockfile.prev.json` and
+`.novium/manifest.prev.json`. `rollback` restores them and re-installs to
+match.
+
+```
+nupm rollback [--path DIR] [--yes|-y]
+```
+
+| Option | Description |
+| --- | --- |
+| `--path DIR` | Project directory (default: `.`). |
+| `--yes`, `-y` | Apply rollback without prompting. |
+
+### `nupm reinstall`
+
+Force re-download and re-install all locked packages, bypassing the cache.
+Useful when a package was corrupted or you want a clean reinstall from the
+lockfile.
+
+```
+nupm reinstall [--path DIR] [--registry URL] [install flags]
+```
+
+`reinstall` accepts all `nupm install` flags (`--offline`, `--no-source`,
+`--jobs`, etc.).
+
+### `nupm bundle`
+
+Manage named bundles — groups of packages installed together. Bundles are
+stored in `.novium/bundles/<name>.json` and can contain any package spec,
+including URLs.
+
+```
+nupm bundle create <name> <spec>... [--force]
+nupm bundle list [--path DIR]
+nupm bundle install <name> [--path DIR] [install flags]
+nupm bundle remove <name> [--path DIR] [--yes|-y]
+```
+
+| Command | Description |
+| --- | --- |
+| `create <name> <spec>...` | Create a bundle with the given package specs. Use `--force` to overwrite. |
+| `list` | List all bundles and their packages. |
+| `install <name>` | Install every package spec in the bundle. Accepts install flags. |
+| `remove <name>` | Remove a bundle. Pass `--yes` to skip confirmation. |
+
+Example:
+
+```
+# Create a bundle with a URL and a registry package
+nupm bundle create webstack \
+    https://example.com/packages/runtime-2.0.0.nupkg \
+    math@^1.0
+
+# Install everything from the bundle
+nupm bundle install webstack
+
+# List all bundles
+nupm bundle list
+```
+
+---
+
 ## Downloader
 
 ### `nupm fetch` (alias `download`)
@@ -497,6 +674,114 @@ Publish a package to a registry (global `--registry`, default
 `~/.novium/local-registry`). `--key` signs the archive; `--publisher` requires
 `--key`.
 
+### `nupm prune`
+
+Remove packages from the lockfile and store that are no longer required by
+`novium.json` (like `npm prune` or `cargo remove --unused`).
+
+```
+nupm prune [--path DIR] [--dry-run] [--yes|-y] [--json]
+```
+
+| Option | Description |
+|--------|-------------|
+| `--path DIR` | Project directory (default: `.`) |
+| `--dry-run` | Report what would be pruned without removing anything |
+| `--yes`, `-y` | Apply prune without prompting |
+| `--json` | Emit machine-readable JSON |
+
+### `nupm config`
+
+Get, set, or list NUPM configuration values. Config is resolved in priority
+order: CLI flags / env vars > `NOVIUM_CONFIG` env var > `./nupm.conf`
+(project-local) > `~/.config/nupm/nupm.conf` (XDG) >
+`~/.novium/nupm.conf` (legacy).
+
+```
+nupm config list [--json]
+nupm config get <key>
+nupm config set <key> <value>
+```
+
+Known keys: `registry`, `jobs`, `graceful`, `cache_dir`, `offline`,
+`require_signature`, `publisher_key`.
+
+### `nupm export`
+
+Export a project's manifest, lockfile, and every locked package under
+`.novium/` into a portable tarball for air-gapped or offline deployment.
+
+```
+nupm export [--path DIR] [--out FILE] [--dry-run] [--json]
+```
+
+On the target machine, restore with `nupm import <archive>`.
+
+### `nupm import`
+
+Import a project export tarball created by `nupm export`. Restores
+`novium.json`, `novium.lock.json`, and all locked packages into the project
+directory, then runs `nupm install` to materialize the environment.
+
+```
+nupm import <archive> [--path DIR] [--registry URL] [--dry-run] [--json]
+```
+
+### `nupm git`
+
+Cooperate with git: manage `.gitignore`, initialize a repository, and check
+the tracking status of Novium files.
+
+```
+nupm git ignore [--path DIR]
+nupm git status [--path DIR]
+nupm git init [--path DIR]
+```
+
+| Action | Description |
+|--------|-------------|
+| `ignore` | Append Novium entries (`.novium/`, `vendor/`, `dist/`, `*.nupkg`) to `.gitignore` so generated artifacts stay out of version control. |
+| `status` | Show whether `novium.json`, `novium.lock.json`, `.novium/`, `vendor/`, and `dist/` are tracked, ignored, or untracked in the current git repository. |
+| `init` | `git init` the project (if not already a repo), add Novium `.gitignore` entries, and commit `novium.json` + `.gitignore`. |
+
+It is good practice to commit `novium.json` and `novium.lock.json`, and to
+ignore `.novium/` (the local package store), `vendor/`, and `dist/`.
+
+### `nupm runtime`
+
+Version manager for Novium runtime toolchains (novium-lang, novium-runtime,
+novium-compiler, novium-emulator). Runtimes are versioned, content-addressed,
+and one is marked active so `nupm r` / `nupm b` resolve against it.
+
+```
+nupm runtime install <name>@<version> <path|url> [--kind KIND] [--active]
+nupm runtime list [--active]
+nupm runtime use <name>@<version> [--kind KIND]
+nupm runtime current
+nupm runtime remove <name>@<version> [--kind KIND]
+```
+
+| Action | Description |
+|--------|-------------|
+| `install` | Copy a local runtime directory or download a URL archive into `~/.novium/runtimes/<kind>/<name>/<version>`. |
+| `list` | List installed runtimes; `*` marks the active one. |
+| `use` | Set the active runtime. |
+| `current` | Show the active runtime, its checksum, and install time. |
+| `remove` | Uninstall a runtime and clear the active marker if needed. |
+
+### `nupm x`
+
+Run a package one-off without installing it to the project or touching
+`novium.json` / `novium.lock.json`. The package is resolved and fetched into a
+temporary directory, then its entrypoint is executed with the supplied args.
+
+```
+nupm x <package-spec> [<args>...] [--registry URL]
+```
+
+Useful for trying a package, running a code generator, or executing a CLI tool
+without adding a dependency.
+
 ### `nupm serve`
 
 ```
@@ -514,7 +799,7 @@ Run the embedded HTTP registry over `DIR` (default
 
 ```
 nupm cache list   [--kind KIND]
-nupm cache clean
+nupm cache clean   [--dry-run] [--all]
 nupm cache verify  [--kind KIND]
 nupm cache objects
 nupm cache gc     [--dry-run]
@@ -525,12 +810,73 @@ nupm cache import FILE
 | Action | Description |
 | --- | --- |
 | `list` | List cached packages (`--kind` filters). |
-| `clean` | Empty the global cache. |
+| `clean` | Empty the global cache. `--dry-run` previews without deleting; `--all` also removes downloaded archives and content objects. |
 | `verify` | Re-hash every cached package **and** every content-addressed object; exits non-zero on corruption. |
 | `objects` | Show content-addressed store stats (object count + size, hardlink-shared). |
 | `gc` | Mark-and-sweep unreferenced objects and incomplete temp fetches; `--dry-run` previews. |
 | `export` | Write a portable gzip tar of the package + object stores to `--out` (share or cache a warm cache). |
 | `import` | Merge an exported archive into the cache (confined to the package/object stores; unsafe members are rejected). |
+
+---
+
+## Registered sources (live sync)
+
+A *registered source* is a local file/directory (`--register-local`) or a cloud URL
+(`--register-cloud`) that NUPM watches by content checksum. When the source
+changes, `nupm register sync` re-installs it into every project that uses it, so
+an edit to one file propagates everywhere it is referenced.
+
+Registrations are stored in `~/.novium/registered-sources.json` (overridable via
+`NOVIUM_REGISTRATIONS_DIR`).
+
+### `nupm register-local <name> <path>`
+
+Register a local file or directory as a watched source under ``name``. Computes
+the initial content checksum so future edits can be detected.
+
+```
+nupm register-local mylib /home/user/libs/mylib
+```
+
+### `nupm register-cloud <name> <url>`
+
+Register a cloud URL (HTTP/HTTPS) as a watched source under ``name``. The
+artifact is downloaded and checksummed at registration time.
+
+```
+nupm register-cloud runtime https://example.com/packages/runtime-2.0.0.nupkg
+```
+
+### `nupm register <list|sync|remove>`
+
+Manage registered sources:
+
+* `list` — show every registered source, its kind, target, checksum, and how
+  many projects use it.
+* `sync` — for each registered source whose content changed since it was last
+  synced, re-install it into all projects that use it, then record the new
+  checksum. Exits non-zero if any source failed to propagate.
+* `remove <name>` — drop a registered source.
+
+```
+nupm register list
+nupm register sync
+nupm register remove mylib
+```
+
+### How it works
+
+1. `nupm register-local <name> <path>` (or `register-cloud`) records the source
+   and its baseline checksum.
+2. `nupm add <name>` installs from the live source and records that the project
+   uses it (the manifest dependency stores `source` pointing at the live path/URL).
+3. On every `nupm install`, NUPM evicts and reinstalls any registered source
+   whose checksum changed, so the current project picks up the edit immediately.
+4. `nupm register sync` propagates the change to **all** projects that use the
+   source — this is what makes an edit "update everywhere".
+
+Because the source is content-addressed and checksummed, unchanged sources are
+never reinstalled, and sync is a no-op when nothing changed.
 
 ---
 

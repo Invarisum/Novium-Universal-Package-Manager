@@ -11,6 +11,18 @@ dist/
 .ruff_cache/
 # Local package-manager state (installed packages, registries under test)
 .novium/
+# Per-project isolated environment (materialized on install: activate scripts)
+.novium/env/
+# Per-project resolution cache (auto-regenerated)
+.novium/resolution-cache/
+# Per-project named bundles (auto-regenerated from bundle files)
+.novium/bundles/
+# Download staging artifacts from package fetches
+*.download
+*.download.part
+*.download.part.meta
+# Package archives
+*.nupkg
 # Editor and OS noise
 .vscode/
 .idea/

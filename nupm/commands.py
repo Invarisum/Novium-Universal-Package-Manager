@@ -8,11 +8,13 @@ from __future__ import annotations
 import argparse
 import contextlib
 import difflib
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -41,12 +43,14 @@ from .profiles import (
 )
 from .registry import PackageRegistry, RegistrySignatureError
 from .resolver import ResolvedNode
+from .security import safe_join
 from .suggestions import (
     candidate_names,
     prompt_install_correction,
     suggest_corrections,
 )
 from .workspace import WorkspaceManager
+from .register import list_sources, register_source, remove_source, sync_sources
 
 
 def cmd_init(args: argparse.Namespace) -> int:
@@ -1125,8 +1129,9 @@ def cmd_list(args: argparse.Namespace) -> int:
 
     m = NoviumManifest.load(p_dir)
     profile_filter = getattr(args, "profile", "") or ""
+    json_out = bool(getattr(args, "json", False))
 
-    print(f"Locked packages in {p_dir.name} (lockfile v{lock.version}):")
+    rows: list[dict[str, Any]] = []
     for name, entry in sorted(lock.packages.items()):
         if args.kind and entry.kind != args.kind:
             continue
@@ -1135,7 +1140,27 @@ def cmd_list(args: argparse.Namespace) -> int:
             if dep_profile != profile_filter:
                 continue
         tag = f" [{m.profile_dependencies.get(name, '-')}]" if m.profile_dependencies.get(name) else ""
+        row = {
+            "kind": entry.kind,
+            "name": name,
+            "version": str(entry.version),
+            "source": entry.source or "local",
+            "profile": m.profile_dependencies.get(name, ""),
+        }
+        rows.append(row)
+        if json_out:
+            continue
         print(f"  - [{entry.kind}] {name} v{entry.version}{tag} (source: {entry.source or 'local'})")
+
+    if json_out:
+        print(json.dumps({
+            "project": p_dir.name,
+            "lockfile_version": lock.version,
+            "count": len(rows),
+            "packages": rows,
+        }, indent=2, sort_keys=True))
+    else:
+        print(f"Locked packages in {p_dir.name} (lockfile v{lock.version}): {len(rows)} package(s).")
     return 0
 
 
@@ -1245,6 +1270,292 @@ def cmd_vendor(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_prune(args: argparse.Namespace) -> int:
+    """Remove packages from the lockfile and store that are no longer
+    required by novium.json (like `npm prune` / `cargo remove --unused`)."""
+    p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+    dry_run = bool(getattr(args, "dry_run", False))
+    yes = bool(getattr(args, "yes", False))
+    json_out = bool(getattr(args, "json", False))
+
+    manifest = NoviumManifest.load(p_dir)
+    lock = Lockfile.load(p_dir)
+    if not lock or not lock.packages:
+        if json_out:
+            print(json.dumps({"pruned": [], "kept": 0, "dryRun": dry_run},
+                             indent=2, sort_keys=True))
+        print("No packages locked. Nothing to prune.")
+        return 0
+
+    required: set[str] = set()
+    for spec in manifest.all_dependencies():
+        required.add(spec.name)
+
+    cache = PackageCache()
+    pruned: list[dict[str, str]] = []
+    kept = 0
+    for key, entry in sorted(lock.packages.items()):
+        name = entry.name
+        if name in required:
+            kept += 1
+            continue
+        label = f"{entry.kind}:{name}@{entry.version}"
+        if dry_run:
+            pruned.append({"key": key, "name": name, "kind": entry.kind,
+                           "version": str(entry.version), "status": "would-prune"})
+            if not json_out:
+                print(f"  [would] prune {label}")
+            continue
+        # Remove from project store.
+        from .cache import local_store_dir
+        proj_store = local_store_dir(p_dir, entry.kind, name, str(entry.version))
+        if proj_store.is_dir():
+            shutil.rmtree(proj_store, ignore_errors=True)
+        # Remove from global cache too.
+        cache_dir = cache.package_path(name, str(entry.version), entry.kind)
+        if cache_dir.is_dir():
+            shutil.rmtree(cache_dir, ignore_errors=True)
+        # Remove from lockfile.
+        del lock.packages[key]
+        pruned.append({"key": key, "name": name, "kind": entry.kind,
+                       "version": str(entry.version), "status": "pruned"})
+        if not json_out:
+            print(f"  [ok] pruned {label}")
+
+    if dry_run:
+        if json_out:
+            print(json.dumps({"pruned": pruned, "kept": kept, "dryRun": True},
+                             indent=2, sort_keys=True))
+        else:
+            print(f"Prune dry-run: {len(pruned)} package(s) would be removed, "
+                  f"{kept} kept.")
+        return 0
+
+    lock.save(p_dir)
+    try:
+        _materialize_environment(p_dir, json_out=json_out)
+    except Exception:
+        pass
+
+    if json_out:
+        print(json.dumps({"pruned": pruned, "kept": kept, "dryRun": False},
+                         indent=2, sort_keys=True))
+    else:
+        print(f"Pruned {len(pruned)} package(s), {kept} kept.")
+    return 0
+
+
+def cmd_config(args: argparse.Namespace) -> int:
+    """Get, set, or list NUPM configuration values.
+
+    Config is read from (in priority order):
+      1. CLI flags / env vars
+      2. ``NOVIUM_CONFIG`` env var (explicit path)
+      3. ``./nupm.conf`` (project-local)
+      4. ``~/.config/nupm/nupm.conf`` (XDG)
+      5. ``~/.novium/nupm.conf`` (legacy)
+    """
+    from .config import DEFAULTS, _candidate_paths, load_config
+
+    action = args.action
+    cfg = load_config()
+
+    if action == "list":
+        json_out = bool(getattr(args, "json", False))
+        if json_out:
+            print(json.dumps(dict(sorted(cfg.items())), indent=2, sort_keys=True))
+            return 0
+        print("NUPM configuration (effective values):")
+        for key in sorted(cfg):
+            print(f"  {key} = {cfg[key]!r}")
+        print("\nConfig file candidates (first existing wins):")
+        for path in _candidate_paths():
+            marker = " (exists)" if path.is_file() else ""
+            print(f"  {path}{marker}")
+        return 0
+
+    if action == "get":
+        key = args.key
+        if key not in DEFAULTS:
+            print(f"nupm config get: unknown key '{key}'. "
+                  f"Known keys: {', '.join(sorted(DEFAULTS))}", file=sys.stderr)
+            return 2
+        print(cfg.get(key, DEFAULTS[key]))
+        return 0
+
+    if action == "set":
+        key = args.key
+        value = args.value
+        if key not in DEFAULTS:
+            print(f"nupm config set: unknown key '{key}'. "
+                  f"Known keys: {', '.join(sorted(DEFAULTS))}", file=sys.stderr)
+            return 2
+        # Determine target config file: project-local ./nupm.conf, else
+        # XDG ~/.config/nupm/nupm.conf, else legacy ~/.novium/nupm.conf.
+        target = Path.cwd() / "nupm.conf"
+        if not target.parent.is_dir():
+            target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.is_file():
+            xdg = Path.home() / ".config" / "nupm" / "nupm.conf"
+            legacy = Path.home() / ".novium" / "nupm.conf"
+            target = xdg if xdg.parent.is_dir() or True else legacy
+            target.parent.mkdir(parents=True, exist_ok=True)
+        # Coerce value to match the default's type when possible.
+        default = DEFAULTS[key]
+        if isinstance(default, bool):
+            toml_value = "true" if str(value).strip().lower() in ("1", "true", "yes", "on") else "false"
+        elif isinstance(default, int):
+            toml_value = str(value)
+        else:
+            toml_value = f'"{value}"'
+        line = f"{key} = {toml_value}\n"
+        # Rewrite the file, replacing any existing line for this key.
+        existing = ""
+        if target.is_file():
+            existing = target.read_text(encoding="utf-8")
+        lines = existing.splitlines() if existing else []
+        out_lines: list[str] = []
+        replaced = False
+        for ln in lines:
+            stripped = ln.strip()
+            if stripped and not stripped.startswith("#") and "=" in stripped:
+                k = stripped.split("=", 1)[0].strip()
+                if k == key:
+                    out_lines.append(line.rstrip("\n"))
+                    replaced = True
+                    continue
+            out_lines.append(ln)
+        if not replaced:
+            out_lines.append(line.rstrip("\n"))
+        target.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+        print(f"nupm config: set {key} = {value!r} in {target}")
+        return 0
+
+    print(f"nupm config: unknown action '{action}'.", file=sys.stderr)
+    return 2
+
+
+def _project_tarball_members(p_dir: Path) -> list[tuple[str, Path]]:
+    """Collect files to include in a project export tarball."""
+    members: list[tuple[str, Path]] = []
+    for rel in ("novium.json", "novium.lock.json"):
+        f = p_dir / rel
+        if f.is_file():
+            members.append((rel, f))
+    novium_dir = p_dir / ".novium"
+    if novium_dir.is_dir():
+        for f in sorted(novium_dir.rglob("*")):
+            if f.is_file():
+                rel = f.relative_to(p_dir).as_posix()
+                members.append((rel, f))
+    return members
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    """Export a project's manifest, lockfile, and locked packages into a
+    portable tarball for air-gapped / offline deployment.
+
+    The tarball contains novium.json, novium.lock.json, and every package
+    currently installed under .novium/. On the target machine, run
+    `nupm import <archive>` to restore everything.
+    """
+    p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+    out = Path(args.out or p_dir / "novium-export.tar.gz")
+    dry_run = bool(getattr(args, "dry_run", False))
+    json_out = bool(getattr(args, "json", False))
+
+    lock = Lockfile.load(p_dir)
+    if not lock or not lock.packages:
+        print("No packages locked. Run `nupm install` first.", file=sys.stderr)
+        return 1
+
+    members = _project_tarball_members(p_dir)
+    if not dry_run:
+        out.parent.mkdir(parents=True, exist_ok=True)
+
+    exported: list[dict[str, str]] = []
+    if dry_run:
+        for rel, f in members:
+            exported.append({"path": rel, "size": str(f.stat().st_size)})
+            if not json_out:
+                print(f"  [would] {rel}")
+    else:
+        import os as _os
+        mode = "w:gz"
+        with tarfile.open(out, mode) as tar:
+            for rel, f in members:
+                tar.add(f, arcname=rel)
+                exported.append({"path": rel, "size": str(f.stat().st_size)})
+                if not json_out:
+                    print(f"  [ok] {rel}")
+
+    if json_out:
+        print(json.dumps({"archive": str(out), "count": len(exported),
+                          "files": exported, "dryRun": dry_run},
+                         indent=2, sort_keys=True))
+    else:
+        print(f"Exported {len(exported)} file(s) to {out}")
+    return 0
+
+
+def cmd_import(args: argparse.Namespace) -> int:
+    """Import a project export tarball created by `nupm export`.
+
+    Restores novium.json, novium.lock.json, and all locked packages into
+    the current project directory, then runs `nupm install` to ensure the
+    environment is materialized.
+    """
+    p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+    src = args.file
+    if not src:
+        print("nupm import: archive path required.",
+              file=sys.stderr)
+        return 2
+    src_path = Path(src)
+    if not src_path.is_file():
+        print(f"nupm import: archive not found: {src_path}", file=sys.stderr)
+        return 1
+
+    json_out = bool(getattr(args, "json", False))
+    dry_run = bool(getattr(args, "dry_run", False))
+
+    import tarfile as _tarfile
+    with _tarfile.open(src_path, "r:*") as tar:
+        members = tar.getmembers()
+        # Safety: reject absolute paths and path traversal.
+        safe_members = []
+        for m in members:
+            name = m.name.replace("\\", "/")
+            parts = [p for p in name.split("/") if p not in ("", ".")]
+            if not parts or ".." in parts or m.issym() or m.islnk():
+                if not json_out:
+                    print(f"nupm import: rejecting unsafe archive member: {m.name}",
+                          file=sys.stderr)
+                return 1
+            safe_members.append(m)
+
+        if dry_run:
+            if json_out:
+                print(json.dumps({"archive": str(src_path),
+                                  "members": [m.name for m in safe_members],
+                                  "dryRun": True}, indent=2, sort_keys=True))
+            else:
+                print(f"Import dry-run: {len(safe_members)} member(s) in {src_path}")
+                for m in safe_members:
+                    print(f"  [would] {m.name}")
+            return 0
+
+        tar.extractall(p_dir, filter="data")
+
+    if not json_out:
+        print(f"Imported {len(safe_members)} member(s) from {src_path} into {p_dir}")
+
+    # Re-run install so the environment is materialized against the restored
+    # manifest/lockfile.
+    from .install import execute_install
+    return execute_install(p_dir, registry_url=getattr(args, "registry", "") or "")
+
+
 def cmd_cache(args: argparse.Namespace) -> int:
     cache = PackageCache()
     if args.action == "list":
@@ -1269,8 +1580,9 @@ def cmd_cache(args: argparse.Namespace) -> int:
         if result["tmp_removed"]:
             print(f"  cleared {result['tmp_removed']} incomplete temp object(s)")
     elif args.action == "clean":
-        count = cache.clean()
-        print(f"Cleaned {count} item(s) from global cache.")
+        count = cache.clean(dry_run=getattr(args, "dry_run", False), all=getattr(args, "all", False))
+        verb = "would clean" if getattr(args, "dry_run", False) else "cleaned"
+        print(f"{verb.capitalize()} {count} item(s) from global cache.")
     elif args.action == "export":
         from .platform_tag import host_platform
 
@@ -1896,6 +2208,39 @@ def cmd_info(args: argparse.Namespace) -> int:
             print(f"    Advisory:     none known")
         return 0
 
+    # --registry: look the package up in the remote/local registry index.
+    registry_url = getattr(args, "registry", "") or ""
+    if registry_url:
+        try:
+            registry = PackageRegistry(registry_url)
+            versions = registry.get_package_versions(name)
+        except Exception as exc:
+            print(f"nupm info: could not query registry {registry_url!r}: {exc}",
+                  file=sys.stderr)
+            return 1
+        if not versions:
+            print(f"Package '{name}' not found in registry {registry_url}.", file=sys.stderr)
+            return 1
+        latest_ver = max((SemVer.parse(v) for v in versions if SemVer.try_parse(v)),
+                         default=None)
+        print(f"Package (registry {registry_url}): {name}")
+        print(f"  Versions: {', '.join(sorted(versions, key=lambda v: str(SemVer.try_parse(v) or '0.0.0'), reverse=True))}")
+        if latest_ver:
+            print(f"  Latest:   {latest_ver}")
+        for ver, meta in sorted(versions.items()):
+            if not isinstance(meta, dict):
+                continue
+            print(f"  {ver}:")
+            if meta.get("kind"):
+                print(f"    Kind:        {meta['kind']}")
+            if meta.get("description"):
+                print(f"    Description: {meta['description']}")
+            if meta.get("dependencies"):
+                print("    Dependencies:")
+                for d_name, d_req in meta["dependencies"].items():
+                    print(f"      - {d_name} ({d_req})")
+        return 0
+
     # Fallback to project lockfile (kind-aware keys first, plain name second)
     lock = Lockfile.load(Path.cwd())
     if lock:
@@ -2083,6 +2428,328 @@ def cmd_clean(args: argparse.Namespace) -> int:
     else:
         print("Nothing to clean.")
     return 0
+
+
+GIT_IGNORE_ENTRIES: list[str] = [
+    "# Novium Universal Package Manager",
+    ".novium/",
+    "vendor/",
+    "dist/",
+    "*.nupkg",
+    "",
+]
+
+
+def cmd_git(args: argparse.Namespace) -> int:
+    """Git cooperation: manage .gitignore and check tracking status.
+
+    Helps keep generated Novium artifacts out of version control while
+    tracking the manifest and lockfile.
+    """
+    import subprocess as _subprocess
+
+    action = args.action
+    p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+    gitignore = p_dir / ".gitignore"
+
+    if action == "ignore":
+        existing = ""
+        if gitignore.is_file():
+            existing = gitignore.read_text(encoding="utf-8")
+        if "# Novium Universal Package Manager" in existing:
+            print(f"nupm git ignore: .gitignore already contains Novium entries.")
+            return 0
+        with gitignore.open("a", encoding="utf-8") as fh:
+            if existing and not existing.endswith("\n"):
+                fh.write("\n")
+            fh.write("\n".join(GIT_IGNORE_ENTRIES))
+        print(f"nupm git ignore: added Novium entries to {gitignore}")
+        return 0
+
+    if action == "status":
+        try:
+            _subprocess.run(["git", "--version"], capture_output=True, check=True)
+        except (FileNotFoundError, _subprocess.CalledProcessError):
+            print("nupm git status: git not available.", file=sys.stderr)
+            return 1
+        result = _subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, cwd=p_dir)
+        if result.returncode != 0:
+            print(f"nupm git status: not a git repository in {p_dir}", file=sys.stderr)
+            return 1
+        print(f"Git root: {result.stdout.strip()}")
+        for rel in ("novium.json", "novium.lock.json", ".novium/", "vendor/", "dist/"):
+            target = p_dir / rel
+            if not target.exists():
+                print(f"  {rel}: (not present)")
+                continue
+            ignored = _subprocess.run(
+                ["git", "check-ignore", rel], capture_output=True, text=True, cwd=p_dir
+            ).returncode == 0
+            tracked = _subprocess.run(
+                ["git", "ls-files", "--error-unmatch", rel], capture_output=True,
+                text=True, cwd=p_dir
+            ).returncode == 0
+            status = "tracked" if tracked else ("ignored" if ignored else "untracked")
+            print(f"  {rel}: {status}")
+        return 0
+
+    if action == "init":
+        result = _subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"],
+            capture_output=True, text=True, cwd=p_dir)
+        if result.returncode != 0:
+            _subprocess.run(["git", "init"], cwd=p_dir, check=True)
+            print(f"nupm git init: initialized git repository in {p_dir}")
+        else:
+            print(f"nupm git init: git repository already exists in {p_dir}")
+
+        existing = ""
+        if gitignore.is_file():
+            existing = gitignore.read_text(encoding="utf-8")
+        if "# Novium Universal Package Manager" not in existing:
+            with gitignore.open("a", encoding="utf-8") as fh:
+                if existing and not existing.endswith("\n"):
+                    fh.write("\n")
+                fh.write("\n".join(GIT_IGNORE_ENTRIES))
+            print(f"nupm git ignore: added Novium entries to {gitignore}")
+
+        manifest = p_dir / "novium.json"
+        if manifest.is_file():
+            _subprocess.run(["git", "add", str(manifest)], cwd=p_dir, check=True)
+            _subprocess.run(["git", "add", str(gitignore)], cwd=p_dir, check=True)
+            commit = _subprocess.run(
+                ["git", "commit", "-m", "chore(nupm): add novium.json and .gitignore"],
+                cwd=p_dir, capture_output=True, text=True)
+            if commit.returncode == 0:
+                print("nupm git init: committed novium.json and .gitignore")
+            else:
+                print(f"nupm git init: commit skipped ({commit.stderr.strip()})")
+        return 0
+
+    print(f"nupm git: unknown action '{action}'.", file=sys.stderr)
+    return 2
+
+
+def cmd_runtime(args: argparse.Namespace) -> int:
+    """Manage Novium runtime toolchains (version manager).
+
+    Install, list, switch, and query Novium runtimes (novium-lang,
+    novium-runtime, novium-compiler, novium-emulator) versioned alongside NUPM.
+    """
+    from .runtime import (
+        get_active_runtime,
+        install_runtime,
+        list_runtimes,
+        remove_runtime,
+        runtime_checksum,
+        use_runtime,
+    )
+
+    action = args.action
+    if action == "install":
+        name = args.name
+        version = args.version
+        source = args.source
+        kind = args.kind
+        try:
+            entry = install_runtime(name, version, source, kind=kind,
+                                    set_active=bool(getattr(args, "active", False)))
+        except ValueError as exc:
+            print(f"nupm runtime install: {exc}", file=sys.stderr)
+            return 1
+        marker = " (active)" if entry.active else ""
+        print(f"Installed runtime {entry.kind}:{entry.name}@{entry.version}{marker} "
+              f"-> {entry.path}")
+        return 0
+
+    if action == "list":
+        active_only = bool(getattr(args, "active", False))
+        entries = list_runtimes(active_only=active_only)
+        if not entries:
+            print("No runtimes installed.")
+            print("  Install one with: nupm runtime install <name>@<version> <path|url>")
+            return 0
+        print("Installed runtimes:")
+        for e in entries:
+            mark = " * " if e.active else "   "
+            print(f"{mark}{e.kind}:{e.name}@{e.version} -> {e.path} "
+                  f"(checksum {e.checksum[:12]}...)")
+        return 0
+
+    if action == "use":
+        name = args.name
+        version = args.version
+        kind = args.kind
+        try:
+            entry = use_runtime(name, version, kind)
+        except ValueError as exc:
+            print(f"nupm runtime use: {exc}", file=sys.stderr)
+            return 1
+        print(f"Active runtime: {entry.kind}:{entry.name}@{entry.version} -> {entry.path}")
+        return 0
+
+    if action == "current":
+        entry = get_active_runtime()
+        if entry is None:
+            print("No active runtime.")
+            print("  Set one with: nupm runtime use <name>@<version>")
+            return 1
+        print(f"Active runtime: {entry.kind}:{entry.name}@{entry.version} -> {entry.path}")
+        print(f"  Checksum: {entry.checksum}")
+        print(f"  Installed: {entry.installed_at}")
+        return 0
+
+    if action == "remove":
+        name = args.name
+        version = args.version
+        kind = args.kind
+        if remove_runtime(name, version, kind):
+            print(f"Removed runtime {kind}:{name}@{version}.")
+            return 0
+        print(f"Runtime {kind}:{name}@{version} not installed.", file=sys.stderr)
+        return 1
+
+    print(f"nupm runtime: unknown action '{action}'.", file=sys.stderr)
+    return 2
+
+
+def cmd_x(args: argparse.Namespace) -> int:
+    """One-off execution: run a package without installing it to the project.
+
+    Resolves and fetches the package into a temporary cache location, then
+    executes its entrypoint with the supplied args. The project's novium.json
+    and lockfile are left untouched.
+    """
+    import os as _os
+    import subprocess as _subprocess
+    import tempfile as _tempfile
+
+    from .cache import local_store_dir
+    from .handlers import get_handler
+    from .install import (
+        _apply_dependency,
+        execute_install,
+        is_url_spec,
+        parse_package_spec,
+    )
+    from .lockfile import LockEntry, Lockfile
+    from .manifest import DependencySpec, NoviumManifest, SemVer
+    from .resolver import ResolvedNode
+
+    spec_str = args.package
+    extra = list(args.extra or [])
+
+    p_dir = Path.cwd()
+    cache = PackageCache()
+
+    name, req, kind = parse_package_spec(spec_str)
+
+    with _tempfile.TemporaryDirectory(prefix="nupm-x-") as td:
+        tmp_project = Path(td)
+        tmp_manifest = NoviumManifest(name="nupm-x-tmp", version="0.1.0")
+        tmp_manifest.save(tmp_project)
+
+        # Local directory: copy directly into the temp project store and lock it.
+        if req and Path(req).is_dir() and not is_url_spec(spec_str):
+            src = Path(req)
+            # Determine version from package metadata if present.
+            version = "*"
+            for meta_name in (".novium-package.json", "novium.json"):
+                mf = src / meta_name
+                if mf.is_file():
+                    try:
+                        meta = json.loads(mf.read_text(encoding="utf-8"))
+                        version = str(meta.get("version", version))
+                        break
+                    except Exception:
+                        pass
+            ver_dir = version if version != "*" else "0.0.0"
+            store_dir = safe_join(tmp_project, ".novium", "packages", name, ver_dir)
+            store_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(src, store_dir, dirs_exist_ok=True)
+            meta_path = store_dir / ".novium-package.json"
+            sv = SemVer.parse(version) if version != "*" else SemVer(0, 0, 0)
+            meta_path.write_text(
+                json.dumps({
+                    "name": name, "version": version,
+                    "kind": kind, "source": str(src), "checksum": "",
+                    "options": {"source": str(src)},
+                }, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            lock = Lockfile()
+            lock.packages[f"{kind}:{name}"] = LockEntry(
+                name=name, version=sv, kind=kind,
+                source=str(src), checksum="",
+                dependencies={}, options={"source": str(src)})
+            lock.save(tmp_project)
+            handler = get_handler(kind)
+            try:
+                handler.post_install(tmp_project, [
+                    ResolvedNode(name=name, version=sv,
+                                 kind=kind, source=str(src), checksum="",
+                                 dependencies={}, options={"source": str(src)})])
+            except Exception:
+                pass
+        else:
+            # Registry / URL spec: install normally into the temp project.
+            _apply_dependency(tmp_manifest, name, req, kind)
+            rc = execute_install(
+                tmp_project, registry_url=getattr(args, "registry", "") or "",
+                package_spec=spec_str, allow_source=True, jobs=8,
+                dry_run=False, json_out=False, frozen=False, offline=False,
+            )
+            if rc != 0:
+                return rc
+            lock = Lockfile.load(tmp_project)
+
+        entry = None
+        if lock:
+            entry = lock.packages.get(f"{kind}:{name}") or next(
+                (e for k, e in lock.packages.items()
+                 if k.split(":", 1)[-1] == name), None)
+        if entry is None:
+            print(f"nupm x: package '{name}' not found after install.", file=sys.stderr)
+            return 1
+
+        pkg_dir = cache.package_path(entry.name, entry.version, entry.kind)
+        if not pkg_dir.is_dir():
+            pkg_dir = local_store_dir(tmp_project, entry.kind, entry.name,
+                                      str(entry.version))
+
+        # Find an executable entrypoint.
+        entrypoint = None
+        for cand in ("run", "start", "main", entry.name,
+                     f"{entry.name}.exe", f"{entry.name}.cmd", f"{entry.name}.ps1",
+                     "index.nvm", "main.nvm", "index.nvi", "main.nvi"):
+            p = pkg_dir / cand
+            if p.is_file():
+                entrypoint = p
+                break
+        if entrypoint is None:
+            for f in sorted(pkg_dir.iterdir()):
+                if not f.is_file() or f.name == ".novium-package.json":
+                    continue
+                if _os.access(f, _os.X_OK):
+                    entrypoint = f
+                    break
+        if entrypoint is None:
+            print(f"nupm x: no executable entrypoint found in {pkg_dir}",
+                  file=sys.stderr)
+            return 1
+
+        env = _os.environ.copy()
+        env["PATH"] = str(pkg_dir / "bin") + _os.pathsep + env.get("PATH", "")
+        cmd = [str(entrypoint)] + extra
+        if entrypoint.suffix.lower() == ".py":
+            cmd = ["python", str(entrypoint)] + extra
+        try:
+            result = _subprocess.run(cmd, env=env, cwd=pkg_dir)
+        except FileNotFoundError as exc:
+            print(f"nupm x: could not execute {entrypoint}: {exc}", file=sys.stderr)
+            return 127
+        return result.returncode
 
 
 def cmd_update(args: argparse.Namespace) -> int:
@@ -2937,5 +3604,81 @@ def cmd_trust(args: argparse.Namespace) -> int:
         removed = store.remove_publisher(args.publisher)
         print(f"removed {args.publisher}" if removed else f"no pin for {args.publisher}")
         return 0
+    return 2
+
+
+def cmd_register_local(args: argparse.Namespace) -> int:
+    """Register a local file or directory as a watched source.
+
+    Once registered, ``nupm register sync`` re-installs it into every project
+    that uses it whenever the file changes.
+    """
+    try:
+        src = register_source(args.name, args.path, "local")
+    except ValueError as exc:
+        print(f"nupm register-local: {exc}", file=sys.stderr)
+        return 1
+    short = src.checksum[:12]
+    print(f"Registered local source '{src.name}' -> {src.source} "
+          f"(checksum {short}...).")
+    print("  Use `nupm add <name>` to depend on it, and `nupm register sync` "
+          "to propagate future changes.")
+    return 0
+
+
+def cmd_register_cloud(args: argparse.Namespace) -> int:
+    """Register a cloud URL as a watched source.
+
+    Once registered, ``nupm register sync`` re-installs it into every project
+    that uses it whenever the remote artifact changes.
+    """
+    try:
+        src = register_source(args.name, args.url, "cloud")
+    except ValueError as exc:
+        print(f"nupm register-cloud: {exc}", file=sys.stderr)
+        return 1
+    short = src.checksum[:12]
+    print(f"Registered cloud source '{src.name}' -> {src.source} "
+          f"(checksum {short}...).")
+    print("  Use `nupm add <name>` to depend on it, and `nupm register sync` "
+          "to propagate future changes.")
+    return 0
+
+
+def cmd_register(args: argparse.Namespace) -> int:
+    """Manage registered sources: list, sync, remove."""
+    action = args.action
+    if action == "list":
+        sources = list_sources()
+        if not sources:
+            print("No registered sources.")
+            print("  Register one with: nupm register-local <name> <path>")
+            print("  or:                nupm register-cloud <name> <url>")
+            return 0
+        print("Registered sources:")
+        for src in sources:
+            usage = len(src.used_by)
+            print(f"  {src.name} [{src.kind}] -> {src.source}"
+                  f"  (used by {usage} project(s), "
+                  f"checksum {src.checksum[:12]}...)")
+            if src.last_synced:
+                print(f"      last synced: {src.last_synced}")
+        return 0
+
+    if action == "sync":
+        return sync_sources(json_out=bool(getattr(args, "json", False)))
+
+    if action == "remove":
+        name = args.name
+        if not name:
+            print("nupm register remove: source name required.", file=sys.stderr)
+            return 2
+        if remove_source(name):
+            print(f"nupm register: removed source '{name}'.")
+            return 0
+        print(f"nupm register: source '{name}' not found.", file=sys.stderr)
+        return 1
+
+    print(f"nupm register: unknown action '{action}'.", file=sys.stderr)
     return 2
 

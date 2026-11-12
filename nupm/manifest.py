@@ -280,31 +280,62 @@ class NoviumManifest:
         """Aggregate all dependency types into unified DependencySpec items."""
         deps: list[DependencySpec] = []
         for name, req in self.dependencies.items():
-            deps.append(DependencySpec(name=name, requirement=str(req), kind="lang"))
+            if isinstance(req, dict):
+                source = req.get("source", "")
+                req_str = str(req.get("version", "*"))
+            else:
+                source = ""
+                req_str = str(req)
+            deps.append(DependencySpec(name=name, requirement=req_str,
+                                       kind="lang", source=source))
         for cdep in self.c_dependencies:
             name = cdep.get("name", "")
             req = cdep.get("version", "*")
-            deps.append(DependencySpec(name=name, requirement=str(req), kind="cabi", options=cdep))
+            deps.append(DependencySpec(name=name, requirement=str(req),
+                                       kind="cabi", source=cdep.get("source", ""),
+                                       options=cdep))
         for mdep in self.model_dependencies:
             name = mdep.get("name", "")
             req = mdep.get("version", "*")
-            deps.append(DependencySpec(name=name, requirement=str(req), kind="model", options=mdep))
+            deps.append(DependencySpec(name=name, requirement=str(req),
+                                       kind="model", source=mdep.get("source", ""),
+                                       options=mdep))
         for ddep in self.dataset_dependencies:
             name = ddep.get("name", "")
             req = ddep.get("version", "*")
-            deps.append(DependencySpec(name=name, requirement=str(req), kind="dataset", options=ddep))
+            deps.append(DependencySpec(name=name, requirement=str(req),
+                                       kind="dataset", source=ddep.get("source", ""),
+                                       options=ddep))
         for name, req in self.python_dependencies.items():
-            deps.append(DependencySpec(name=name, requirement=str(req), kind="python"))
+            if isinstance(req, dict):
+                source = req.get("source", "")
+                req_str = str(req.get("version", "*"))
+            else:
+                source = ""
+                req_str = str(req)
+            deps.append(DependencySpec(name=name, requirement=req_str,
+                                       kind="python", source=source))
         for name, req in self.crate_dependencies.items():
-            deps.append(DependencySpec(name=name, requirement=str(req), kind="crate"))
+            if isinstance(req, dict):
+                source = req.get("source", "")
+                req_str = str(req.get("version", "*"))
+            else:
+                source = ""
+                req_str = str(req)
+            deps.append(DependencySpec(name=name, requirement=req_str,
+                                       kind="crate", source=source))
         for sdep in self.skill_dependencies:
             name = sdep.get("name", "")
             req = sdep.get("version", "*")
-            deps.append(DependencySpec(name=name, requirement=str(req), kind="skill", options=sdep))
+            deps.append(DependencySpec(name=name, requirement=str(req),
+                                       kind="skill", source=sdep.get("source", ""),
+                                       options=sdep))
         for hdep in self.hardware_profiles:
             name = hdep.get("name", "")
             req = hdep.get("version", "*")
-            deps.append(DependencySpec(name=name, requirement=str(req), kind="hardware", options=hdep))
+            deps.append(DependencySpec(name=name, requirement=str(req),
+                                       kind="hardware", source=hdep.get("source", ""),
+                                       options=hdep))
         return deps
 
     def to_dict(self) -> dict[str, Any]:

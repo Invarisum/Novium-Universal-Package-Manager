@@ -396,23 +396,37 @@ class PackageCache:
         """Deterministic SHA-256 over a directory tree (see :func:`nupm.cas.hash_tree`)."""
         return hash_tree(root)
 
-    def clean(self) -> int:
-        """Remove cached packages, content objects and downloaded archives."""
+    def clean(self, dry_run: bool = False, all: bool = False) -> int:
+        """Remove cached packages, content objects and downloaded archives.
+
+        With ``all=True`` also removes downloaded archives and content objects.
+        With ``dry_run=True`` reports what would be removed without deleting.
+        """
         count = 0
         if self.packages_dir.exists():
             for item in self.packages_dir.iterdir():
                 if item.is_dir():
-                    shutil.rmtree(item, ignore_errors=True)
+                    if dry_run:
+                        print(f"  [would] remove {item}")
+                    else:
+                        shutil.rmtree(item, ignore_errors=True)
                     count += 1
         objects_root = self.content.objects_dir.parent
         if objects_root.exists():
             for item in objects_root.iterdir():
                 if item.is_dir():
-                    shutil.rmtree(item, ignore_errors=True)
+                    if dry_run:
+                        print(f"  [would] remove {item}")
+                    else:
+                        shutil.rmtree(item, ignore_errors=True)
                     count += 1
-        if self.downloads_dir.exists():
-            for item in self.downloads_dir.iterdir():
-                if item.is_file():
-                    item.unlink(missing_ok=True)
-                    count += 1
+        if all or dry_run:
+            if self.downloads_dir.exists():
+                for item in self.downloads_dir.iterdir():
+                    if item.is_file():
+                        if dry_run:
+                            print(f"  [would] remove {item}")
+                        else:
+                            item.unlink(missing_ok=True)
+                        count += 1
         return count

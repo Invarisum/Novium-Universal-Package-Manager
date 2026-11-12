@@ -8,7 +8,16 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from .signing import crypto_available, verify_bytes
+try:
+    from .signing import crypto_available, verify_bytes
+except ImportError:
+    # Loaded standalone (e.g. via importlib without package context); provide
+    # minimal fallbacks so safe_join / safe_extract / verify_checksum still work.
+    def crypto_available() -> bool:  # type: ignore[misc,no-redef]
+        return False
+
+    def verify_bytes(data: bytes, sig: bytes, pub: bytes) -> bool:  # type: ignore[misc,no-redef]
+        return False
 
 
 class SecurityError(RuntimeError):

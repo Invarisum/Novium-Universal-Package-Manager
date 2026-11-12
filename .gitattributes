@@ -1,6 +1,10 @@
 # Default: normalise text to LF in the repository; checkout honours core.autocrlf.
 * text=auto
 
+# Python sources are always text (LF on checkout).
+*.py text
+*.pyi text
+
 # Never munge binary artefacts.
 *.nupkg binary
 *.whl binary

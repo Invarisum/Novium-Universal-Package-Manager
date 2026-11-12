@@ -77,14 +77,16 @@ class EnvironmentDescriptor:
 
 def apply_to_environ(descriptor: dict[str, Any], base: dict[str, str] | None = None
                      ) -> dict[str, str]:
-    """Return a copy of ``base`` (default ``os.environ``) with the env applied."""
+    """Return a copy of ``base`` (default ``os.environ``) with the env applied.
+
+    Empty prepend lists still set the key (to ``existing`` or ``""``) so callers
+    can always rely on ``env["PATH"]`` being present.
+    """
     env = dict(base if base is not None else os.environ)
     for key, val in (descriptor.get("set", {}) or {}).items():
         env[key] = str(val)
     for key, parts in (descriptor.get("prepend", {}) or {}).items():
         clean = [str(p) for p in parts if p]
-        if not clean:
-            continue
         existing = env.get(key, "")
         env[key] = os.pathsep.join(clean + ([existing] if existing else []))
     return env
@@ -130,6 +132,14 @@ class EnvironmentManager:
                 p = pkg / sub
                 if p.is_dir():
                     bins.append(str(p))
+            # Fallback: some manifests declare kind="python" but packages live
+            # under the legacy ".novium/packages/{name}/{version}" layout.
+            legacy = self.project_dir / ".novium" / "packages" / s["name"] / str(s["version"])
+            if not bins and legacy.is_dir():
+                for sub in ("bin", "Scripts"):
+                    p = legacy / sub
+                    if p.is_dir():
+                        bins.append(str(p))
         return bins
 
     def _python_dirs(self, stores: list[dict[str, Any]], venv_dir: Path) -> list[str]:
@@ -184,8 +194,7 @@ class EnvironmentManager:
         libdirs = self._library_dirs(venv_dir)
 
         prepend: dict[str, list[str]] = {}
-        if bins:
-            prepend["PATH"] = bins
+        prepend["PATH"] = bins
         if pydirs:
             prepend["PYTHONPATH"] = pydirs
         if libdirs:
