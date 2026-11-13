@@ -45,6 +45,7 @@ from .commands import (
     cmd_register_cloud,
     cmd_register_local,
     cmd_init,
+    cmd_joke,
     cmd_job,
     cmd_keygen,
     cmd_licenses,
@@ -76,6 +77,7 @@ from .commands import (
 )
 from .downloader import DEFAULT_TIMEOUT
 from .install import check_for_updates, execute_install, parse_package_spec
+from .troll import joke_command, random_joke, trollify
 
 __all__ = [
     "build_parser",
@@ -97,6 +99,7 @@ __all__ = [
     "cmd_info",
     "cmd_init",
     "cmd_install",
+    "cmd_joke",
     "cmd_profile",
     "cmd_prune",
     "cmd_config",
@@ -136,6 +139,7 @@ __all__ = [
     "cmd_update",
     "cmd_verify",
     "cmd_vendor",
+    "cmd_joke",
     "cmd_why",
     "cmd_workspace",
     "execute_install",
@@ -592,6 +596,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_comp.add_argument("shell", choices=["bash", "zsh", "powershell"])
     p_comp.set_defaults(func=cmd_completion)
 
+    # joke: because even package managers need a sense of humor
+    p_joke = subparsers.add_parser("joke", help="Print a package-manager-themed joke")
+    p_joke.set_defaults(func=joke_command)
+
     # fetch / download: standalone resumable, checksum-verified downloader
     for _name, _hint in (("fetch", "Download files from URLs (resumable, checksum-verified)"),
                          ("download", "Alias for `fetch`")):
@@ -794,5 +802,5 @@ def main(argv: list[str] | None = None) -> int:
         print("\nnupm: interrupted", file=sys.stderr)
         return 130
     except Exception as e:
-        print(f"nupm: error: {e}", file=sys.stderr)
+        print(f"nupm: error: {trollify(str(e))}", file=sys.stderr)
         return 1

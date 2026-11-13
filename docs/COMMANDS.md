@@ -103,6 +103,7 @@ Memorable one-letter aliases, each auto-syncing dependencies first. They work in
 | `export` | maintenance | Export project + locked packages to a tarball. |
 | `import` | maintenance | Import a project export tarball. |
 | `git` | maintenance | Cooperate with git (.gitignore, init, status). |
+| `joke` | meta | Print a package-manager-themed joke. |
 | `runtime` | meta | Manage Novium runtime toolchains (version manager). |
 | `x` | meta | Run a package one-off without installing to the project. |
 | `serve` | registry | Run the embedded HTTP registry. |
@@ -746,6 +747,19 @@ nupm git init [--path DIR]
 
 It is good practice to commit `novium.json` and `novium.lock.json`, and to
 ignore `.novium/` (the local package store), `vendor/`, and `dist/`.
+
+### `nupm joke`
+
+Print a package-manager-themed joke. Because even package managers need a
+sense of humor.
+
+```
+nupm joke
+```
+
+Set ``NOVIUM_TROLL=1`` (or ``1``/``true``/``yes``) to make some error messages
+append a random joke — because nothing says "dependency resolution failed"
+like a good dad joke.
 
 ### `nupm runtime`
 

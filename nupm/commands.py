@@ -49,8 +49,15 @@ from .suggestions import (
     prompt_install_correction,
     suggest_corrections,
 )
+from .troll import random_joke, trollify
 from .workspace import WorkspaceManager
 from .register import list_sources, register_source, remove_source, sync_sources
+
+
+def cmd_joke(args: argparse.Namespace) -> int:
+    """Print a package-manager-themed joke."""
+    from .troll import joke_command
+    return joke_command(args)
 
 
 def cmd_init(args: argparse.Namespace) -> int:
@@ -330,6 +337,7 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
         else:
             print(f"Package '{name}' (kind={kind}) not found in lockfile.",
                   file=sys.stderr)
+            print(trollify("It's probably just hiding from you."), file=sys.stderr)
             return 1
 
     entry = lock.packages[key]
@@ -2261,6 +2269,7 @@ def cmd_info(args: argparse.Namespace) -> int:
             return 0
 
     print(f"Package '{name}' not found in cache or local project.", file=sys.stderr)
+    print(trollify(f"Tip: try 'nupm joke' — {random_joke()}"), file=sys.stderr)
     return 1
 
 
