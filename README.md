@@ -132,15 +132,40 @@ running Novium-language projects.
 ## 4. Quickstart
 
 ### Installation & Shell Wrappers
-NUPM comes with out-of-the-box launchers:
+NUPM can be installed in three ways:
+
+**1. One-line installer from GitHub releases (recommended)**
+
+Linux / macOS:
+```bash
+curl -fsSL https://github.com/novium/nupm/releases/latest/download/install.sh | bash
+```
+
+Windows (PowerShell):
+```powershell
+iwr -useb https://github.com/novium/nupm/releases/latest/download/install.ps1 | iex
+```
+
+The installer downloads the latest GitHub release (falling back to a shallow git clone),
+places NUPM under `~/.novium/nupm` (or `%LOCALAPPDATA%\.novium\nupm`), and drops a `nupm`
+shim on `~/.local/bin` (or `%LOCALAPPDATA%\novium\bin`). Add that bin directory to your PATH,
+then run `nupm --version`.
+
+**2. From source checkout**
+
+```bash
+python novium-upm.py <command>
+# or
+pip install -e .
+```
+
+**3. Shell wrappers** (`bin/`)
 - **PowerShell**: `bin/nupm.ps1`
 - **Windows CMD**: `bin/nupm.cmd`
 - **Bash / POSIX**: `bin/nupm`
-- **Python**: `python novium-upm.py <command>` or `pip install -e .`
-- **Bootstrap installer**: `scripts/install.sh` (POSIX) or `scripts/install.ps1` (Windows)
-  clones the repo and puts `nupm` on your PATH.
 
-You need Python 3.10+ on PATH to run NUPM; the launchers locate it automatically.
+You need Python 3.10+ on PATH to run NUPM; the launchers and installers locate it
+automatically.
 
 To add `nupm` to your PATH in PowerShell:
 ```powershell
