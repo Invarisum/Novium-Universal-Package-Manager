@@ -42,6 +42,10 @@ curl -fsSL https://github.com/novium/nupm/releases/latest/download/install.sh | 
 ```powershell
 iwr -useb https://github.com/novium/nupm/releases/latest/download/install.ps1 | iex
 ```
+> If PowerShell's execution policy blocks the script, run this first:
+> ```powershell
+> Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+> ```
 
 The installer downloads the latest release (falling back to a shallow git clone),
 installs NUPM under `~/.novium/nupm` (POSIX) or `%LOCALAPPDATA%\.novium\nupm` (Windows),
