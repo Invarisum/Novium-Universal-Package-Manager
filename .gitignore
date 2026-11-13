@@ -39,3 +39,17 @@ out.txt
 help.txt
 # Documentation-only mirror (its own git repository)
 docs-ghost/
+
+# AI editor / agent configs (per-user, not project)
+.clinerules
+.cursor/
+.opencode/
+.windsurf/
+
+# Novium plugin build artifacts
+novium_pkg_plugin.cpp
+novium_pkg_plugin.dll
+
+# Suggestions experiments (not part of core)
+nupm/suggestions.py
+tests/test_suggestions.py
