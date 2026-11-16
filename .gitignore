@@ -50,6 +50,3 @@ docs-ghost/
 novium_pkg_plugin.cpp
 novium_pkg_plugin.dll
 
-# Suggestions experiments (not part of core)
-nupm/suggestions.py
-tests/test_suggestions.py

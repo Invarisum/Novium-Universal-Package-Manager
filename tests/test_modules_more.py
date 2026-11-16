@@ -75,7 +75,8 @@ class TestSmart(unittest.TestCase):
 class TestJobs(unittest.TestCase):
     def test_job_lifecycle(self):
         with tempfile.TemporaryDirectory() as td, \
-             mock.patch("nupm.jobs._jobs_dir_path", return_value=Path(td)):
+             mock.patch("nupm.jobs._jobs_dir_path", return_value=Path(td)), \
+             mock.patch("nupm.jobs._start_worker"):
             job_id = jobs.create_job("install", {"package": "foo"})
             self.assertTrue(job_id)
             self.assertIsNotNone(jobs.get_job(job_id))
