@@ -19,12 +19,15 @@ class TestCommandStates(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="nupm-states-")
         self.proj = Path(self.tmp)
+        self._old_cwd = Path.cwd()
+        os.chdir(self.tmp)
         self.env = {"NOVIUM_CACHE_DIR": str(self.proj / "cache"),
                     "NOVIUM_PKG_CACHE": str(self.proj / "cache"),
                     "NOVIUM_NO_SELF_UPDATE": "1", "NOVIUM_OFFLINE": "1",
                     "NOVIUM_RUNTIMES_DIR": str(self.proj / "runtimes")}
 
     def tearDown(self):
+        os.chdir(str(self._old_cwd))
         import shutil
         shutil.rmtree(self.tmp, ignore_errors=True)
 
@@ -153,6 +156,8 @@ class TestCommandStatesMore(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="nupm-states2-")
         self.proj = Path(self.tmp)
+        self._old_cwd = Path.cwd()
+        os.chdir(self.tmp)
         (self.proj / "novium.json").write_text(
             json.dumps({"name": "app", "version": "1.0.0"}), encoding="utf-8")
         self.env = {"NOVIUM_CACHE_DIR": str(self.proj / "cache"),
@@ -160,6 +165,7 @@ class TestCommandStatesMore(unittest.TestCase):
                     "NOVIUM_NO_SELF_UPDATE": "1", "NOVIUM_OFFLINE": "1"}
 
     def tearDown(self):
+        os.chdir(str(self._old_cwd))
         import shutil
         shutil.rmtree(self.tmp, ignore_errors=True)
 

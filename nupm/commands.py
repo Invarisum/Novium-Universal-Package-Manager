@@ -1793,6 +1793,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         print("\nnupm doctor: running repair check...")
         repair_args = argparse.Namespace(
             path=getattr(args, "path", "."),
+            registry=getattr(args, "registry", ""),
             yes=getattr(args, "yes", False),
             no_verify=getattr(args, "no_verify", False),
             check=False,

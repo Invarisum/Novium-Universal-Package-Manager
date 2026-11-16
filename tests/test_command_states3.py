@@ -20,6 +20,8 @@ class TestCommandStates3(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="nupm-states4-")
         self.proj = Path(self.tmp)
+        self._old_cwd = Path.cwd()
+        os.chdir(self.tmp)
         NoviumManifest(name="app", version="1.0.0").save(self.proj)
         Lockfile().save(self.proj)
         self.env = {"NOVIUM_CACHE_DIR": str(self.proj / "cache"),
@@ -27,6 +29,7 @@ class TestCommandStates3(unittest.TestCase):
                     "NOVIUM_NO_SELF_UPDATE": "1", "NOVIUM_OFFLINE": "1"}
 
     def tearDown(self):
+        os.chdir(str(self._old_cwd))
         import shutil
         shutil.rmtree(self.tmp, ignore_errors=True)
 

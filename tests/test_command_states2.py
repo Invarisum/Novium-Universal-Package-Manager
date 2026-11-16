@@ -19,11 +19,14 @@ class TestCommandStates2(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="nupm-states3-")
         self.proj = Path(self.tmp)
+        self._old_cwd = Path.cwd()
+        os.chdir(self.tmp)
         self.env = {"NOVIUM_CACHE_DIR": str(self.proj / "cache"),
                     "NOVIUM_PKG_CACHE": str(self.proj / "cache"),
                     "NOVIUM_NO_SELF_UPDATE": "1", "NOVIUM_OFFLINE": "1"}
 
     def tearDown(self):
+        os.chdir(str(self._old_cwd))
         import shutil
         shutil.rmtree(self.tmp, ignore_errors=True)
 
@@ -41,6 +44,8 @@ class TestCommandStates2(unittest.TestCase):
 
     def _call(self, argv):
         args = build_parser().parse_args(argv)
+        if not hasattr(args, "registry"):
+            args.registry = ""
         if hasattr(args, "path"):
             args.path = str(self.proj)
         out, err = io.StringIO(), io.StringIO()
