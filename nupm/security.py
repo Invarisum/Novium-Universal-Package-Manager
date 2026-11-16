@@ -171,9 +171,10 @@ def verify_signature_file(file_path: Path | str,
         raise SecurityError(
             "signature verification requires the optional 'cryptography' package "
             "(pip install 'novium-upm[signing]')")
-    from cryptography.hazmat.primitives.asymmetric import ed25519
-    from cryptography.exceptions import InvalidSignature
     import base64
+
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric import ed25519
 
     try:
         pub = ed25519.Ed25519PublicKey.from_public_bytes(
@@ -184,9 +185,8 @@ def verify_signature_file(file_path: Path | str,
 
     path = Path(file_path)
     try:
-        with open(path, "rb") as f:
-            with mmap.mmap(f.fileno(), length=0, access=mmap.ACCESS_READ) as mm:
-                pub.verify(sig, mm)
+        with open(path, "rb") as f, mmap.mmap(f.fileno(), length=0, access=mmap.ACCESS_READ) as mm:
+            pub.verify(sig, memoryview(mm))
         return True
     except (InvalidSignature, ValueError, OSError):
         return False

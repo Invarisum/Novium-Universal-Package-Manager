@@ -17,36 +17,27 @@ from .commands import (
     cmd_add,
     cmd_audit,
     cmd_b,
+    cmd_bundle,
     cmd_cache,
     cmd_ci,
     cmd_clean,
     cmd_completion,
+    cmd_config,
     cmd_doctor,
     cmd_env,
+    cmd_export,
     cmd_export_cdeps,
-    cmd_bundle,
     cmd_fetch,
     cmd_fix,
+    cmd_git,
     cmd_harden,
+    cmd_import,
     cmd_index,
     cmd_info,
-    cmd_install,
-    cmd_profile,
-    cmd_prune,
-    cmd_config,
-    cmd_export,
-    cmd_import,
-    cmd_git,
-    cmd_runtime,
-    cmd_x,
-    cmd_repair,
-    cmd_reinstall,
-    cmd_register,
-    cmd_register_cloud,
-    cmd_register_local,
     cmd_init,
-    cmd_joke,
+    cmd_install,
     cmd_job,
+    cmd_joke,
     cmd_keygen,
     cmd_licenses,
     cmd_lint,
@@ -55,10 +46,18 @@ from .commands import (
     cmd_manifest,
     cmd_outdated,
     cmd_pack,
+    cmd_profile,
+    cmd_prune,
     cmd_publish,
     cmd_r,
+    cmd_register,
+    cmd_register_cloud,
+    cmd_register_local,
+    cmd_reinstall,
     cmd_remove,
+    cmd_repair,
     cmd_rollback,
+    cmd_runtime,
     cmd_sbom,
     cmd_search,
     cmd_self_update,
@@ -70,10 +69,12 @@ from .commands import (
     cmd_trust,
     cmd_uninstall,
     cmd_update,
-    cmd_verify,
     cmd_vendor,
+    cmd_verify,
     cmd_why,
+    cmd_why_not,
     cmd_workspace,
+    cmd_x,
 )
 from .downloader import DEFAULT_TIMEOUT
 from .install import check_for_updates, execute_install, parse_package_spec
@@ -81,6 +82,7 @@ from .troll import joke_command, random_joke, trollify
 
 __all__ = [
     "build_parser",
+    "check_for_updates",
     "cmd_add",
     "cmd_audit",
     "cmd_b",
@@ -89,29 +91,22 @@ __all__ = [
     "cmd_ci",
     "cmd_clean",
     "cmd_completion",
+    "cmd_config",
     "cmd_doctor",
     "cmd_env",
+    "cmd_export",
     "cmd_export_cdeps",
     "cmd_fetch",
     "cmd_fix",
+    "cmd_git",
     "cmd_harden",
+    "cmd_import",
     "cmd_index",
     "cmd_info",
     "cmd_init",
     "cmd_install",
-    "cmd_joke",
-    "cmd_profile",
-    "cmd_prune",
-    "cmd_config",
-    "cmd_export",
-    "cmd_import",
-    "cmd_git",
-    "cmd_register",
-    "cmd_register_cloud",
-    "cmd_register_local",
-    "cmd_runtime",
-    "cmd_x",
     "cmd_job",
+    "cmd_joke",
     "cmd_keygen",
     "cmd_licenses",
     "cmd_lint",
@@ -120,12 +115,18 @@ __all__ = [
     "cmd_manifest",
     "cmd_outdated",
     "cmd_pack",
+    "cmd_profile",
+    "cmd_prune",
     "cmd_publish",
     "cmd_r",
-    "cmd_remove",
+    "cmd_register",
+    "cmd_register_cloud",
+    "cmd_register_local",
     "cmd_reinstall",
+    "cmd_remove",
     "cmd_repair",
     "cmd_rollback",
+    "cmd_runtime",
     "cmd_sbom",
     "cmd_search",
     "cmd_self_update",
@@ -137,14 +138,16 @@ __all__ = [
     "cmd_trust",
     "cmd_uninstall",
     "cmd_update",
-    "cmd_verify",
     "cmd_vendor",
-    "cmd_joke",
+    "cmd_verify",
     "cmd_why",
+    "cmd_why_not",
     "cmd_workspace",
+    "cmd_x",
     "execute_install",
     "main",
     "parse_package_spec",
+    "random_joke",
 ]
 
 
@@ -307,6 +310,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_why.add_argument("package", help="Package name")
     p_why.set_defaults(func=cmd_why)
 
+    # why-not: can a specific version be installed here?
+    p_whynot = subparsers.add_parser(
+        "why-not", help="Explain whether a package version is installable")
+    p_whynot.add_argument("spec", help="Package spec: name or name@version")
+    p_whynot.add_argument("--path", default=".", help="Project directory")
+    p_whynot.add_argument("--json", action="store_true",
+                          help="Emit machine-readable JSON")
+    p_whynot.set_defaults(func=cmd_why_not)
+
     # outdated
     p_out = subparsers.add_parser("outdated", help="Show newer versions matching each requirement")
     p_out.add_argument("--workspace", action="store_true",
@@ -383,11 +395,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     # register: list / sync / remove registered sources.
     p_reg = subparsers.add_parser("register", help="Manage registered sources.")
-    p_reg.add_argument("action", choices=["list", "sync", "remove"],
-                       help="list | sync | remove <name>")
+    p_reg.add_argument("action", choices=["list", "sync", "watch", "remove"],
+                       help="list | sync | watch | remove <name>")
     p_reg.add_argument("name", nargs="?", help="Source name (for remove).")
     p_reg.add_argument("--json", action="store_true",
                        help="Emit machine-readable JSON (with sync).")
+    p_reg.add_argument("--interval", type=int, default=5,
+                       help="Poll interval in seconds (with `watch`)")
     p_reg.set_defaults(func=cmd_register)
 
     # git: cooperate with git (.gitignore, init, status)
@@ -483,12 +497,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     # workspace
     p_ws = subparsers.add_parser("workspace", help="Multi-project workspace operations")
-    p_ws.add_argument("action", choices=["status", "audit", "sync", "build", "graph"])
+    p_ws.add_argument("action", choices=["status", "audit", "sync", "install", "build", "graph"])
     p_ws.add_argument("member", nargs="?", help="Member to build (with `build`)")
     p_ws.add_argument("--path", default=".")
     p_ws.add_argument("--profile", default="release")
     p_ws.add_argument("--members", default="", metavar="A,B",
-                      help="Comma-separated members to build")
+                      help="Comma-separated members to build/install")
+    p_ws.add_argument("--frozen", action="store_true",
+                      help="Install verbatim from each member's lockfile")
+    p_ws.add_argument("--offline", action="store_true",
+                      help="Use cache only while installing")
+    p_ws.add_argument("--target", default="", metavar="NAME",
+                      help="Build target for `install` (e.g. novium_n1)")
+    p_ws.add_argument("--jobs", type=int, default=8,
+                      help="Parallel fetch workers per member install")
     p_ws.add_argument("--format", default="dot", choices=["dot", "mermaid", "json"],
                       help="Graph output format (with `graph`)")
     p_ws.set_defaults(func=cmd_workspace)

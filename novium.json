@@ -9,6 +9,15 @@
     "Novium Core Engineering"
   ],
   "repository": "https://github.com/novium-stack/novium-upm",
+  "requirements": {
+    "package_manager": "nupm",
+    "test_framework": "novium_stress",
+    "runtime": "novium_runtime",
+    "git": {
+      "commit_signing": "gpg",
+      "required": true
+    }
+  },
   "ecosystem": {
     "workspace": "..\\novium.workspace.json",
     "role": "universal-package-manager",

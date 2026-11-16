@@ -1,0 +1,66 @@
+"""Troll mode and the joke command."""
+from __future__ import annotations
+
+import contextlib
+import io
+import os
+import unittest
+from unittest import mock
+
+from nupm import troll
+
+
+class TestTroll(unittest.TestCase):
+    def test_joke_command_prints_a_joke(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = troll.joke_command()
+        self.assertEqual(rc, 0)
+        self.assertIn(out.getvalue().strip(), troll._TROLL_JOKES)
+
+    def test_joke_pool_is_varied(self):
+        self.assertGreaterEqual(len(troll._TROLL_JOKES), 25)
+        self.assertTrue(all(isinstance(j, str) and j for j in troll._TROLL_JOKES))
+        self.assertEqual(len(set(troll._TROLL_JOKES)), len(troll._TROLL_JOKES))
+
+    def test_troll_mode_opt_in(self):
+        with mock.patch.dict(os.environ, {"NOVIUM_TROLL": "1"}):
+            self.assertTrue(troll.troll_enabled())
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(troll.troll_enabled())
+
+    def test_trollify_appends_a_joke_only_when_enabled(self):
+        message = "package not found"
+        with mock.patch.dict(os.environ, {"NOVIUM_TROLL": "yes"}):
+            decorated = troll.trollify(message)
+        self.assertTrue(decorated.startswith(message))
+        self.assertIn(decorated.split("\n", 1)[1].strip("() "), troll._TROLL_JOKES)
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(troll.trollify(message), message)
+
+    def test_manifest_error_is_trollified(self):
+        import tempfile
+
+        from nupm.cli import main
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as td, \
+             mock.patch.dict(os.environ, {"NOVIUM_TROLL": "1"}), \
+             contextlib.redirect_stderr(err):
+            rc = main(["manifest", "--path", td])
+        self.assertEqual(rc, 1)
+        self.assertIn("\n  (", err.getvalue())
+
+    def test_cli_error_is_trollified(self):
+        from nupm.cli import main
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {"NOVIUM_TROLL": "1"}), \
+             contextlib.redirect_stderr(err), \
+             mock.patch("nupm.cli.joke_command", side_effect=RuntimeError("boom")):
+            rc = main(["joke"])
+        self.assertEqual(rc, 1)
+        self.assertIn("boom", err.getvalue())
+        self.assertIn("\n  (", err.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -15,6 +15,7 @@ keywords = ["novium", "package-manager", "ai-compiler", "runtime", "emulator", "
 [project.scripts]
 nupm = "nupm.cli:main"
 novium-upm = "nupm.cli:main"
+novium = "nupm.family:main"
 
 [project.optional-dependencies]
 # Supply-chain signing (Ed25519 index/package signatures + TOFU trust store).
@@ -61,7 +62,8 @@ branch = true
 [tool.coverage.report]
 show_missing = true
 skip_covered = true
-# Floor kept conservative so a coverage run never flakes across the Python
-# 3.10–3.13 CI matrix; raise it as the suite grows.
-fail_under = 74
+# Floor tracks the current suite so a coverage run never flakes across the
+# Python 3.10-3.13 CI matrix; raise it as the suite grows (was 63% before the
+# handler-matrix, command-state, install-engine and library test suites).
+fail_under = 78
 exclude_lines = ["pragma: no cover", "if TYPE_CHECKING:", "raise NotImplementedError"]

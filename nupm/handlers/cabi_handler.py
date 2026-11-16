@@ -9,7 +9,7 @@ from pathlib import Path
 from ..cache import PackageCache
 from ..resolver import ResolvedNode
 from ..security import safe_join
-from .base import PackageHandler
+from .base import PackageHandler, copy_tree
 
 
 class CAbiHandler(PackageHandler):
@@ -27,13 +27,13 @@ class CAbiHandler(PackageHandler):
         cached = cache.get(node.name, node.version, self.kind)
         if cached:
             # Copy to local project store
-            shutil.copytree(cached.path, store_dir, dirs_exist_ok=True)
+            copy_tree(cached.path, store_dir, dirs_exist_ok=True)
         elif node.source:
             # If source is a local path on disk:
             src_path = Path(node.source).resolve()
             if src_path.exists():
                 if src_path.is_dir():
-                    shutil.copytree(src_path, store_dir, dirs_exist_ok=True)
+                    copy_tree(src_path, store_dir, dirs_exist_ok=True)
                 elif src_path.is_file():
                     target = store_dir / src_path.name
                     shutil.copy2(src_path, target)

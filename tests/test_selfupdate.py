@@ -94,6 +94,19 @@ class TestMaybeSelfUpdate(unittest.TestCase):
         self.assertIn("self-update", out)
 
 
+    def test_notice_is_cached_between_checks(self):
+        with tempfile.TemporaryDirectory() as td:
+            env = {k: v for k, v in os.environ.items()
+                   if k not in ("NOVIUM_NO_SELF_UPDATE", "NOVIUM_OFFLINE")}
+            env["NOVIUM_CACHE_DIR"] = td
+            with mock.patch.dict(os.environ, env, clear=True), \
+                 mock.patch("nupm.selfupdate.check_self_update",
+                            return_value=(True, "1.0.0", "2.0.0")) as check:
+                _capture(lambda: selfupdate.maybe_self_update("mem://registry"))
+                _capture(lambda: selfupdate.maybe_self_update("mem://registry"))
+            self.assertEqual(check.call_count, 1)
+
+
 class TestDoSelfUpdate(unittest.TestCase):
     def test_already_latest_offline(self):
         with mock.patch.dict(os.environ, {"NOVIUM_OFFLINE": "1"}):

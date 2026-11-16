@@ -12,6 +12,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from nupm.cli import main
+from nupm.manifest import NoviumManifest
 from nupm.register import (
     list_sources,
     load_registrations,
@@ -21,7 +22,6 @@ from nupm.register import (
     source_checksum,
     sync_sources,
 )
-from nupm.manifest import NoviumManifest
 
 
 class _RegistrationsIsolation:

@@ -73,6 +73,8 @@ class Lockfile:
     platform: str = field(default_factory=host_platform)
     arch: str = field(default_factory=host_arch)
     python: str = field(default_factory=python_tag)
+    #: Build/run target (e.g. ``novium_n1``); informational, excluded from contentHash.
+    target: str = ""
     #: sha256 of the pins as read from disk (empty for in-memory locks).
     content_hash: str = ""
 
@@ -99,6 +101,8 @@ class Lockfile:
         d["platform"] = self.platform
         d["arch"] = self.arch
         d["python"] = self.python
+        if self.target:
+            d["target"] = self.target
         if not self._reproducible(reproducible):
             d["generatedAt"] = self.generated_at
         return d
@@ -166,6 +170,7 @@ class Lockfile:
             platform=str(data.get("platform", "") or host_platform()),
             arch=str(data.get("arch", "") or host_arch()),
             python=str(data.get("python", "") or python_tag()),
+            target=str(data.get("target", "") or ""),
             content_hash=str(data.get("contentHash", "")),
         )
 

@@ -10,7 +10,7 @@ from typing import Any
 from ..cache import PackageCache
 from ..resolver import ResolvedNode
 from ..security import safe_join
-from .base import PackageHandler
+from .base import PackageHandler, copy_tree
 
 
 class ModelHandler(PackageHandler):
@@ -26,12 +26,12 @@ class ModelHandler(PackageHandler):
 
         cached = cache.get(node.name, node.version, self.kind)
         if cached:
-            shutil.copytree(cached.path, store_dir, dirs_exist_ok=True)
+            copy_tree(cached.path, store_dir, dirs_exist_ok=True)
         elif node.source:
             src_path = Path(node.source).resolve()
             if src_path.exists():
                 if src_path.is_dir():
-                    shutil.copytree(src_path, store_dir, dirs_exist_ok=True)
+                    copy_tree(src_path, store_dir, dirs_exist_ok=True)
                 elif src_path.is_file():
                     shutil.copy2(src_path, store_dir / src_path.name)
 

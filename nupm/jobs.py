@@ -14,14 +14,12 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Any
 
-from .cache import PackageCache
 from .config import load_config
 from .install import check_for_updates, execute_install
 
@@ -187,9 +185,7 @@ def _worker_loop() -> None:
                 rc = _run_install_background(job_id, args)
             elif command == "vendor":
                 rc = _run_vendor_background(job_id, args)
-            elif command == "remove":
-                rc = _run_remove_background(job_id, args)
-            elif command == "uninstall":
+            elif command == "remove" or command == "uninstall":
                 rc = _run_remove_background(job_id, args)
             else:
                 rc = 1
@@ -203,7 +199,7 @@ def _worker_loop() -> None:
                 job_id, "done" if rc == 0 else "failed",
                 result={"rc": rc}, progress=100,
             )
-        except Exception as exc:  # noqa: BLE001 - background worker must not die
+        except Exception as exc:
             retries = job.get("retries", 0) + 1
             max_retries = job.get("max_retries", DEFAULT_MAX_RETRIES)
             if retries <= max_retries:
@@ -249,7 +245,6 @@ def _pop_next_job() -> dict[str, Any] | None:
 
 
 def _run_update_background(job_id: str, args: dict[str, Any]) -> int:
-    from .install import check_for_updates
 
     project_dir = Path(args.get("project_dir", ".")).resolve()
     registry_url = args.get("registry_url", "")
@@ -262,7 +257,6 @@ def _run_update_background(job_id: str, args: dict[str, Any]) -> int:
 
 
 def _run_install_background(job_id: str, args: dict[str, Any]) -> int:
-    from .install import execute_install
 
     project_dir = Path(args.get("project_dir", ".")).resolve()
     return execute_install(
@@ -282,9 +276,9 @@ def _run_install_background(job_id: str, args: dict[str, Any]) -> int:
 
 
 def _run_vendor_background(job_id: str, args: dict[str, Any]) -> int:
-    from .commands import cmd_vendor
-
     import argparse
+
+    from .commands import cmd_vendor
 
     ns = argparse.Namespace(
         path=args.get("path", "."),
@@ -297,9 +291,9 @@ def _run_vendor_background(job_id: str, args: dict[str, Any]) -> int:
 
 
 def _run_remove_background(job_id: str, args: dict[str, Any]) -> int:
-    from .commands import cmd_remove
-
     import argparse
+
+    from .commands import cmd_remove
 
     ns = argparse.Namespace(
         package=args.get("package", ""),

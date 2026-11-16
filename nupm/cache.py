@@ -420,13 +420,12 @@ class PackageCache:
                     else:
                         shutil.rmtree(item, ignore_errors=True)
                     count += 1
-        if all or dry_run:
-            if self.downloads_dir.exists():
-                for item in self.downloads_dir.iterdir():
-                    if item.is_file():
-                        if dry_run:
-                            print(f"  [would] remove {item}")
-                        else:
-                            item.unlink(missing_ok=True)
-                        count += 1
+        if (all or dry_run) and self.downloads_dir.exists():
+            for item in self.downloads_dir.iterdir():
+                if item.is_file():
+                    if dry_run:
+                        print(f"  [would] remove {item}")
+                    else:
+                        item.unlink(missing_ok=True)
+                    count += 1
         return count

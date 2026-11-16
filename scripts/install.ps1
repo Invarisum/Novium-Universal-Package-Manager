@@ -1,49 +1,64 @@
 #!/usr/bin/env pwsh
-# install.ps1 — Bootstrap installer for Novium Universal Package Manager (NUPM) on Windows.
+# install.ps1 - Bootstrap installer for Novium Universal Package Manager (NUPM) on Windows.
 #
 #   iwr -useb https://github.com/novium/nupm/releases/latest/download/install.ps1 | iex
 #
 # Downloads the latest NUPM release from GitHub (falls back to a shallow git clone),
-# installs it under %LOCALAPPDATA%\.novium\nupm, and drops a `nupm` shim on PATH.
+# installs it under %LOCALAPPDATA%\.novium\nupm, and drops `nupm` launchers on PATH.
 #
-# NOTE: If PowerShell execution policy blocks this script, run first:
+# Compatible with Windows PowerShell 5.1 and PowerShell 7+.
+# NOTE: If execution policy blocks `iex`, run first:
 #   Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 $ErrorActionPreference = "Stop"
 
-$repo   = $env:NOVIUM_REPO   -ne $null ? $env:NOVIUM_REPO   : "novium/nupm"
-$repoUrl= $env:NOVIUM_REPO_URL -ne $null ? $env:NOVIUM_REPO_URL : "https://github.com/$repo.git"
-$installDir = $env:NOVIUM_INSTALL_DIR -ne $null ? $env:NOVIUM_INSTALL_DIR : "$env:LOCALAPPDATA\.novium\nupm"
-$binDir   = $env:NOVIUM_BIN_DIR   -ne $null ? $env:NOVIUM_BIN_DIR   : "$env:LOCALAPPDATA\novium\bin"
+# Older .NET Framework defaults to TLS 1.0/1.1, which the GitHub API rejects.
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
+
+function Get-EnvDefault {
+    param([string]$Name, [string]$Default)
+    $value = [Environment]::GetEnvironmentVariable($Name)
+    if ([string]::IsNullOrEmpty($value)) { return $Default }
+    return $value
+}
+
+$repo       = Get-EnvDefault "NOVIUM_REPO" "novium/nupm"
+$repoUrl    = Get-EnvDefault "NOVIUM_REPO_URL" "https://github.com/$repo.git"
+$installDir = Get-EnvDefault "NOVIUM_INSTALL_DIR" "$env:LOCALAPPDATA\.novium\nupm"
+$binDir     = Get-EnvDefault "NOVIUM_BIN_DIR" "$env:LOCALAPPDATA\novium\bin"
 
 Write-Host "nupm: checking for Python 3.10+..."
-$py = if (Get-Command python3 -ErrorAction SilentlyContinue) { "python3" }
-      elseif (Get-Command python -ErrorAction SilentlyContinue) { "python" }
-      else { $null }
+$py = $null
+if (Get-Command python3 -ErrorAction SilentlyContinue) { $py = "python3" }
+elseif (Get-Command python -ErrorAction SilentlyContinue) { $py = "python" }
 if (-not $py) {
-    Write-Error "nupm: error: no python3/python on PATH. Install Python 3.10+ first." -Category ResourceUnavailable
-    exit 127
+    throw "nupm: error: no python3/python on PATH. Install Python 3.10+ first."
 }
 $ver = & $py -c "import sys; print('.'.join(map(str, sys.version_info[:2])))"
+if ($LASTEXITCODE -ne 0) {
+    throw "nupm: error: could not determine the Python version."
+}
 $parts = $ver -split '\.'
 if ([int]$parts[0] -lt 3 -or ([int]$parts[0] -eq 3 -and [int]$parts[1] -lt 10)) {
-    Write-Error "nupm: error: Python 3.10+ required (found $ver)" -Category ResourceUnavailable
-    exit 127
+    throw "nupm: error: Python 3.10+ required (found $ver)."
 }
 
 # --- Try to fetch the latest release tarball from GitHub releases -----------
 function Fetch-Release {
-    Write-Host "nupm: checking for latest release..."
+    Write-Host "nupm: checking for the latest release..."
     $tag = $null
     try {
-        # Prefer Invoke-WebRequest (always available on Windows PowerShell)
-        $resp = Invoke-WebRequest -Uri "https://api.github.com/repos/$repo/releases/latest" -UseBasicParsing -ErrorAction Stop
-        $tag = ($resp.Content | Select-String '"tag_name"\s*:\s*"([^"]+)"' | ForEach-Object { $_.Matches.Groups[1].Value })[0]
+        $release = Invoke-RestMethod `
+            -Uri "https://api.github.com/repos/$repo/releases/latest" `
+            -Headers @{ 'User-Agent' = 'nupm-installer' } `
+            -TimeoutSec 15 `
+            -ErrorAction Stop
+        $tag = $release.tag_name
     } catch {
-        Write-Warning "nupm: GitHub API request failed; falling back to git clone."
+        Write-Warning "nupm: GitHub API request failed; trying git clone instead."
         return $false
     }
     if (-not $tag) {
-        Write-Warning "nupm: could not parse release tag; falling back to git clone."
+        Write-Warning "nupm: could not determine the latest release tag; trying git clone instead."
         return $false
     }
 
@@ -51,42 +66,42 @@ function Fetch-Release {
     Write-Host "nupm: downloading release $tag..."
     $tmp = Join-Path $env:TEMP ("nupm-install-" + [guid]::NewGuid().ToString("N"))
     $archive = Join-Path $tmp "nupm.tar.gz"
-    New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-    try {
-        Invoke-WebRequest -Uri $url -OutFile $archive -UseBasicParsing -ErrorAction Stop
-    } catch {
-        Write-Warning "nupm: release download failed; falling back to git clone."
-        Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
-        return $false
-    }
-
-    # Extract using Python's tarfile (Expand-Archive doesn't handle .tar.gz on PS 5.1)
     $src = Join-Path $tmp "src"
-    New-Item -ItemType Directory -Force -Path $src | Out-Null
     try {
-        & $py -c "import tarfile,sys; tarfile.open(sys.argv[1]).extractall(sys.argv[2])" $archive $src
+        New-Item -ItemType Directory -Force -Path $src | Out-Null
+
+        Invoke-WebRequest -Uri $url -OutFile $archive -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+
+        # Expand-Archive cannot read .tar.gz on Windows PowerShell 5.1, so use Python's tarfile.
+        & $py -W ignore::DeprecationWarning -c "import tarfile,sys; tarfile.open(sys.argv[1]).extractall(sys.argv[2])" $archive $src
+        if ($LASTEXITCODE -ne 0) { throw "tar extraction failed" }
+
+        # GitHub source tarballs wrap everything in a single <repo>-<tag>/ directory.
+        # Move all of its children up so novium-upm.py lands at the root of $src.
+        $items = @(Get-ChildItem -Force $src)
+        if ($items.Count -eq 1 -and $items[0].PSIsContainer) {
+            $wrapper = $items[0].FullName
+            foreach ($child in @(Get-ChildItem -Force $wrapper)) {
+                Move-Item -LiteralPath $child.FullName -Destination $src -Force
+            }
+            Remove-Item -LiteralPath $wrapper -Recurse -Force
+        }
+
+        if (-not (Test-Path -LiteralPath (Join-Path $src "novium-upm.py"))) {
+            throw "release archive does not contain novium-upm.py"
+        }
+
+        if (Test-Path -LiteralPath $installDir) {
+            Remove-Item -LiteralPath $installDir -Recurse -Force
+        }
+        New-Item -ItemType Directory -Force -Path (Split-Path $installDir -Parent) | Out-Null
+        Move-Item -LiteralPath $src -Destination $installDir -Force
     } catch {
-        Write-Error "nupm: failed to extract release archive." -Category RuntimeError
-        Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+        Write-Warning ("nupm: release install failed ({0}); trying git clone instead." -f $_.Exception.Message)
+        Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
         return $false
     }
-
-    # GitHub tarballs contain a top-level repo-tag/ folder; flatten it
-    $top = Get-ChildItem -Path $src | Select-Object -First 1
-    if ($top -and $top.PSIsContainer) {
-        $inner = Get-ChildItem -Path $top.FullName | Select-Object -First 1
-        if ($inner -and $inner.PSIsContainer) {
-            $flattened = Join-Path $tmp "flattened"
-            Move-Item -Path $inner.FullName -Destination $flattened -Force
-            Remove-Item -Recurse -Force $src -ErrorAction SilentlyContinue
-            Move-Item -Path $flattened -Destination $src -Force
-        }
-    }
-
-    if (Test-Path $installDir) { Remove-Item -Recurse -Force $installDir -ErrorAction SilentlyContinue }
-    New-Item -ItemType Directory -Force -Path (Split-Path $installDir -Parent) | Out-Null
-    Move-Item -Path $src -Destination $installDir -Force
-    Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
     Write-Host "nupm: installed release $tag -> $installDir"
     return $true
 }
@@ -94,64 +109,77 @@ function Fetch-Release {
 # --- Fall back to a shallow git clone ---------------------------------------
 function Fetch-Git {
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-        Write-Error "nupm: error: git not found; cannot install without git or a release download." -Category ResourceUnavailable
-        return $false
+        throw "nupm: error: git not found; cannot install without git or a GitHub release."
     }
     Write-Host "nupm: cloning $repoUrl -> $installDir"
-    if (Test-Path $installDir) { Remove-Item -Recurse -Force $installDir -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $installDir) {
+        Remove-Item -LiteralPath $installDir -Recurse -Force
+    }
     New-Item -ItemType Directory -Force -Path (Split-Path $installDir -Parent) | Out-Null
-    try {
-        & git clone --depth 1 $repoUrl $installDir
-    } catch {
-        Write-Error "nupm: error: git clone failed." -Category RuntimeError
-        return $false
+    & git clone --depth 1 $repoUrl $installDir
+    if ($LASTEXITCODE -ne 0) {
+        throw "nupm: error: git clone failed (exit code $LASTEXITCODE)."
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $installDir "novium-upm.py"))) {
+        throw "nupm: error: cloned repository does not contain novium-upm.py."
     }
     Write-Host "nupm: cloned -> $installDir"
     return $true
 }
 
-# --- Create the PATH shim ---------------------------------------------------
+# --- Create the PATH launchers ----------------------------------------------
 function Create-Shim {
     New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-    $shim = Join-Path $binDir "nupm.ps1"
-    @"
-#!/usr/bin/env pwsh
-& python "`"$installDir\novium-upm.py`"` \$args
-exit \$LASTEXITCODE
-"@ | Set-Content -Path $shim
+    $entry = Join-Path $installDir "novium-upm.py"
 
-    # Also create a plain `nupm` shim without .ps1 suffix
-    $plain = Join-Path $binDir "nupm"
-    if (-not (Test-Path $plain)) {
-        New-Item -ItemType File -Path $plain -Force | Out-Null
-        @"
-#!/usr/bin/env pwsh
-& python "`"$installDir\novium-upm.py`"` \$args
-exit \$LASTEXITCODE
-"@ | Set-Content -Path $plain
-    }
-    Write-Host "nupm: shim created at $binDir"
+    # Escape `$` with a backtick so the variables are written *literally* into the shims.
+    $psShim = @"
+#!/usr/bin/env powershell
+& $py `"$entry`" `$args
+exit `$LASTEXITCODE
+"@
+    # cmd.exe launcher so `nupm` also works outside PowerShell.
+    $cmdShim = @"
+@echo off
+$py "$entry" %*
+exit /b %ERRORLEVEL%
+"@
+
+    Set-Content -LiteralPath (Join-Path $binDir "nupm.ps1") -Value $psShim
+    Set-Content -LiteralPath (Join-Path $binDir "nupm.cmd") -Value $cmdShim
+    Set-Content -LiteralPath (Join-Path $binDir "nupm") -Value $psShim
+
+    # The family CLI has its own entrypoint (novium.py).
+    $familyEntry = Join-Path $installDir "novium.py"
+    $familyPsShim = @"
+#!/usr/bin/env powershell
+& $py `"$familyEntry`" `$args
+exit `$LASTEXITCODE
+"@
+    $familyCmdShim = @"
+@echo off
+$py "$familyEntry" %*
+exit /b %ERRORLEVEL%
+"@
+    Set-Content -LiteralPath (Join-Path $binDir "novium.ps1") -Value $familyPsShim
+    Set-Content -LiteralPath (Join-Path $binDir "novium.cmd") -Value $familyCmdShim
+    Set-Content -LiteralPath (Join-Path $binDir "novium") -Value $familyPsShim
+    Write-Host "nupm: launchers created in $binDir (nupm, novium)"
 }
 
 # --- Main -------------------------------------------------------------------
-try {
-    if (-not (Fetch-Release)) -and (-not (Fetch-Git)) {
-        Write-Error "nupm: error: could not download or clone NUPM." -Category RuntimeError
-        exit 1
-    }
-    Create-Shim
+if (-not (Fetch-Release)) {
+    [void](Fetch-Git)
+}
+Create-Shim
 
-    Write-Host ""
-    Write-Host "nupm: installed successfully."
-    Write-Host "  Add $binDir to your PATH, then run:"
-    Write-Host "    nupm --version"
-    Write-Host "    nupm init my-app --kind lang"
-    Write-Host ""
-    $paths = ($env:PATH -split ';')
-    if ($paths -notcontains $binDir) {
-        Write-Host "nupm: note: $binDir is not on your PATH — add it to your PowerShell profile."
-    }
-} catch {
-    Write-Error "nupm: error: $($_.Exception.Message)" -Category RuntimeError
-    exit 1
+Write-Host ""
+Write-Host "nupm: installed successfully."
+Write-Host "  Add $binDir to your PATH, then run:"
+Write-Host "    nupm --version"
+Write-Host "    nupm init my-app --kind lang"
+Write-Host ""
+$paths = ($env:PATH -split ';')
+if ($paths -notcontains $binDir) {
+    Write-Host "nupm: note: $binDir is not on your PATH - add it to your PowerShell profile."
 }

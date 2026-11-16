@@ -49,8 +49,8 @@ __all__ = [
     "DownloadError",
     "DownloadResult",
     "download",
-    "download_parallel",
     "download_many",
+    "download_parallel",
     "download_to_stream",
     "guess_filename",
     "max_bytes_default",
@@ -340,15 +340,14 @@ def download_parallel(
                                    "Range": f"bytes={start}-{end}"}
                     req_headers.update(headers or {})
                     req = urllib.request.Request(url, headers=req_headers)
-                    with urllib.request.urlopen(req, timeout=timeout) as resp:
-                        with open(part, "wb") as dst:
-                            while True:
-                                c = resp.read(CHUNK_SIZE)
-                                if not c:
-                                    break
-                                dst.write(c)
-                                if progress:
-                                    progress(len(c), None)
+                    with urllib.request.urlopen(req, timeout=timeout) as resp, open(part, "wb") as dst:
+                        while True:
+                            c = resp.read(CHUNK_SIZE)
+                            if not c:
+                                break
+                            dst.write(c)
+                            if progress:
+                                progress(len(c), None)
                     return part
                 except Exception as exc:  # retry transient range failures
                     last_exc = exc

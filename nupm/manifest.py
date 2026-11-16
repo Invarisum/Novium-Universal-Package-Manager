@@ -254,12 +254,12 @@ class NoviumManifest:
     repository: str = ""
 
     # Universal dependency domains
-    dependencies: dict[str, str] = field(default_factory=dict)             # Novium language modules
+    dependencies: dict[str, Any] = field(default_factory=dict)             # Novium language modules
     c_dependencies: list[dict[str, Any]] = field(default_factory=list)      # C/C++ ABI libraries & headers
     model_dependencies: list[dict[str, Any]] = field(default_factory=list)  # AI models & weights
     dataset_dependencies: list[dict[str, Any]] = field(default_factory=list)# RAG datasets & vector stores
-    python_dependencies: dict[str, str] = field(default_factory=dict)      # Python packages
-    crate_dependencies: dict[str, str] = field(default_factory=dict)       # Rust crates
+    python_dependencies: dict[str, Any] = field(default_factory=dict)      # Python packages
+    crate_dependencies: dict[str, Any] = field(default_factory=dict)       # Rust crates
     skill_dependencies: list[dict[str, Any]] = field(default_factory=list)  # Agent tools / MCP skills
     hardware_profiles: list[dict[str, Any]] = field(default_factory=list)   # Emulator profiles
 

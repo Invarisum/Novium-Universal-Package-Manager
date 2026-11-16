@@ -9,26 +9,29 @@ from typing import Any
 
 from ..cache import PackageCache
 from ..registry import PackageRegistry
-
-# C ABI Status Codes matching novium_pkg_abi.h and libnovium_runtime
-NOVIUM_PKG_OK = 0
-NOVIUM_PKG_ERR_GENERIC = -1
-NOVIUM_PKG_ERR_NOT_FOUND = -2
-NOVIUM_PKG_ERR_CONFLICT = -3
-NOVIUM_PKG_ERR_CHECKSUM = -4
-NOVIUM_PKG_ERR_SECURITY = -5
-NOVIUM_PKG_ERR_INVALID_ARG = -6
-
-#: (header_name, python_name) pairs that must stay in sync with
-#: bridge/novium_pkg_abi.h. The stress suite cross-checks this table.
-ABI_FUNCTIONS = (
-    "novium_pkg_install",
-    "novium_pkg_list",
-    "novium_pkg_search",
-    "novium_pkg_info",
-    "novium_pkg_publish",
-    "novium_pkg_verify",
+from .abi_codes import (
+    ABI_FUNCTIONS,
+    NOVIUM_PKG_ERR_CHECKSUM,
+    NOVIUM_PKG_ERR_CONFLICT,
+    NOVIUM_PKG_ERR_GENERIC,
+    NOVIUM_PKG_ERR_INVALID_ARG,
+    NOVIUM_PKG_ERR_NOT_FOUND,
+    NOVIUM_PKG_ERR_SECURITY,
+    NOVIUM_PKG_OK,
 )
+
+# Status codes and exported functions are generated from novium_pkg_abi.h
+# (single source of truth). Re-exported here for backwards compatibility.
+__all__ = [
+    "ABI_FUNCTIONS",
+    "NOVIUM_PKG_ERR_CHECKSUM",
+    "NOVIUM_PKG_ERR_CONFLICT",
+    "NOVIUM_PKG_ERR_GENERIC",
+    "NOVIUM_PKG_ERR_INVALID_ARG",
+    "NOVIUM_PKG_ERR_NOT_FOUND",
+    "NOVIUM_PKG_ERR_SECURITY",
+    "NOVIUM_PKG_OK",
+]
 
 
 def pkg_install(name: str, version_req: str | None = None, project_dir: str | Path | None = None) -> int:

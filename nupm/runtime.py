@@ -9,20 +9,17 @@ Database: ``~/.novium/runtimes`` (overridable via ``NOVIUM_RUNTIMES_DIR``).
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import shutil
-import subprocess
-import sys
 import tempfile
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .cache import PackageCache
 from .cas import hash_tree
+from .handlers.base import copy_tree
 from .security import hash_file
 
 DEFAULT_RUNTIMES_DIR = Path.home() / ".novium" / "runtimes"
@@ -61,7 +58,7 @@ class RuntimeEntry:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "RuntimeEntry":
+    def from_dict(cls, data: dict[str, Any]) -> RuntimeEntry:
         return cls(
             name=str(data.get("name", "")),
             version=str(data.get("version", "")),
@@ -131,7 +128,7 @@ def install_runtime(
 
     src = Path(source)
     if src.exists():
-        shutil.copytree(src, dest, symlinks=True)
+        copy_tree(src, dest)
         checksum = runtime_checksum(src)
     else:
         # Treat as URL: download to a temp file/dir.
@@ -147,7 +144,7 @@ def install_runtime(
                     zf.extractall(extract_dir)
                 entries = [e for e in extract_dir.iterdir() if e.is_dir()]
                 rt_root = entries[0] if len(entries) == 1 else extract_dir
-                shutil.copytree(rt_root, dest, symlinks=True)
+                copy_tree(rt_root, dest)
                 checksum = runtime_checksum(rt_root)
             else:
                 shutil.copy2(tmp_path, dest)

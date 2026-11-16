@@ -6,6 +6,7 @@ tested without pulling in the CLI.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -18,19 +19,25 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from .config import config_bool, config_int, config_str, load_config
 from .cache import PackageCache
+from .config import config_bool, config_int, config_str, load_config
 from .env import EnvironmentManager
 from .handlers import get_handler
-from .locking import FileLock
 from .lockfile import LockEntry, Lockfile
-from .manifest import NoviumManifest, SemVer
+from .locking import FileLock
+from .manifest import DependencySpec, NoviumManifest, SemVer
+from .register import (
+    DEFAULT_VERSION,
+    load_registrations,
+    record_usage,
+    save_registrations,
+    source_checksum,
+)
 from .registry import PackageRegistry, RegistrySignatureError
 from .resolver import DependencyResolver, ResolutionPlan, ResolvedNode, ResolverError
 from .security import safe_join
 from .smart import stamp_lockfile
 from .suggestions import candidate_names, prompt_install_correction, suggest_corrections
-from .register import DEFAULT_VERSION, load_registrations, record_usage, save_registrations, source_checksum
 
 #: Global advisory lock so concurrent `nupm` processes (different projects,
 #: CI matrix jobs, background auto-update daemon) cannot corrupt the shared
@@ -113,16 +120,10 @@ def check_for_updates(
     errors: list[dict[str, Any]] = []
     any_changed = False
 
-    # Build a lookup of current requirements by (kind, name).
-    current_reqs: dict[tuple[str, str], str] = {}
-    for spec in manifest.all_dependencies():
-        current_reqs[(spec.kind, spec.name)] = spec.requirement
-
-    for key, entry in sorted(lock.packages.items()):
+    for _key, entry in sorted(lock.packages.items()):
         name = entry.name
         kind = entry.kind
         current_ver = entry.version
-        current_req = current_reqs.get((kind, name), str(current_ver))
 
         versions = reg_index.get(name, {})
         if not versions:
@@ -135,7 +136,7 @@ def check_for_updates(
 
         # Find candidate versions newer than current.
         candidates: list[tuple[SemVer, str]] = []
-        for v_str, meta in versions.items():
+        for v_str, _meta in versions.items():
             if not isinstance(v_str, str):
                 continue
             try:
@@ -153,7 +154,7 @@ def check_for_updates(
 
         # Pick the best candidate based on bump level.
         candidates.sort(key=lambda t: t[0], reverse=True)
-        best = candidates[0]
+        best: tuple[SemVer, str] | None = candidates[0]
 
         if bump == "patch":
             best = max((c for c in candidates
@@ -173,7 +174,6 @@ def check_for_updates(
 
         new_ver_str = best[1]
         new_req = f"^{new_ver_str}"
-        old_req = current_req
 
         # Update the manifest requirement.
         if kind == "lang":
@@ -248,7 +248,8 @@ def check_for_updates(
         print(f"Updating {len(updated)} dependency(ies)...")
     manifest.save(project_dir)
 
-    reg_debug = {} if offline else _load_registry_index(registry)
+    if not offline:
+        _load_registry_index(registry)
 
     rc = execute_install(project_dir, registry_url=registry_url,
                          allow_source=allow_source, jobs=jobs,
@@ -390,7 +391,6 @@ def _install_from_url(
     resolved package.
     """
     import tempfile
-    import zipfile
 
     from .security import safe_extract_file
 
@@ -413,7 +413,7 @@ def _install_from_url(
         extract_dir = tmp_dir / "extract"
         try:
             safe_extract_file(archive_path, extract_dir)
-        except Exception as exc:
+        except Exception:
             # Not a zip or extraction failed; try treating the file itself.
             extract_dir = archive_path
 
@@ -429,7 +429,7 @@ def _install_from_url(
 
         # Store in cache.
         try:
-            cached = cache.store_archive_file(
+            cache.store_archive_file(
                 pkg_name, pkg_ver, archive_path, kind=pkg_kind,
                 metadata={"source": url, "url_installed": True,
                           "dependencies": pkg_deps},
@@ -516,7 +516,7 @@ def _apply_dependency(manifest: NoviumManifest, name: str, req: str, kind: str,
     Kept pure so ``nupm add`` can plan/install first and only *commit* the
     manifest once the dependency actually resolves and installs.
     """
-    dep = {"name": name, "version": req}
+    dep: dict[str, Any] = {"name": name, "version": req}
     if source:
         dep["source"] = source
     if editable:
@@ -547,7 +547,7 @@ def _apply_dependency(manifest: NoviumManifest, name: str, req: str, kind: str,
 
 def _load_registry_index(registry: PackageRegistry) -> dict[str, Any]:
     """Load a registry index, warning loudly (not silently) on failure.
-    
+
     An unreachable/typo'd registry must not masquerade as "package not found";
     we surface the error and fall back to the local cache only. Signature and
     trust failures are *always* fatal and are never degraded away.
@@ -801,17 +801,28 @@ def _frozen_plan(project_dir: Path, manifest: NoviumManifest,
     )
 
 
-def _node_artifact(node: ResolvedNode, allow_source: bool) -> dict[str, Any]:
+def _node_artifact(node: ResolvedNode, allow_source: bool,
+                   target: str = "") -> dict[str, Any]:
     """Pick the host-compatible artifact for a resolved node (Pillar 4).
 
     Registry entries may advertise an ``artifacts`` list (platform wheels,
     universal binaries, sdists). When present we select the best match for this
     host; otherwise we fall back to the entry's declared ``source``.
+
+    ``target`` (e.g. ``novium_n1``) restricts selection to artifacts declaring
+    that target, falling back to target-agnostic artifacts when none match.
     """
     from .platform_tag import select_artifact
 
     arts = node.options.get("artifacts")
     if isinstance(arts, list) and arts:
+        if target:
+            wanted = target.strip().lower()
+            specific = [a for a in arts if isinstance(a, dict)
+                        and str(a.get("target", "")).strip().lower() == wanted]
+            universal = [a for a in arts if isinstance(a, dict)
+                         and not str(a.get("target", "")).strip()]
+            arts = specific or universal
         match = select_artifact(arts, allow_source=allow_source)
         if match is not None:
             art = match.artifact
@@ -831,7 +842,7 @@ def _node_artifact(node: ResolvedNode, allow_source: bool) -> dict[str, Any]:
 
 def _download_with_retry(registry: PackageRegistry, url: str, dest: Path,
                          expected_sha256: str = "", signature: Any = None,
-                         retries: int = 3, delay: float = 1.0) -> Path:
+                         retries: int = 3, delay: float = 0.25) -> Path:
     """Download a package archive, retrying transient failures a few times.
 
     "ps acting up" (a flaky network/registry) should not abort an install of a
@@ -936,6 +947,7 @@ def execute_install(
     install_to: str = "",
     reinstall: bool = False,
     skip_fast_path: bool = False,
+    target: str = "",
 ) -> int:
     # Acquire the global operation lock so concurrent `nupm` processes
     # (different projects, CI matrix jobs, background auto-update) cannot
@@ -962,10 +974,10 @@ def execute_install(
             project_dir, registry_url, package_spec, allow_source, jobs,
             require_signature, publisher_key, dry_run, json_out,
             frozen, offline, editable, auto_install, interactive,
-            missing_only, install_to, reinstall, skip_fast_path,
+            missing_only, install_to, reinstall, skip_fast_path, target,
         )
     finally:
-        if lock_acquired:
+        if lock_acquired and op_lock is not None:
             op_lock.release()
 
 
@@ -988,6 +1000,7 @@ def _execute_install_inner(
     install_to: str = "",
     reinstall: bool = False,
     skip_fast_path: bool = False,
+    target: str = "",
 ) -> int:
     cfg = load_config()
     registry_url = config_str(cfg, "registry", "NOVIUM_REGISTRY", registry_url, "")
@@ -999,6 +1012,7 @@ def _execute_install_inner(
                                     require_signature, False)
     publisher_key = config_str(cfg, "publisher_key",
                                "NOVIUM_PUBLISHER_KEY", publisher_key, "")
+    target = config_str(cfg, "target", "NOVIUM_TARGET", target, "")
     dry_run = config_bool(cfg, "dry_run", "NOVIUM_DRY_RUN", dry_run, False)
     json_out = config_bool(cfg, "json_out", "NOVIUM_JSON", json_out, False)
     frozen = config_bool(cfg, "frozen", "NOVIUM_FROZEN", frozen, False)
@@ -1036,7 +1050,7 @@ def _execute_install_inner(
     if reinstall and not package_spec:
         lock_for_reinstall = Lockfile.load(project_dir)
         if lock_for_reinstall and lock_for_reinstall.packages:
-            for name, entry in lock_for_reinstall.packages.items():
+            for _name, entry in lock_for_reinstall.packages.items():
                 try:
                     cache_dir = cache.package_path(
                         entry.name, entry.version, entry.kind)
@@ -1163,7 +1177,6 @@ def _execute_install_inner(
         # Only keep specs whose package is not already in the local cache.
         missing_specs: list[DependencySpec] = []
         for spec in all_specs:
-            cached = cache.has(spec.name, "*", spec.kind or "lang")
             # cache.has() needs a real version; check each version bucket instead.
             found = False
             for cached_pkg in cache.list_packages(kind=spec.kind or "lang"):
@@ -1194,28 +1207,20 @@ def _execute_install_inner(
         if url_installed and not json_out:
             print(f"Installed {len(url_specs)} package(s) from URL(s).")
         if spec_applied:
-            try:
+            with contextlib.suppress(Exception):
                 manifest.save(project_dir)
-            except Exception:
-                pass
         # Only save an empty lockfile when no URL packages were installed
         # (they already saved their own lockfile in _install_from_url).
         if not url_installed:
-            try:
+            with contextlib.suppress(Exception):
                 Lockfile().save(project_dir)
-            except Exception:
-                pass
-        try:
+        with contextlib.suppress(Exception):
             stamp_lockfile(project_dir)
-        except Exception:
-            pass
         if not dry_run:
-            try:
+            with contextlib.suppress(Exception):
                 _materialize_environment(project_dir, json_out=json_out)
-            except Exception:
-                pass
-        lock = Lockfile.load(project_dir)
-        installed = len(lock.packages) if lock else 0
+        final_lock = Lockfile.load(project_dir)
+        installed = len(final_lock.packages) if final_lock else 0
         print(f"Successfully installed and locked {installed} package(s).")
         return 0
         if json_out:
@@ -1239,7 +1244,6 @@ def _execute_install_inner(
         lock_candidate = Lockfile.load(project_dir)
         if lock_candidate and lock_candidate.packages:
             from .smart import manifest_fingerprint
-            fp_ok = str(lock_candidate.content_hash) and True
             # contentHash is over pins only; fingerprint covers manifest.
             # If both match and all packages are cached, we're done.
             try:
@@ -1279,21 +1283,21 @@ def _execute_install_inner(
         reg_index = {} if offline else _load_registry_index(registry)
 
         # Augment registry index with packages currently in local cache
-        for cached in cache.list_packages():
-            reg_index.setdefault(cached.name, {})[str(cached.version)] = {
-                "kind": cached.kind,
-                "source": str(cached.path),
-                "checksum": cached.checksum,
-                "dependencies": cached.metadata.get("dependencies", {}),
-                **cached.metadata,
+        for cached_pkg in cache.list_packages():
+            reg_index.setdefault(cached_pkg.name, {})[str(cached_pkg.version)] = {
+                "kind": cached_pkg.kind,
+                "source": str(cached_pkg.path),
+                "checksum": cached_pkg.checksum,
+                "dependencies": cached_pkg.metadata.get("dependencies", {}),
+                **cached_pkg.metadata,
             }
             # Kind-aware bucket too, so lang:foo vs cabi:foo stay distinct.
-            reg_index.setdefault(f"{cached.kind}:{cached.name}", {})[str(cached.version)] = {
-                "kind": cached.kind,
-                "source": str(cached.path),
-                "checksum": cached.checksum,
-                "dependencies": cached.metadata.get("dependencies", {}),
-                **cached.metadata,
+            reg_index.setdefault(f"{cached_pkg.kind}:{cached_pkg.name}", {})[str(cached_pkg.version)] = {
+                "kind": cached_pkg.kind,
+                "source": str(cached_pkg.path),
+                "checksum": cached_pkg.checksum,
+                "dependencies": cached_pkg.metadata.get("dependencies", {}),
+                **cached_pkg.metadata,
             }
 
         resolver = DependencyResolver()
@@ -1405,6 +1409,10 @@ def _execute_install_inner(
                 except Exception:
                     pass  # cache write failure is non-fatal
 
+    if plan is None:
+        print("nupm install: no resolution plan produced.", file=sys.stderr)
+        return 1
+
     if not json_out:
         print(f"Plan resolved: {len(plan.nodes)} package(s) to install.")
         for node in plan.nodes:
@@ -1422,9 +1430,12 @@ def _execute_install_inner(
                 return 1
 
     lock = Lockfile()
+    if target:
+        lock.target = target.strip()
 
     # Pillar 4: pick the host-compatible artifact for every resolved node.
-    artifacts = {node.key: _node_artifact(node, allow_source) for node in plan.nodes}
+    artifacts = {node.key: _node_artifact(node, allow_source, target)
+                 for node in plan.nodes}
 
     if dry_run:
         plan_payload = _plan_payload(plan, artifacts)
@@ -1665,9 +1676,9 @@ def _execute_install_inner(
             lock_for_ver = Lockfile.load(project_dir)
             version = DEFAULT_VERSION
             if lock_for_ver:
-                entry = lock_for_ver.packages.get(f"{applied_kind}:{applied_name}")
-                if entry is not None:
-                    version = str(entry.version)
+                lock_entry = lock_for_ver.packages.get(f"{applied_kind}:{applied_name}")
+                if lock_entry is not None:
+                    version = str(lock_entry.version)
             record_usage(reg_name, str(project_dir), applied_name,
                          applied_kind, version)
         except Exception:

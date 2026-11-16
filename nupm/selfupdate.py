@@ -7,10 +7,12 @@ Trust rules for a registry release entry (all must hold, else it is ignored):
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 _RELEASE_RE = re.compile(r"^v?\d+(?:\.\d+){0,3}(?:[-+][0-9A-Za-z.-]+)?$")
@@ -62,11 +64,58 @@ def check_self_update(registry_url: str = "") -> tuple[bool, str, str]:
         return True, cur, newest
     return False, cur, newest or cur
 
+#: Self-update notices are cached so `nupm b`/`r` never pay repeated registry
+#: round-trips. Explicit `nupm self-update` still performs a fresh check.
+SELF_UPDATE_TTL_SECONDS = 6 * 60 * 60
+
+
+def _notice_cache_path() -> Path:
+    env = os.environ.get("NOVIUM_CACHE_DIR")
+    root = Path(env) if env else Path.home() / ".novium"
+    return root / "self-update-check.json"
+
+
+def _cached_notice(key: str) -> tuple[bool, str, str] | None:
+    try:
+        data = json.loads(_notice_cache_path().read_text(encoding="utf-8"))
+        entry = data.get(key) or {}
+        if time.time() - float(entry.get("checked_at", 0)) > SELF_UPDATE_TTL_SECONDS:
+            return None
+        value = entry.get("result") or []
+        if len(value) != 3:
+            return None
+        return bool(value[0]), str(value[1]), str(value[2])
+    except Exception:
+        return None
+
+
+def _cache_notice(key: str, result: tuple[bool, str, str]) -> None:
+    try:
+        path = _notice_cache_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data: dict[str, object] = {}
+        if path.is_file():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                data = {}
+        data[key] = {"checked_at": time.time(), "result": list(result)}
+        path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n",
+                        encoding="utf-8")
+    except Exception:
+        pass
+
+
 def maybe_self_update(registry_url: str = "") -> None:
     if os.environ.get("NOVIUM_NO_SELF_UPDATE", "") == "1":
         return
     try:
-        avail, cur, newest = check_self_update(registry_url)
+        key = registry_url or os.environ.get("NOVIUM_REGISTRY", "") or "default"
+        result = _cached_notice(key)
+        if result is None:
+            result = check_self_update(registry_url)
+            _cache_notice(key, result)
+        avail, cur, newest = result
         if avail:
             print(f"nupm: self-update {cur} -> {newest} (run `nupm self-update`)")
     except Exception:

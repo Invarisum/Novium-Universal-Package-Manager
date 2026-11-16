@@ -125,6 +125,34 @@ nupm runtime remove novium-lang@1.0.0 --kind lang
 
 The active runtime is what `nupm r` / `nupm b` resolve against when building or running Novium-language projects.
 
+### The `novium` family CLI
+
+NUPM also ships a shorter, family-aware executable called `novium`. It reads the
+same `novium.workspace.json` as `nupm workspace`, so every stack member is a
+first-class target. Both orders work:
+
+```bash
+novium list                    # list every family member (with version + role)
+novium runtime                 # details for one member
+novium runtime install         # install the runtime toolchain
+novium i runtime               # shorthand for `novium runtime install`
+novium i lang                  # `lang` -> language, `emu` -> emulator, ...
+novium use runtime             # make it the active toolchain
+novium runtime current         # show the active toolchain
+novium b runtime               # build a member
+novium t emulator              # test a member
+novium lint runtime            # run a member's declared lint task
+novium doctor runtime          # run `nupm doctor` inside the member folder
+novium --dry-run i runtime     # print the delegated nupm command
+```
+
+Aliases cover the whole family: `lang`, `rt`, `emu`, `aicomp`, `virt`, `rag`,
+`ingest`, `mind`, `ghe`, `nupm`, `tf`, `eda`. Actions `install/i`, `build/b`,
+`run/r`, `test/t`, `stress`, `lint`, `doctor`, `manifest`, `audit`, `outdated`,
+`use`, `current` and `remove` are accepted before or after the member name.
+The command is available as `novium` after the one-line install, or via
+`python novium.py` / `bin/novium` from a source checkout.
+
 ---
 
 ## 4. Commands by category
@@ -141,6 +169,7 @@ The active runtime is what `nupm r` / `nupm b` resolve against when building or 
 | `nupm update` / `up` | Update deps to newest compatible versions (`--bump patch\|minor\|major`) |
 | `nupm upgrade` | Alias for `update` |
 | `nupm reinstall` | Force re-download/re-install all locked packages, bypassing cache |
+| `nupm install --target NAME` | Select target-specific artifacts (e.g. `novium_n1`), falling back to universal ones; recorded in the lockfile |
 
 ### Local file & cloud source tracking (live sync)
 
@@ -188,6 +217,7 @@ Resolves + fetches into a temp directory, runs its entrypoint, leaves your proje
 | `nupm list [--kind K] [--json]` | List locked packages |
 | `nupm tree` | Display dependency tree |
 | `nupm why <pkg>` | Explain why a package is present |
+| `nupm why-not <name>@<version>` | Explain whether a version is installable under the current constraints |
 | `nupm info <pkg> [--registry URL]` | Show package details (cache/lockfile, or registry lookup) |
 | `nupm outdated [--workspace] [--json]` | Show newer versions matching each requirement |
 | `nupm verify` | Verify installed packages vs. lockfile checksums |
@@ -232,6 +262,16 @@ Resolves + fetches into a temp directory, runs its entrypoint, leaves your proje
 | `nupm bundle <create\|list\|install\|remove>` | Named package bundles |
 | `nupm joke` | Print a package-manager-themed joke |
 
+### Workspace & live-source automation
+
+| Command | Purpose |
+|---------|---------|
+| `nupm workspace install [--members A,B] [--frozen] [--offline]` | Resolve/install every workspace member (or a subset) in one pass |
+| `nupm register watch [--interval N]` | Poll registered sources and auto-propagate changes (Ctrl-C to stop) |
+| `python scripts/gen_c_abi.py [--check]` | Regenerate / verify the Python C-ABI codes from `novium_pkg_abi.h` |
+
+The `novium` family CLI also accepts `outdated`, `ci` and `check` as per-member actions.
+
 ---
 
 ## 5. Configuration
@@ -268,6 +308,7 @@ publisher_key = "base64-ed25519-public-key"
 | `NOVIUM_MAX_DOWNLOAD_BYTES` | Per-file size cap |
 | `NOVIUM_TROLL=1` | Opt into troll mode — jokes appended to error messages |
 | `NOVIUM_RUNTIMES_DIR` | Override runtime store location |
+| `NOVIUM_TARGET` | Default build target for artifact selection (e.g. `novium_n1`) |
 
 ### Troll mode (`NOVIUM_TROLL=1`)
 

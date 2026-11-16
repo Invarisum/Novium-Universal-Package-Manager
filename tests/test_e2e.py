@@ -8,12 +8,11 @@ marked as e2e so they can be run separately from the unit suite.
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import io
 import json
 import os
-import threading
 import tempfile
+import threading
 import time
 import unittest
 import zipfile
@@ -67,7 +66,8 @@ class _RegistryHandler(BaseHTTPRequestHandler):
                 if rng and rng.startswith("bytes="):
                     spec = rng[6:]
                     a, b = spec.split("-", 1)
-                    a = int(a); b = int(b) if b else len(data) - 1
+                    a = int(a)
+                    b = int(b) if b else len(data) - 1
                     body = data[a:b + 1]
                     self.send_response(206)
                     self.send_header("Content-Range", f"bytes {a}-{b}/{len(data)}")
@@ -151,14 +151,10 @@ class TestE2EHTTPRegistry(unittest.TestCase):
 
     def tearDown(self):
         if hasattr(self, "_server") and self._server:
-            try:
+            with contextlib.suppress(Exception):
                 self._server.shutdown()
-            except Exception:
-                pass
-        try:
-            self._td.cleanup()
-        except Exception:
-            pass  # Windows file locking may prevent cleanup; acceptable in tests
+        with contextlib.suppress(Exception):
+            self._td.cleanup()  # Windows file locking may prevent cleanup; acceptable in tests
 
     def test_install_from_http_registry(self):
         self._start_server()
@@ -232,7 +228,7 @@ class TestE2EHTTPRegistry(unittest.TestCase):
 
         lock = self.proj / "novium.lock.json"
         data = json.loads(lock.read_text())
-        version = list(data["packages"].values())[0]["version"]
+        version = next(iter(data["packages"].values()))["version"]
         self.assertEqual(version, "0.2.0", f"Expected 0.2.0, got {version}")
 
     def test_editable_install(self):

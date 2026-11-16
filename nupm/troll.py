@@ -6,6 +6,7 @@ When enabled, some error messages become... character-building.
 
 from __future__ import annotations
 
+import argparse
 import os
 import random
 
@@ -25,6 +26,25 @@ _TROLL_JOKES: list[str] = [
     "sudo rm -rf / --no-preserve-root  (I would never do that. Probably.)",
     "Your package is in another castle.",
     "404: Common sense not found.",
+    "There are only two hard problems in CS: cache invalidation, naming things, and off-by-one errors.",
+    "It works on my machine (certified by the union of local state).",
+    "I would tell you a UDP joke, but you might not get it.",
+    "A SQL query walks into a bar, approaches two tables and asks: 'Mind if I JOIN you?'",
+    "Why do programmers prefer dark mode? Because light attracts bugs.",
+    "There is no place like 127.0.0.1.",
+    "I have a joke about recursion, but you have to see it to understand it.",
+    "Why did the developer go broke? They used up all their cache.",
+    "A byte walks into a bar and orders a pint. 'Sorry,' says the bartender, 'we only serve unsigned integers.'",
+    "Git push --force: because history is just a suggestion.",
+    "The compiler is never wrong; it is merely explaining the problem in a language you don't speak.",
+    "There are 10 kinds of people: those who understand binary and those who don't.",
+    "I'm not lazy, I'm just using lazy evaluation.",
+    "This bug is so deep it has its own dependency graph.",
+    "SemVer: three numbers and a lifetime of disagreement.",
+    "The network is reliable. The network is reliable. The network is reliable. (citation needed)",
+    "I wrote 200 lines of code and deleted 199. The commit message: 'refactor'.",
+    "It's not technical debt if you call it legacy architecture.",
+    "Why did the function get promoted? It had excellent scope.",
 ]
 
 

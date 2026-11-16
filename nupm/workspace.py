@@ -37,6 +37,8 @@ class WorkspaceMember:
     role: str = ""
     provides: list[str] = field(default_factory=list)
     depends_on: list[str] = field(default_factory=list)
+    #: Optional members may be absent on a given checkout without failing the gate.
+    optional: bool = False
 
 
 @dataclass
@@ -89,6 +91,7 @@ class WorkspaceManager:
                 role=info.get("role", ""),
                 provides=info.get("provides", []),
                 depends_on=info.get("dependsOn", []) or info.get("depends_on", []),
+                optional=bool(info.get("optional", False)),
             )
 
         registered_paths = {mem.path.resolve() for mem in self.members.values()}
@@ -173,8 +176,9 @@ class WorkspaceManager:
         for key, mem in self.members.items():
             if not mem.path.is_dir():
                 findings.append(AuditFinding(
-                    severity="HIGH",
-                    title=f"Member directory missing: {key}",
+                    severity="INFO" if mem.optional else "HIGH",
+                    title=(f"Optional member not present: {key}" if mem.optional
+                           else f"Member directory missing: {key}"),
                     details=f"Declared path {mem.path} does not exist.",
                     location=str(self.config_path),
                 ))
@@ -183,7 +187,7 @@ class WorkspaceManager:
             manifest_path = mem.path / "novium.json"
             if not manifest_path.is_file():
                 findings.append(AuditFinding(
-                    severity="MED",
+                    severity="INFO" if mem.role == "discovered" else "MED",
                     title=f"Missing novium.json for {key}",
                     details="Every stack member must ship a novium.json manifest (run `nupm init` in the project).",
                     location=str(mem.path),

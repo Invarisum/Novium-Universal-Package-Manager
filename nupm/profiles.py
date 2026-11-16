@@ -17,12 +17,10 @@ Profiles support:
 from __future__ import annotations
 
 import json
-import os
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-
 
 #: Known host platforms used for package filtering.
 PLATFORM_WINDOWS = "windows"

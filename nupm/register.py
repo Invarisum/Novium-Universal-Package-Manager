@@ -25,8 +25,8 @@ from typing import Any
 
 from .cache import PackageCache
 from .cas import hash_tree
-from .locking import FileLock
 from .lockfile import LockEntry, Lockfile
+from .locking import FileLock
 from .manifest import SemVer
 from .security import hash_file, safe_extract_file
 
@@ -75,7 +75,7 @@ class RegisteredSource:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "RegisteredSource":
+    def from_dict(cls, data: dict[str, Any]) -> RegisteredSource:
         return cls(
             name=str(data.get("name", "")),
             source=str(data.get("source", "")),
@@ -319,7 +319,6 @@ def sync_sources(json_out: bool = False) -> int:
         updated = 0
         for usage in list(src.used_by):
             project_dir = usage.get("project", "")
-            package = usage.get("package", name)
             kind = usage.get("kind", "lang")
             version = usage.get("version", DEFAULT_VERSION)
             if not project_dir:

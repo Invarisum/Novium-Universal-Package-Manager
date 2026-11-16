@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 from .downloader import DownloadError as _DownloadError
-from .downloader import download as _download
 from .downloader import download_parallel as _download_parallel
 from .downloader import read_bytes as _read_bytes
 from .locking import FileLock
@@ -233,8 +232,13 @@ class PackageRegistry:
 
         with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             for root, dirs, files in os.walk(project_dir):
-                # Filter out build dirs, venvs, and git
-                dirs[:] = [d for d in dirs if d not in {".git", ".novium", "dist", "build", "target", "__pycache__", "node_modules", ".venv"}]
+                # Filter out build dirs, caches, venvs, and stale metadata
+                dirs[:] = [d for d in dirs if d not in {
+                    ".git", ".novium", "dist", "build", "target",
+                    "__pycache__", "node_modules", ".venv",
+                    ".pytest_cache", ".ruff_cache", ".mypy_cache", ".hypothesis",
+                    ".coverage", "egg-info", ".egg-info",
+                } and not d.startswith("build-") and not d.endswith(".egg-info")]
                 for f in files:
                     full_path = Path(root) / f
                     arcname = full_path.relative_to(project_dir)
