@@ -91,7 +91,7 @@ def python_abi_tag() -> str:
             return val
     info = sys.version_info
     prefix = {"CPython": "cp", "PyPy": "pp"}.get(
-        _platform.python_implementation(), "cp")
+        _platform.python_implementation(), "py")
     return f"{prefix}{info.major}{info.minor}"
 
 
@@ -132,9 +132,14 @@ def host_platform() -> str:
 
 
 def _windows_tags(arch: str) -> set[str]:
+    """Only claim tags for the actual host architecture.
+
+    Older versions returned every Windows tag, which let a wrong-architecture
+    binary win purely by list order when all tags scored equally.
+    """
     win_arch = {"x86_64": "win_amd64", "arm64": "win_arm64",
                 "i686": "win32"}.get(arch, f"win_{arch}")
-    return {win_arch, "win32", "win_amd64", "win_arm64", "win_arm32"}
+    return {win_arch}
 
 
 def _macos_tags(arch: str) -> set[str]:
@@ -176,6 +181,10 @@ def host_tags() -> set[str]:
         tags.update(_macos_tags(arch))
     elif os_name == "linux":
         tags.update(_linux_tags(arch))
+        # PEP 599/600 wheels use "aarch64" while host_arch() normalizes to
+        # "arm64"; emit both so standard ARM64 Linux wheels are selectable.
+        if arch == "arm64":
+            tags.update(_linux_tags("aarch64"))
     return tags
 
 

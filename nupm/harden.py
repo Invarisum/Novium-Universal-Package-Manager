@@ -176,7 +176,7 @@ def harden_project(project_dir: Path, registry_url: str = "",
                    workspace_audit: bool = True) -> HardeningReport:
     """Run all hardening checks for project_dir (never raises)."""
     from .lockfile import Lockfile
-    from .smart import manifest_fingerprint
+    from .smart import _lock_path, manifest_fingerprint
 
     rep = HardeningReport()
     p = Path(project_dir).resolve()
@@ -201,8 +201,8 @@ def harden_project(project_dir: Path, registry_url: str = "",
         if not problems:
             rep.ok(f"lockfile: {len(lock.packages)} package(s), checksums coherent")
         try:
-            lf = p / "novium.lock.json"
-            raw = json.loads(lf.read_text(encoding="utf-8")) if lf.is_file() else {}
+            lf = _lock_path(p)
+            raw = json.loads(lf.read_text(encoding="utf-8")) if lf and lf.is_file() else {}
             locked_fp = str(raw.get("manifestFingerprint", ""))
             if locked_fp and locked_fp != manifest_fingerprint(p):
                 rep.add("MED", "lockfile", "fingerprint stale vs manifest (run `nupm i`)")

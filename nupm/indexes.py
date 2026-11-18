@@ -446,7 +446,10 @@ class PyPIIndex:
         """
         info = doc.get("info") or {}
         ver = str(version if version is not None else info.get("version", ""))
-        files: Any = doc.get("urls") or []
+        # Never fall back to doc["urls"] (the latest release) when a specific
+        # version was requested: malformed metadata must not pair the requested
+        # version label with another release's URLs/checksums.
+        files: Any = [] if version is not None else (doc.get("urls") or [])
         if version is not None:
             per_release = (doc.get("releases") or {}).get(str(version))
             if isinstance(per_release, list):

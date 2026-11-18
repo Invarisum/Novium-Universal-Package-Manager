@@ -33,6 +33,25 @@ All notable changes to the Novium Universal Package Manager are documented here.
   match PATH entries exactly, and are syntax-checked in CI.
 - Version metadata is synchronized at 1.1.0 across `pyproject.toml`, `pixi.toml`
   and the runtime fallback.
+- Install-engine bugs: URL installs without metadata no longer all resolve to
+  `package`; the resolution cache key no longer changes as the local cache grows
+  and now uses a Windows-safe filename (a `:` produced an NTFS alternate data
+  stream, so the cached plan was never found); PowerShell is detected correctly
+  from `COMSPEC`; kind-qualified specs now match registered sources; dead code
+  after an early return was removed.
+- Platform/security correctness: ARM64 Linux now emits canonical `aarch64` wheel
+  tags; Windows host tags no longer claim every architecture; Ed25519 signatures
+  over empty files verify; unknown interpreters report consistent `py*` tags.
+- Runtime manager: plain-file URL installs create their parent directory, and
+  removing the active runtime no longer raises `KeyError` from a stale on-disk
+  list (it now picks the newest remaining version).
+- Hardening detects stale fingerprints in legacy lockfile names; PyPI translation
+  no longer pairs a requested version with another release's artifact URLs.
+- Command handlers: tar imports reject absolute members, `list`/`verify` use
+  plain package names instead of kind-qualified lockfile keys, `config set` uses
+  a reachable legacy fallback, and `--pin` now resolves exact versions.
+- Test coverage raised from 78% to **94%** overall; 16 modules and the whole
+  install engine reach 100% statements. The coverage floor is now 92%.
 
 ---
 

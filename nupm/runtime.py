@@ -147,6 +147,7 @@ def install_runtime(
                 copy_tree(rt_root, dest)
                 checksum = runtime_checksum(rt_root)
             else:
+                dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(tmp_path, dest)
                 checksum = hash_file(tmp_path)
 
@@ -206,10 +207,20 @@ def remove_runtime(name: str, version: str, kind: str = "runtime") -> bool:
     if entry.path.exists():
         shutil.rmtree(entry.path, ignore_errors=True)
     if entry.active:
-        # Clear active; pick newest remaining if any.
-        remaining = list_runtimes()
+        # Pick the newest of the *in-memory* remaining entries. Reloading from
+        # disk here would still contain the entry just popped (KeyError), and
+        # list_runtimes() sorts ascending, so [0] was the oldest, not newest.
+        remaining = list(runtimes.values())
         if remaining:
-            _set_active_runtime(runtimes, runtime_key(remaining[0].name, remaining[0].version, remaining[0].kind))
+            try:
+                from .manifest import SemVer
+                newest = max(remaining, key=lambda e: SemVer.parse(e.version))
+            except Exception:
+                newest = max(remaining, key=lambda e: e.version)
+            _set_active_runtime(
+                runtimes,
+                runtime_key(newest.name, newest.version, newest.kind),
+            )
         else:
             save_runtimes(runtimes)
     else:

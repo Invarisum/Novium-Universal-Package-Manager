@@ -1316,7 +1316,9 @@ def _execute_install_inner(
         # and registry content haven't changed since the last successful resolve.
         from .smart import manifest_fingerprint
 
-        cache_key = f"{manifest_fingerprint(project_dir)}:{registry_hash}"
+        # Use a filesystem-safe separator: ':' would create an NTFS alternate
+        # data stream on Windows instead of a normal cache file.
+        cache_key = f"{manifest_fingerprint(project_dir)}_{registry_hash}"
         resolution_cache_dir = (
             project_dir / ".novium" / "resolution-cache"
         )

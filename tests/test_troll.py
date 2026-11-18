@@ -34,7 +34,10 @@ class TestTroll(unittest.TestCase):
         with mock.patch.dict(os.environ, {"NOVIUM_TROLL": "yes"}):
             decorated = troll.trollify(message)
         self.assertTrue(decorated.startswith(message))
-        self.assertIn(decorated.split("\n", 1)[1].strip("() "), troll._TROLL_JOKES)
+        # Strip only the wrapper parens; some jokes themselves end with ".)",
+        # so strip("() ") would corrupt them and make this test flaky.
+        line = decorated.split("\n", 1)[1].strip()
+        self.assertIn(line[1:-1], troll._TROLL_JOKES)
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertEqual(troll.trollify(message), message)
 

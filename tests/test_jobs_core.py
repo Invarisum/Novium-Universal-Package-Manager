@@ -4,15 +4,50 @@ from __future__ import annotations
 import contextlib
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from nupm import jobs
 
+_REAL_SLEEP = jobs.time.sleep
+
 
 class _StopLoop(Exception):
     pass
+
+
+def _pop_from(items):
+    """Pop from a finite sequence; return None once exhausted (thread-safe)."""
+    iterator = iter(items)
+
+    def pop():
+        try:
+            return next(iterator)
+        except StopIteration:
+            return None
+
+    return pop
+
+
+def _sleep_after(times: int):
+    """Let the main-thread loop sleep ``times`` times, then stop it."""
+    remaining = [times]
+
+    def sleep(_seconds):
+        if threading.current_thread() is not threading.main_thread():
+            _REAL_SLEEP(0.01)
+            return
+        if remaining[0] > 0:
+            remaining[0] -= 1
+            return
+        raise _StopLoop
+
+    return sleep
+
+
+_SLEEP_OR_STOP = _sleep_after(0)
 
 
 class TestJobState(unittest.TestCase):
@@ -113,9 +148,9 @@ class TestWorkerLoop(unittest.TestCase):
     def _run(self, command, args=None, extra=None):
         job = self._job(command, **(args or {}))
         (self.root / "j.json").write_text(json.dumps(job), encoding="utf-8")
-        calls = iter([job, *(extra or []), None])
-        with mock.patch.object(jobs, "_pop_next_job", side_effect=lambda: next(calls)), \
-             mock.patch.object(jobs.time, "sleep", side_effect=_StopLoop), \
+        with mock.patch.object(jobs, "_pop_next_job",
+                               side_effect=_pop_from([job, *(extra or [])])), \
+             mock.patch.object(jobs.time, "sleep", side_effect=_SLEEP_OR_STOP), \
              contextlib.suppress(_StopLoop):
             jobs._worker_loop()
 
@@ -133,17 +168,10 @@ class TestWorkerLoop(unittest.TestCase):
     def test_exception_reques_for_retry(self):
         job = self._job("install", max_retries=2)
         (self.root / "j.json").write_text(json.dumps(job), encoding="utf-8")
-        calls = iter([job, None])
-        sleeps = iter([None, _StopLoop()])
-        def sleep_or_stop(_seconds):
-            outcome = next(sleeps)
-            if isinstance(outcome, Exception):
-                raise outcome
-
         with mock.patch.object(jobs, "_run_install_background",
                                side_effect=RuntimeError("transient")), \
-             mock.patch.object(jobs, "_pop_next_job", side_effect=lambda: next(calls)), \
-             mock.patch.object(jobs.time, "sleep", side_effect=sleep_or_stop), \
+             mock.patch.object(jobs, "_pop_next_job", side_effect=_pop_from([job])), \
+             mock.patch.object(jobs.time, "sleep", side_effect=_sleep_after(1)), \
              contextlib.suppress(_StopLoop):
             jobs._worker_loop()
         state = jobs.get_job("j")
@@ -169,10 +197,9 @@ class TestWorkerLoop(unittest.TestCase):
             with self.subTest(command=command), patcher:
                 job = self._job(command)
                 (self.root / "j.json").write_text(json.dumps(job), encoding="utf-8")
-                side = iter([job, None])
                 with mock.patch.object(jobs, "_pop_next_job",
-                                       side_effect=lambda it=side: next(it)), \
-                     mock.patch.object(jobs.time, "sleep", side_effect=_StopLoop), \
+                                       side_effect=_pop_from([job])), \
+                     mock.patch.object(jobs.time, "sleep", side_effect=_SLEEP_OR_STOP), \
                      contextlib.suppress(_StopLoop):
                     jobs._worker_loop()
                 self.assertEqual(jobs.get_job("j")["status"], "done")

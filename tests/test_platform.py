@@ -55,8 +55,8 @@ class TestLibcAndMacos(unittest.TestCase):
 class TestTagExpansion(unittest.TestCase):
     def test_windows_tags(self):
         tags = _windows_tags("x86_64")
-        self.assertIn("win_amd64", tags)
-        self.assertIn("win32", tags)
+        self.assertEqual(tags, {"win_amd64"})
+        self.assertNotIn("win32", tags)  # only claim the actual host architecture
 
     def test_linux_x86_64_tags(self):
         tags = _linux_tags("x86_64")

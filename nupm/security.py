@@ -185,6 +185,11 @@ def verify_signature_file(file_path: Path | str,
 
     path = Path(file_path)
     try:
+        if path.stat().st_size == 0:
+            # mmap() rejects zero-length files, but an Ed25519 signature over
+            # an empty payload is perfectly valid.
+            pub.verify(sig, b"")
+            return True
         with open(path, "rb") as f, mmap.mmap(f.fileno(), length=0, access=mmap.ACCESS_READ) as mm:
             pub.verify(sig, memoryview(mm))
         return True

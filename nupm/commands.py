@@ -892,6 +892,37 @@ def cmd_rollback(args: argparse.Namespace) -> int:
     return rc
 
 
+def _pin_requirement(name: str, requirement: str, registry_url: str,
+                     project_dir: Path) -> str:
+    """Resolve a loose profile requirement to an exact version for --pin."""
+    if requirement and requirement != "*" and not requirement.startswith(("^", "~")):
+        return requirement  # already exact (or an unsupported complex spec)
+    try:
+        lock = Lockfile.load(project_dir)
+        if lock:
+            for entry in lock.packages.values():
+                if entry.name == name:
+                    return str(entry.version)
+    except Exception:
+        pass
+    try:
+        from .manifest import SemVer
+        from .registry import PackageRegistry
+
+        versions = PackageRegistry(registry_url).get_package_versions(name)
+        exact: list[SemVer] = []
+        for value in versions:
+            try:
+                exact.append(SemVer.parse(str(value)))
+            except Exception:
+                continue
+        if exact:
+            return str(max(exact))
+    except Exception:
+        pass
+    return requirement
+
+
 def cmd_install(args: argparse.Namespace) -> int:
     """Install and resolve all dependencies.
 
@@ -970,13 +1001,8 @@ def cmd_install(args: argparse.Namespace) -> int:
         skipped = len(get_profile(profile)) - len(pkgs)
         for pkg in pkgs:
             req = pkg.requirement
-            if pin and pkg.pinned:
-                # Pin to exact version: requirement stays as-is (already exact)
-                pass
-            elif pin:
-                # Pin to the requirement as specified (e.g. ^3.11 stays ^3.11,
-                # but "*" becomes exact only if we resolve; here we keep as-is)
-                pass
+            if pin:
+                req = _pin_requirement(pkg.name, req, args.registry or "", p_dir)
             _apply_dependency(m, pkg.name, req, pkg.kind, source=pkg.source)
             m.profile_dependencies[pkg.name] = profile
             added += 1
@@ -1003,8 +1029,8 @@ def cmd_install(args: argparse.Namespace) -> int:
             if profile_pkg is None:
                 continue
             req = profile_pkg.requirement
-            if pin and profile_pkg.pinned:
-                pass
+            if pin:
+                req = _pin_requirement(pkg_name, req, args.registry or "", p_dir)
             _apply_dependency(m, pkg_name, req, profile_pkg.kind,
                              source=profile_pkg.source)
             m.profile_dependencies[pkg_name] = prof_name
@@ -1155,17 +1181,18 @@ def cmd_list(args: argparse.Namespace) -> int:
     for name, entry in sorted(lock.packages.items()):
         if args.kind and entry.kind != args.kind:
             continue
-        if profile_filter:
-            dep_profile = m.profile_dependencies.get(name, "")
-            if dep_profile != profile_filter:
-                continue
-        tag = f" [{m.profile_dependencies.get(name, '-')}]" if m.profile_dependencies.get(name) else ""
+        # Profile dependencies are keyed by plain package name, while `name`
+        # here is a kind-aware lockfile key such as "lang:curl".
+        dep_profile = m.profile_dependencies.get(entry.name, "")
+        if profile_filter and dep_profile != profile_filter:
+            continue
+        tag = f" [{dep_profile}]" if dep_profile else ""
         row = {
             "kind": entry.kind,
-            "name": name,
+            "name": entry.name,
             "version": str(entry.version),
             "source": entry.source or "local",
-            "profile": m.profile_dependencies.get(name, ""),
+            "profile": dep_profile,
         }
         rows.append(row)
         if json_out:
@@ -1415,7 +1442,9 @@ def cmd_config(args: argparse.Namespace) -> int:
         if not target.is_file():
             xdg = Path.home() / ".config" / "nupm" / "nupm.conf"
             legacy = Path.home() / ".novium" / "nupm.conf"
-            target = xdg if xdg.parent.is_dir() or True else legacy
+            # Prefer an existing legacy config (or an existing legacy dir);
+            # otherwise create the XDG path.
+            target = legacy if (legacy.is_file() or legacy.parent.is_dir()) else xdg
             target.parent.mkdir(parents=True, exist_ok=True)
         # Coerce value to match the default's type when possible.
         default = DEFAULTS[key]
@@ -1541,8 +1570,10 @@ def cmd_import(args: argparse.Namespace) -> int:
         safe_members = []
         for m in members:
             name = m.name.replace("\\", "/")
+            absolute = name.startswith("/") or (
+                len(name) > 1 and name[1] == ":" and name[0].isalpha())
             parts = [p for p in name.split("/") if p not in ("", ".")]
-            if not parts or ".." in parts or m.issym() or m.islnk():
+            if absolute or not parts or ".." in parts or m.issym() or m.islnk():
                 if not json_out:
                     print(f"nupm import: rejecting unsafe archive member: {m.name}",
                           file=sys.stderr)
@@ -2409,7 +2440,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
     from .cache import local_store_dir
 
     for name, entry in sorted(lock.packages.items()):
-        folder = local_store_dir(p_dir, entry.kind, name, entry.version)
+        # Packages live under .novium/packages/<name>/<version>, not under the
+        # kind-qualified lockfile key ("lang:<name>").
+        folder = local_store_dir(p_dir, entry.kind, entry.name, entry.version)
         if not folder.is_dir():
             print(f"  [MISSING] [{entry.kind}] {name} v{entry.version} not found at {folder}")
             issues += 1
