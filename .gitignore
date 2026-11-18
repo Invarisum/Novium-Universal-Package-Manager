@@ -23,6 +23,8 @@ dist/
 *.download.part.meta
 # Package archives
 *.nupkg
+# Exception: the bundled offline registry ships its sample archives.
+!registry/pkgs/*.nupkg
 # Editor and OS noise
 .vscode/
 .idea/
