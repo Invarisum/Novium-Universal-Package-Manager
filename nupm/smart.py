@@ -236,6 +236,15 @@ def declared_task(project_dir: Path, task: str) -> str:
     return auto_detect_task(project_dir, task)
 
 def detect_run_plan(project_dir: Path) -> dict[str, Any]:
+    # Account for the external tools this project actually uses every time a
+    # build/run plan is formed; keeps the global ledger and project record live.
+    try:
+        from .software import scan as _scan
+
+        _scan(project_dir, tool_names=["cmake", "ninja", "gcc", "g++", "cargo",
+                                       "go", "pip", "uv", "make"])
+    except Exception:
+        pass
     m = _load_manifest_dict(project_dir)
     eco_nupm = (m.get("ecosystem", {}) or {}).get("nupm", {}) or {}
     build_cfg = m.get("build", {}) or {}

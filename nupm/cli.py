@@ -65,8 +65,10 @@ from .commands import (
     cmd_serve,
     cmd_shell,
     cmd_sign_index,
+    cmd_software,
     cmd_stress,
     cmd_t,
+    cmd_toolchain,
     cmd_tree,
     cmd_trust,
     cmd_uninstall,
@@ -137,8 +139,10 @@ __all__ = [
     "cmd_serve",
     "cmd_shell",
     "cmd_sign_index",
+    "cmd_software",
     "cmd_stress",
     "cmd_t",
+    "cmd_toolchain",
     "cmd_tree",
     "cmd_trust",
     "cmd_uninstall",
@@ -577,6 +581,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_shell.add_argument("--profile", default="", metavar="FILE",
                          help="Profile file for --install (default: per-user shell profile)")
     p_shell.set_defaults(func=cmd_shell)
+
+    # software: global ledger + per-project accounting and recommendations
+    p_sw = subparsers.add_parser(
+        "software", help="Inventory of installed software and recommendations",
+    )
+    p_sw.add_argument("action", choices=["list", "scan", "recommend"],
+                      help="list | scan | recommend")
+    p_sw.add_argument("--path", default=".", help="Project directory (default: cwd)")
+    p_sw.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
+    p_sw.set_defaults(func=cmd_software)
+
+    # toolchain: coordinate external tools with NUPM/novium
+    p_tc = subparsers.add_parser(
+        "toolchain",
+        help="Coordinate cmake/gcc/ninja/cargo/pip/uv/go/apt with NUPM",
+    )
+    p_tc.add_argument("action", choices=["detect", "list", "exec", "shims", "recommend"],
+                      help="detect | list | exec | shims | recommend")
+    p_tc.add_argument("extra", nargs=argparse.REMAINDER,
+                      help="For exec: [tool] [args...]")
+    p_tc.add_argument("--tool", default="", help="Tool name for `exec`")
+    p_tc.add_argument("--path", default=".", help="Project directory (default: cwd)")
+    p_tc.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
+    p_tc.set_defaults(func=cmd_toolchain)
 
     # serve
     p_serve = subparsers.add_parser("serve", help="Start local HTTP package registry")

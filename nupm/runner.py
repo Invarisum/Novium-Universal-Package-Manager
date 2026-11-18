@@ -44,6 +44,9 @@ RUNNER_ACTIONS: dict[str, str] = {
     "lint": "lint",
 }
 
+#: Machine-wide commands that do not target a workspace member.
+GLOBAL_ACTIONS: frozenset[str] = frozenset({"software", "toolchain"})
+
 _NUPM_ACTION: dict[str, str] = {
     "build": "b",
     "run": "r",
@@ -117,6 +120,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if "--dry-run" in tokens:
         dry_run = True
         tokens.remove("--dry-run")
+
+    if tokens[0] in GLOBAL_ACTIONS:
+        argv_out = [tokens[0], *tokens[1:]]
+        if dry_run:
+            print(f"novium: dry-run -> nupm {' '.join(argv_out)}")
+            return 0
+        return _dispatch(argv_out)
 
     ws = WorkspaceManager(ns.stack or None)
 

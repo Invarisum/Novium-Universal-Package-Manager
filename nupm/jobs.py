@@ -230,6 +230,8 @@ def _pop_next_job() -> dict[str, Any] | None:
             job = json.loads(f.read_text(encoding="utf-8"))
         except Exception:
             continue
+        if not isinstance(job, dict) or not {"id", "command", "args"} <= job.keys():
+            continue  # malformed job file: skip instead of crashing the worker
         if job.get("status") != "queued":
             continue
         # Mark as claimed (running) so another worker doesn't pick it up.

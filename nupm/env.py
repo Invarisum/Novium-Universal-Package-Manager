@@ -194,7 +194,10 @@ class EnvironmentManager:
         libdirs = self._library_dirs(venv_dir)
 
         prepend: dict[str, list[str]] = {}
-        prepend["PATH"] = bins
+        # Toolchain shims (when present) come first so external tools launched
+        # from this project automatically inherit the NUPM-isolated environment.
+        shim_bin = self.project_dir / ".novium" / "toolchain" / "bin"
+        prepend["PATH"] = ([str(shim_bin)] if shim_bin.is_dir() else []) + bins
         if pydirs:
             prepend["PYTHONPATH"] = pydirs
         if libdirs:

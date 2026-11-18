@@ -46,6 +46,17 @@ from .suggestions import candidate_names, prompt_install_correction, suggest_cor
 GLOBAL_OP_LOCK_PATH: Path | None = None
 
 
+def _record_install_tools(project_dir: Path) -> None:
+    """Update the software ledger after a successful install (best-effort)."""
+    try:
+        from .software import scan as _scan
+
+        _scan(project_dir, tool_names=["pip", "uv", "cargo", "go", "cmake",
+                                       "ninja", "gcc", "g++", "make"])
+    except Exception:
+        pass
+
+
 def _resolve_global_op_lock_path() -> Path:
     global GLOBAL_OP_LOCK_PATH
     if GLOBAL_OP_LOCK_PATH is not None:
@@ -1241,6 +1252,7 @@ def _execute_install_inner(
                               "packages": []}, indent=2, sort_keys=True))
             return 0
         print(f"Successfully installed and locked {installed} package(s).")
+        _record_install_tools(project_dir)
         return 0
 
     # Fast path: lockfile is current (contentHash matches manifest fingerprint)
@@ -1688,4 +1700,5 @@ def _execute_install_inner(
         except Exception:
             pass
 
+    _record_install_tools(project_dir)
     return 0

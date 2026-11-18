@@ -374,6 +374,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         _print_members(ws)
         return 0
 
+    # Machine-wide commands do not target a family member: forward them to the
+    # main CLI directly so both `nupm software` and `nupm novium software` work.
+    if tokens[0] in ("software", "toolchain"):
+        global_argv = [tokens[0], *tokens[1:]]
+        if dry_run:
+            print(f"novium: dry-run -> nupm {' '.join(global_argv)} (cwd={ws.root})")
+            return 0
+        return _dispatch(global_argv, cwd=ws.root)
+
     first = tokens[0]
     member = None
     if first in ACTION_ALIASES:

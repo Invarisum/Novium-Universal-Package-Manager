@@ -187,6 +187,32 @@ the real PATH shim. Remove it by deleting the block between the
 `>>> nupm shell init >>>` / `<<< nupm shell init <<<` markers. `$env:` itself
 cannot be shadowed by a function, so the snippet controls its contents instead.
 
+### Software accounting & toolchain coordination
+
+NUPM/novium do not replace cmake, gcc, ninja, cargo, pip, uv, go or apt — they
+work with them. A global ledger (`~/.novium/installed.json`) and a per-project
+record (`.novium/installed.json`) track what is installed and which project uses
+it. Detection and the ledger refresh automatically on install and on every
+build/run/test plan.
+
+```bash
+nupm software scan                 # detect tools, update both ledgers
+nupm software list --json          # show the global ledger
+nupm software recommend            # missing tools + upgrade suggestions
+nupm toolchain detect --json       # what is on PATH right now
+nupm toolchain exec --tool cmake -- --version
+nupm toolchain shims               # wrappers in .novium/toolchain/bin
+```
+
+`nupm toolchain shims` writes wrappers that apply the project's isolated
+environment before launching each real tool, and prepends that directory to
+the environment's `PATH`. From then on cmake/cargo/pip/go/etc. run "through"
+NUPM and see the same locked packages. Recommendations are advisory only —
+they print the exact command (apt/pip/uv/cargo/go) for the user to run; NUPM
+never installs or upgrades external tools silently. The same commands are
+available as `nupm novium software ...` / `novium software ...` and
+`nupm novium toolchain ...` / `novium toolchain ...`. See `docs/SOFTWARE.md`.
+
 ---
 
 ## 4. Commands by category

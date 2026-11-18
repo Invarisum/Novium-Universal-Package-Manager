@@ -3011,6 +3011,150 @@ def cmd_shell(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_software(args: argparse.Namespace) -> int:
+    """Show/scan the installed-software ledger and get recommendations."""
+    import json as _json
+
+    from .software import global_ledger_path, load_ledger, project_ledger_path, recommend, scan
+
+    project = Path(args.path).resolve()
+    action = args.action
+    json_out = bool(getattr(args, "json", False))
+    data: dict[str, Any]
+
+    if action == "scan":
+        ledger = scan(project)
+        data = {
+            "global_ledger": str(global_ledger_path()),
+            "project_ledger": str(project_ledger_path(project)),
+            "tools": sorted(ledger.get("tools", {})),
+            "projects": sorted(ledger.get("projects", {})),
+        }
+    elif action == "list":
+        ledger = load_ledger(global_ledger_path())
+        data = {
+            "global_ledger": str(global_ledger_path()),
+            "project_ledger": str(project_ledger_path(project)),
+            "tools": ledger.get("tools", {}),
+            "packages": ledger.get("packages", {}),
+            "projects": ledger.get("projects", {}),
+        }
+    else:
+        data = recommend(project, registry_url=getattr(args, "registry", ""))
+
+    if json_out:
+        print(_json.dumps(data, indent=2, sort_keys=True))
+        return 0
+
+    if action == "recommend":
+        print(f"Detected tools: {', '.join(sorted(data['detected'])) or '(none)'}")
+        missing = data["missing"]
+        if missing:
+            print("Missing tools:")
+            for item in missing:
+                print(f"  - {item['name']}: {item['reason']}")
+                print(f"      install: {item['hint']}")
+        else:
+            print("No missing tools detected.")
+        if data["upgrades"]:
+            print("Upgrade suggestions:")
+            for item in data["upgrades"]:
+                current = f" {item.get('current')}" if item.get("current") else ""
+                print(f"  - {item['name']}{current}: {item['hint']}")
+        return 0
+
+    print(f"Global ledger:  {data['global_ledger']}")
+    print(f"Project ledger: {data['project_ledger']}")
+    if action == "scan":
+        print(f"Detected tools: {', '.join(data['tools']) or '(none)'}")
+        print(f"Known projects: {len(data['projects'])}")
+    else:
+        for name, info in sorted(data["tools"].items()):
+            version = info.get("version") or "?"
+            print(f"  {name:12} {version:12} {info.get('path', '')}")
+        if data["packages"]:
+            print("NUPM packages:")
+            for name, version in sorted(data["packages"].items()):
+                print(f"  {name:24} {version}")
+    return 0
+
+
+def cmd_toolchain(args: argparse.Namespace) -> int:
+    """Detect, delegate to and shim external tools used with NUPM/novium."""
+    import json as _json
+
+    from .software import TOOLS, detect_tools, exec_tool, materialize_shims, recommend, shim_dir
+
+    action = args.action
+    json_out = bool(getattr(args, "json", False))
+    tool = getattr(args, "tool", "")
+    path_value = args.path
+    extras = [str(t) for t in (getattr(args, "extra", None) or [])]
+    # argparse.REMAINDER swallows flags placed after the action, so recover the
+    # ones we own here and keep everything else as tool arguments.
+    cleaned: list[str] = []
+    index = 0
+    while index < len(extras):
+        token = extras[index]
+        if token == "--json":
+            json_out = True
+        elif token in ("--tool", "--path") and index + 1 < len(extras):
+            if token == "--tool":
+                tool = extras[index + 1]
+            else:
+                path_value = extras[index + 1]
+            index += 1
+        elif token == "--":
+            cleaned.extend(extras[index + 1:])
+            break
+        else:
+            cleaned.append(token)
+        index += 1
+    extras = cleaned
+    project = Path(path_value).resolve()
+
+    if action in ("detect", "list"):
+        tools = detect_tools(refresh=True)
+        if json_out:
+            print(_json.dumps(tools, indent=2, sort_keys=True))
+        else:
+            print(f"{'tool':12} {'version':14} kind        path")
+            for name, info in sorted(tools.items()):
+                print(f"{name:12} {(info.get('version') or '?'):14} "
+                      f"{info.get('kind', ''):10}  {info.get('path', '')}")
+            known = sorted(set(TOOLS) - set(tools))
+            if known:
+                print(f"Not found: {', '.join(known)}")
+        return 0
+
+    if action == "exec":
+        rest = extras[1:] if not tool and extras else extras
+        if not tool and extras:
+            tool = extras[0]
+            rest = extras[1:]
+        if not tool:
+            print("nupm toolchain: exec needs a tool name (--tool NAME)", file=sys.stderr)
+            return 2
+        return exec_tool(tool, rest, project)
+
+    if action == "shims":
+        written = materialize_shims(project)
+        print(f"nupm: created {len(written)} tool shim(s) in {shim_dir(project)}")
+        return 0
+
+    # recommend
+    data = recommend(project, registry_url=getattr(args, "registry", ""))
+    if json_out:
+        print(_json.dumps(data, indent=2, sort_keys=True))
+        return 0
+    print(f"Detected tools: {', '.join(sorted(data['detected'])) or '(none)'}")
+    for item in data["missing"]:
+        print(f"  - {item['name']}: {item['reason']} -> {item['hint']}")
+    for item in data["upgrades"]:
+        print(f"  upgrade {item['name']}: {item['hint']}")
+    return 0
+
+
 def cmd_novium(args: argparse.Namespace) -> int:
     """Delegate ``nupm novium ...`` to the full family umbrella CLI.
 

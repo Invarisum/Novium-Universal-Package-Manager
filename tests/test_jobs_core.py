@@ -117,8 +117,10 @@ class TestJobState(unittest.TestCase):
         self.assertIsNone(jobs._pop_next_job())
         self._write("invalid", {"id": "invalid"})
         (self.root / "invalid.json").write_text("{", encoding="utf-8")
-        self._write("running", {"id": "running", "status": "running"})
-        self._write("ready", {"id": "ready", "status": "queued"})
+        self._write("running", {"id": "running", "command": "install",
+                                "args": {}, "status": "running"})
+        self._write("ready", {"id": "ready", "command": "install",
+                              "args": {}, "status": "queued"})
         claimed = jobs._pop_next_job()
         self.assertEqual(claimed["id"], "ready")
         self.assertEqual(jobs.get_job("ready")["status"], "running")

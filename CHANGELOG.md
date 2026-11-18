@@ -14,6 +14,15 @@ All notable changes to the Novium Universal Package Manager are documented here.
   commands. Declared tasks still take priority.
 
 ### Added
+- Global (`~/.novium/installed.json`) and per-project (`.novium/installed.json`)
+  ledgers track detected tools, versions, usage and NUPM-managed packages;
+  refreshed on install and on build/run/test planning.
+- `nupm software <list|scan|recommend>` and
+  `nupm toolchain <detect|list|exec|shims|recommend>` (also available through
+  `novium` and `nupm novium`) provide inventory, missing-tool and upgrade
+  recommendations, delegated tool execution with the isolated environment, and
+  `.novium/toolchain/bin` shims so cmake/gcc/ninja/cargo/pip/uv/go/apt work
+  alongside NUPM continuously. See `docs/SOFTWARE.md`.
 - `nupm shell init <powershell|pwsh|bash|zsh>` generates (or `--install`s)
   profile snippets that shadow the shims with functions and set/control the
   `NOVIUM_*` `$env:` variables, with `Novium-Env-*` / `Novium-Which` helpers.
@@ -52,7 +61,9 @@ All notable changes to the Novium Universal Package Manager are documented here.
   a reachable legacy fallback, and `--pin` now resolves exact versions.
 - Test coverage raised from 78% to **94%** overall; 16 modules and the whole
   install engine reach 100% statements. The coverage floor is now 92%.
-- CI: the cleanup check now runs under bash on every OS (it failed on Windows),
+
+### Fixed — CI
+- The cleanup check now runs under bash on every OS (it failed on Windows),
   dependencies come from one `.[dev,signing]` install, installer syntax is
   validated, installed launchers are smoke-tested, the bundled registry is
   verified, pre-commit config is validated, and jobs have timeouts plus
