@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from nupm import cli, shell
 
@@ -65,6 +67,35 @@ class TestShellRender(unittest.TestCase):
             nested = root / "a" / "b"
             nested.mkdir(parents=True)
             self.assertEqual(shell.discover_root(nested), root)
+
+
+class TestShellHelpers(unittest.TestCase):
+    def test_discover_root_returns_none(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.assertIsNone(shell.discover_root(Path(td)))
+
+    def test_resolve_root_explicit_and_env(self):
+        with tempfile.TemporaryDirectory() as td:
+            explicit = shell.resolve_root(td)
+            self.assertEqual(explicit, Path(td).resolve())
+            with mock.patch.dict(os.environ, {"NOVIUM_HOME": td}):
+                self.assertEqual(shell.resolve_root(), Path(td).resolve())
+
+    def test_default_profiles(self):
+        self.assertTrue(shell.default_profile("pwsh").name.endswith(".ps1"))
+        self.assertTrue(shell.default_profile("powershell").name == "profile.ps1")
+        self.assertEqual(shell.default_profile("zsh").name, ".zshrc")
+        self.assertEqual(shell.default_profile("bash").name, ".bashrc")
+
+    def test_render_normalizes_shell_name(self):
+        self.assertIn(shell.BEGIN, shell.render("  PWSH  "))
+
+    def test_posix_checkout_mode_and_escaping(self):
+        root = Path("/tmp/stack/it's here")
+        text = shell.render("zsh", envs=["NOVIUM_REGISTRY=O'Brien"], root=root)
+        self.assertIn("export NOVIUM_REGISTRY='O'\\''Brien'", text)
+        self.assertIn("nupm()", text)
+        self.assertIn("novium.py", text)
 
 
 class TestShellInstall(unittest.TestCase):

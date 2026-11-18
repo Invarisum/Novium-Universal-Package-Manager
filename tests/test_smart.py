@@ -8,7 +8,14 @@ from pathlib import Path
 from nupm.cli import main
 from nupm.manifest import NoviumManifest
 from nupm.selfupdate import _current_version, _parse_ver, check_self_update
-from nupm.smart import detect_run_plan, manifest_fingerprint, needs_sync, stamp_lockfile
+from nupm.smart import (
+    auto_detect_task,
+    declared_task,
+    detect_run_plan,
+    manifest_fingerprint,
+    needs_sync,
+    stamp_lockfile,
+)
 
 
 class TestSmartSync(unittest.TestCase):
@@ -148,6 +155,85 @@ class TestSelfUpdate(unittest.TestCase):
         avail, cur, newest = check_self_update("")
         self.assertFalse(avail)
         self.assertEqual(cur, _current_version())
+
+
+class TestZeroConfigTasks(unittest.TestCase):
+    def test_package_json_scripts(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            (p / "package.json").write_text(json.dumps({
+                "scripts": {"build": "tsc", "test": "jest", "lint": "eslint ."},
+            }), encoding="utf-8")
+            (p / "package-lock.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(auto_detect_task(p, "build"), "npm run build")
+            self.assertEqual(declared_task(p, "test"), "npm run test")
+            self.assertEqual(declared_task(p, "lint"), "npm run lint")
+
+    def test_package_json_runner_selection(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            (p / "package.json").write_text(json.dumps({"scripts": {"start": "node x"}}),
+                                            encoding="utf-8")
+            (p / "pnpm-lock.yaml").write_text("", encoding="utf-8")
+            self.assertEqual(auto_detect_task(p, "run"), "pnpm run start")
+            (p / "pnpm-lock.yaml").unlink()
+            (p / "yarn.lock").write_text("", encoding="utf-8")
+            self.assertEqual(auto_detect_task(p, "run"), "yarn run start")
+
+    def test_makefile_targets(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            (p / "Makefile").write_text(
+                "all:\n\techo build\n\ntest:\n\techo test\n\n.PHONY: all test\n",
+                encoding="utf-8")
+            self.assertEqual(auto_detect_task(p, "build"), "make all")
+            self.assertEqual(declared_task(p, "test"), "make test")
+
+    def test_cargo_go_cmake_conventions(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            (p / "Cargo.toml").write_text("[package]\nname='x'\n", encoding="utf-8")
+            self.assertEqual(auto_detect_task(p, "test"), "cargo test")
+            self.assertEqual(auto_detect_task(p, "lint"),
+                             "cargo clippy --all-targets -- -D warnings")
+            (p / "Cargo.toml").unlink()
+            (p / "go.mod").write_text("module x\n", encoding="utf-8")
+            self.assertEqual(auto_detect_task(p, "test"), "go test ./...")
+            (p / "go.mod").unlink()
+            (p / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.10)\n",
+                                              encoding="utf-8")
+            self.assertIn("cmake -S .", auto_detect_task(p, "build"))
+            self.assertIn("ctest", auto_detect_task(p, "test"))
+
+    def test_python_conventions(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            (p / "pyproject.toml").write_text("[build-system]\nrequires=[]\n[tool.pytest.ini_options]\n",
+                                              encoding="utf-8")
+            (p / "tests").mkdir()
+            self.assertEqual(auto_detect_task(p, "test"), "python -m pytest -q")
+            self.assertEqual(auto_detect_task(p, "build"), "python -m build")
+            self.assertEqual(auto_detect_task(p, "lint"), "")
+
+    def test_declared_task_wins_over_autodetect(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            (p / "package.json").write_text(json.dumps({"scripts": {"test": "jest"}}),
+                                            encoding="utf-8")
+            m = NoviumManifest(name="x", version="1.0.0")
+            m.ecosystem = {"nupm": {"test": "echo declared"}}
+            m.save(p)
+            self.assertEqual(declared_task(p, "test"), "echo declared")
+
+    def test_detect_run_plan_uses_autodetected_commands(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            (p / "package.json").write_text(json.dumps({"scripts": {"build": "tsc",
+                                                                     "start": "node app.js"}}),
+                                            encoding="utf-8")
+            plan = detect_run_plan(p)
+            self.assertEqual(plan["build_cmd"], "npm run build")
+            self.assertEqual(plan["run_cmd"], "npm run start")
 
 
 if __name__ == "__main__":

@@ -279,6 +279,12 @@ The CLI is split so the install core has no dependency on argparse:
   used by `nupm/cache.py`; `nupm/sbom.py` — CycloneDX/SPDX SBOM + license
   inventory & policy; `nupm/audit.py` — offline advisory scan;
   `nupm/signing.py` — Ed25519 + TOFU trust store.
+- `nupm/runner.py` — the standalone `novium` entry point: a pure build/run/test/
+  lint front-end (delegating to `nupm.cli`), with no package-management commands;
+  the full family umbrella CLI stays reachable as `nupm novium <args...>`.
+- `nupm/shell.py` — `nupm shell init`: renders/installs shell snippets that define
+  shim overrides for `nupm`/`novium`/`novium-upm` and manage `NOVIUM_*` env vars
+  (PowerShell functions outrank PATH executables; bash/zsh use shell functions).
 
 Version has a **single source of truth**: `nupm.__version__` is read from the
 installed distribution metadata (`importlib.metadata`) with a fallback for

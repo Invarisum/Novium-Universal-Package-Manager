@@ -83,6 +83,58 @@ class TestPureRunner(unittest.TestCase):
         self.assertIn("unknown action or member 'i'", err.getvalue())
 
 
+class TestRunnerDispatch(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = _make_stack(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_help_with_no_args(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = runner.main([])
+        self.assertEqual(rc, 0)
+        self.assertIn("usage: novium", out.getvalue())
+
+    def test_dry_run_flag_after_action(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = runner.main(["--stack", str(self.root), "build", "--dry-run"])
+        self.assertEqual(rc, 0)
+        self.assertIn("nupm b", out.getvalue())
+
+    def test_member_without_action_errors(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = runner.main(["--stack", str(self.root), "tiny"])
+        self.assertEqual(rc, 2)
+        self.assertIn("needs a build/run/test/lint action", err.getvalue())
+
+    def test_real_dispatch_runs_nupm_main(self):
+        with mock.patch("nupm.cli.main", return_value=0) as nupm_main, \
+             contextlib.redirect_stdout(io.StringIO()):
+            rc = runner.main(["--stack", str(self.root), "build"])
+        self.assertEqual(rc, 0)
+        nupm_main.assert_called_once_with(["b"])
+
+    def test_real_dispatch_chdirs_to_member(self):
+        seen = []
+        with mock.patch("nupm.cli.main",
+                        side_effect=lambda argv: seen.append(Path.cwd()) or 0), \
+             contextlib.redirect_stdout(io.StringIO()):
+            rc = runner.main(["--stack", str(self.root), "build", "tiny"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(seen, [self.root / "tiny"])
+
+    def test_dispatch_normalizes_system_exit(self):
+        with mock.patch("nupm.cli.main", side_effect=SystemExit(3)), \
+             contextlib.redirect_stdout(io.StringIO()):
+            rc = runner.main(["--stack", str(self.root), "build"])
+        self.assertEqual(rc, 3)
+
+
 class TestNoviumSubcommand(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

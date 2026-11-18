@@ -23,6 +23,14 @@ from .security import hash_file, verify_checksum, verify_signature_file
 from .signing import TrustStore, verify_index_signature, verify_package_signature
 
 
+def _is_relative_ref(value: str) -> bool:
+    """True for archive refs that should be resolved against the index URL."""
+    if not value or value.startswith(("/", "\\")):
+        return False
+    # A scheme (http:, file:, or a Windows drive letter C:) means absolute.
+    return ":" not in value.split("/", 1)[0]
+
+
 class RegistryError(RuntimeError):
     pass
 
@@ -97,7 +105,13 @@ class PackageRegistry:
         self.headers.update(_auth_headers())
 
     def load_index(self) -> dict[str, Any]:
-        """Fetch and parse registry JSON index (bounded size, retried)."""
+        """Fetch and parse registry JSON index (bounded size, retried).
+
+        Accepts a file path, a directory containing ``registry.json``, a
+        ``file://`` URL, or an HTTP(S) URL. Relative package URLs in the index
+        are resolved against the index location, and nested ``options`` are
+        flattened so handlers see layout hints.
+        """
         if self._cached_index:
             return self._cached_index
 
@@ -105,18 +119,28 @@ class PackageRegistry:
             return {"packages": {}}
 
         parsed = urllib.parse.urlparse(self.url)
+        # A Windows drive letter is not a URL scheme (urlparse reads "C:" as one).
+        is_file_ref = parsed.scheme in ("", "file") or (
+            len(parsed.scheme) == 1 and parsed.scheme.isalpha()
+        )
         content_bytes: bytes
+        base_url = ""
 
-        if parsed.scheme in ("", "file"):
-            file_path = Path(urllib.request.url2pathname(parsed.path if parsed.scheme else self.url))
+        if is_file_ref:
+            raw_path = parsed.path if parsed.scheme in ("file",) or len(parsed.scheme) == 1 else self.url
+            file_path = Path(urllib.request.url2pathname(raw_path))
+            if file_path.is_dir():
+                file_path = file_path / "registry.json"
             if not file_path.exists():
                 raise RegistryError(f"Registry index file not found: {file_path}")
             if file_path.stat().st_size > INDEX_MAX_BYTES:
                 raise RegistryError(f"Registry index {file_path} exceeds {INDEX_MAX_BYTES} bytes")
             content_bytes = file_path.read_bytes()
+            base_url = file_path.parent.resolve().as_uri() + "/"
         elif parsed.scheme in ("http", "https"):
             content_bytes = _http_get_bytes(self.url, HTTP_TIMEOUT, INDEX_MAX_BYTES,
                                             headers=self.headers)
+            base_url = self.url.rsplit("/", 1)[0] + "/"
         else:
             raise RegistryError(f"Unsupported registry protocol: {parsed.scheme}")
 
@@ -128,7 +152,9 @@ class PackageRegistry:
         if not isinstance(data.get("packages"), dict):
             raise RegistryError("Registry index must contain a 'packages' dictionary.")
 
-        # Supply-chain gate: fail closed when a signature is required.
+        # Supply-chain gate: fail closed when a signature is required. This
+        # must run BEFORE normalization: the signature covers the original
+        # bytes, so mutating entries first would invalidate it.
         signature = data.get("signature")
         if signature is None:
             if self.require_signature:
@@ -138,6 +164,26 @@ class PackageRegistry:
             ok, reason = verify_index_signature(data, self.trust_store)
             if not ok:
                 raise RegistrySignatureError(f"registry {self.url!r} index signature rejected: {reason}")
+
+        # Normalize entries after signature verification: relative archive
+        # URLs become absolute against the index location, and nested options
+        # are flattened so handlers see layout hints.
+        for versions in data["packages"].values():
+            if not isinstance(versions, dict):
+                continue
+            for entry in versions.values():
+                if not isinstance(entry, dict):
+                    continue
+                options = entry.get("options")
+                if isinstance(options, dict):
+                    for key, value in options.items():
+                        entry.setdefault(key, value)
+                if not base_url:
+                    continue
+                for key in ("source", "url"):
+                    value = entry.get(key)
+                    if isinstance(value, str) and _is_relative_ref(value):
+                        entry[key] = urllib.parse.urljoin(base_url, value)
 
         self._cached_index = data
         return data

@@ -1,0 +1,5 @@
+{
+  "include": "include",
+  "header_only": true,
+  "symbols": ["novium_sample_add"]
+}

@@ -4,7 +4,9 @@
 #   iwr -useb https://github.com/novium/nupm/releases/latest/download/install.ps1 | iex
 #
 # Downloads the latest NUPM release from GitHub (falls back to a shallow git clone),
-# installs it under %LOCALAPPDATA%\.novium\nupm, and drops `nupm` launchers on PATH.
+# installs it under %LOCALAPPDATA%\.novium\nupm, and drops nupm/novium/novium-upm
+# launchers on PATH. The bin directory is persisted in the *user* PATH (registry),
+# so it survives new shells, and is also added to the current session.
 #
 # Compatible with Windows PowerShell 5.1 and PowerShell 7+.
 # NOTE: If execution policy blocks `iex`, run first:
@@ -26,20 +28,72 @@ $repoUrl    = Get-EnvDefault "NOVIUM_REPO_URL" "https://github.com/$repo.git"
 $installDir = Get-EnvDefault "NOVIUM_INSTALL_DIR" "$env:LOCALAPPDATA\.novium\nupm"
 $binDir     = Get-EnvDefault "NOVIUM_BIN_DIR" "$env:LOCALAPPDATA\novium\bin"
 
+# Normalize overrides to absolute paths (GetFullPath also resolves relative paths).
+try {
+    $installDir = [IO.Path]::GetFullPath($installDir)
+    $binDir     = [IO.Path]::GetFullPath($binDir)
+} catch {
+    throw "nupm: error: could not resolve NOVIUM_INSTALL_DIR/NOVIUM_BIN_DIR: $($_.Exception.Message)"
+}
+
+# --- Native-command helper ---------------------------------------------------
+# In Windows PowerShell 5.1, a native command writing to stderr while
+# $ErrorActionPreference = "Stop" becomes a terminating NativeCommandError.
+# Relax the preference for the duration of the call and capture stdout only.
+function Invoke-Native {
+    param([string]$Command, [string[]]$Arguments)
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = & $Command @Arguments 2>$null
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $old
+    }
+    return [pscustomobject]@{
+        Code   = $code
+        Output = [string]($output | Select-Object -First 1)
+    }
+}
+
+# --- Locate a Python 3.10+ interpreter --------------------------------------
+function Get-PythonVersion {
+    param([string]$Command, [string]$Prefix)
+    $pyArgs = @()
+    if (-not [string]::IsNullOrEmpty($Prefix)) { $pyArgs += $Prefix }
+    # Use single quotes inside the Python snippet: PS 5.1 mangles embedded
+    # double quotes when passing native-command arguments.
+    $pyArgs += @('-c', "import sys; print('.'.join(map(str, sys.version_info[:2])))")
+    $result = Invoke-Native -Command $Command -Arguments $pyArgs
+    if ($result.Code -ne 0 -or [string]::IsNullOrWhiteSpace($result.Output)) { return $null }
+    return $result.Output
+}
+
 Write-Host "nupm: checking for Python 3.10+..."
 $py = $null
-if (Get-Command python3 -ErrorAction SilentlyContinue) { $py = "python3" }
-elseif (Get-Command python -ErrorAction SilentlyContinue) { $py = "python" }
+$pyPrefix = ""
+$candidates = @(
+    @{ Command = 'python3'; Prefix = '' },
+    @{ Command = 'python';  Prefix = '' },
+    @{ Command = 'py';      Prefix = '-3' }
+)
+foreach ($candidate in $candidates) {
+    if (-not (Get-Command $candidate.Command -ErrorAction SilentlyContinue)) { continue }
+    $ver = Get-PythonVersion -Command $candidate.Command -Prefix $candidate.Prefix
+    if (-not $ver) { continue }
+    $parts = $ver.Trim() -split '\.'
+    $major = 0
+    $minor = 0
+    [void][int]::TryParse($parts[0], [ref]$major)
+    if ($parts.Count -gt 1) { [void][int]::TryParse($parts[1], [ref]$minor) }
+    if ($major -gt 3 -or ($major -eq 3 -and $minor -ge 10)) {
+        $py = $candidate.Command
+        $pyPrefix = $candidate.Prefix
+        break
+    }
+}
 if (-not $py) {
-    throw "nupm: error: no python3/python on PATH. Install Python 3.10+ first."
-}
-$ver = & $py -c "import sys; print('.'.join(map(str, sys.version_info[:2])))"
-if ($LASTEXITCODE -ne 0) {
-    throw "nupm: error: could not determine the Python version."
-}
-$parts = $ver -split '\.'
-if ([int]$parts[0] -lt 3 -or ([int]$parts[0] -eq 3 -and [int]$parts[1] -lt 10)) {
-    throw "nupm: error: Python 3.10+ required (found $ver)."
+    throw "nupm: error: Python 3.10+ not found on PATH (tried python3, python, py -3)."
 }
 
 # --- Try to fetch the latest release tarball from GitHub releases -----------
@@ -70,14 +124,28 @@ function Fetch-Release {
     try {
         New-Item -ItemType Directory -Force -Path $src | Out-Null
 
-        Invoke-WebRequest -Uri $url -OutFile $archive -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+        # -UseBasicParsing is required on 5.1 and a no-op on 7+ (passing it explicitly
+        # keeps a single code path working on both).
+        $iwr = @{ Uri = $url; OutFile = $archive; TimeoutSec = 60; ErrorAction = 'Stop' }
+        if ($PSVersionTable.PSVersion.Major -lt 6) { $iwr['UseBasicParsing'] = $true }
+        Invoke-WebRequest @iwr
 
-        # Expand-Archive cannot read .tar.gz on Windows PowerShell 5.1, so use Python's tarfile.
-        & $py -W ignore::DeprecationWarning -c "import tarfile,sys; tarfile.open(sys.argv[1]).extractall(sys.argv[2])" $archive $src
-        if ($LASTEXITCODE -ne 0) { throw "tar extraction failed" }
+        # Expand-Archive cannot read .tar.gz on Windows PowerShell 5.1, so use Python's
+        # tarfile. The 'data' filter (3.12+) rejects absolute paths and '..' traversal.
+        $extractCode = @"
+import sys, tarfile
+t = tarfile.open(sys.argv[1])
+kwargs = {'filter': 'data'} if sys.version_info >= (3, 12) else {}
+t.extractall(sys.argv[2], **kwargs)
+"@
+        $pyArgs = @()
+        if ($pyPrefix) { $pyArgs += $pyPrefix }
+        $pyArgs += @('-c', $extractCode, $archive, $src)
+        $result = Invoke-Native -Command $py -Arguments $pyArgs
+        if ($result.Code -ne 0) { throw "tar extraction failed" }
 
         # GitHub source tarballs wrap everything in a single <repo>-<tag>/ directory.
-        # Move all of its children up so novium-upm.py lands at the root of $src.
+        # Move all of its children up so the entry points land at the root of $src.
         $items = @(Get-ChildItem -Force $src)
         if ($items.Count -eq 1 -and $items[0].PSIsContainer) {
             $wrapper = $items[0].FullName
@@ -87,8 +155,11 @@ function Fetch-Release {
             Remove-Item -LiteralPath $wrapper -Recurse -Force
         }
 
-        if (-not (Test-Path -LiteralPath (Join-Path $src "novium-upm.py"))) {
-            throw "release archive does not contain novium-upm.py"
+        # v1.1 ships two entry points; both must be present for the launchers to work.
+        foreach ($entry in @('novium-upm.py', 'novium.py')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $src $entry))) {
+                throw "release archive does not contain $entry"
+            }
         }
 
         if (Test-Path -LiteralPath $installDir) {
@@ -116,70 +187,107 @@ function Fetch-Git {
         Remove-Item -LiteralPath $installDir -Recurse -Force
     }
     New-Item -ItemType Directory -Force -Path (Split-Path $installDir -Parent) | Out-Null
-    & git clone --depth 1 $repoUrl $installDir
-    if ($LASTEXITCODE -ne 0) {
-        throw "nupm: error: git clone failed (exit code $LASTEXITCODE)."
+    $result = Invoke-Native -Command 'git' -Arguments @('clone', '--depth', '1', $repoUrl, $installDir)
+    if ($result.Code -ne 0) {
+        throw "nupm: error: git clone failed (exit code $($result.Code))."
     }
-    if (-not (Test-Path -LiteralPath (Join-Path $installDir "novium-upm.py"))) {
-        throw "nupm: error: cloned repository does not contain novium-upm.py."
+    foreach ($entry in @('novium-upm.py', 'novium.py')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $installDir $entry))) {
+            throw "nupm: error: cloned repository is missing $entry."
+        }
     }
     Write-Host "nupm: cloned -> $installDir"
     return $true
 }
 
 # --- Create the PATH launchers ----------------------------------------------
-function Create-Shim {
-    New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-    $entry = Join-Path $installDir "novium-upm.py"
+function Write-Launchers {
+    param([string]$Name, [string]$EntryPath)
 
-    # Escape `$` with a backtick so the variables are written *literally* into the shims.
+    $prefix = ""
+    if ($pyPrefix) { $prefix = "$pyPrefix " }
+
+    # Backticks keep $args / $LASTEXITCODE literal in the generated .ps1 file.
     $psShim = @"
 #!/usr/bin/env powershell
-& $py `"$entry`" `$args
+& $py $prefix`"$EntryPath`" `$args
 exit `$LASTEXITCODE
 "@
-    # cmd.exe launcher so `nupm` also works outside PowerShell.
+    # The .cmd launcher lets the tool work outside PowerShell (cmd.exe, etc.).
     $cmdShim = @"
 @echo off
-$py "$entry" %*
+$py $prefix"$EntryPath" %*
 exit /b %ERRORLEVEL%
 "@
 
-    Set-Content -LiteralPath (Join-Path $binDir "nupm.ps1") -Value $psShim
-    Set-Content -LiteralPath (Join-Path $binDir "nupm.cmd") -Value $cmdShim
-    Set-Content -LiteralPath (Join-Path $binDir "nupm") -Value $psShim
+    Set-Content -LiteralPath (Join-Path $binDir "$Name.ps1") -Value $psShim -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $binDir "$Name.cmd") -Value $cmdShim -Encoding ASCII
+}
 
-    # The family CLI has its own entrypoint (novium.py).
-    $familyEntry = Join-Path $installDir "novium.py"
-    $familyPsShim = @"
-#!/usr/bin/env powershell
-& $py `"$familyEntry`" `$args
-exit `$LASTEXITCODE
-"@
-    $familyCmdShim = @"
-@echo off
-$py "$familyEntry" %*
-exit /b %ERRORLEVEL%
-"@
-    Set-Content -LiteralPath (Join-Path $binDir "novium.ps1") -Value $familyPsShim
-    Set-Content -LiteralPath (Join-Path $binDir "novium.cmd") -Value $familyCmdShim
-    Set-Content -LiteralPath (Join-Path $binDir "novium") -Value $familyPsShim
-    Write-Host "nupm: launchers created in $binDir (nupm, novium)"
+function Create-Shim {
+    New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+    Write-Launchers -Name "nupm"       -EntryPath (Join-Path $installDir "novium-upm.py")
+    Write-Launchers -Name "novium-upm" -EntryPath (Join-Path $installDir "novium-upm.py")
+    Write-Launchers -Name "novium"     -EntryPath (Join-Path $installDir "novium.py")
+    Write-Host "nupm: launchers created in $binDir (nupm, novium, novium-upm)"
+}
+
+# --- Persist the bin directory on PATH (idempotent) -------------------------
+function Add-ToPath {
+    param([string]$Dir)
+
+    $normalized = $Dir.TrimEnd('\', '/')
+    if ([string]::IsNullOrWhiteSpace($normalized)) { return }
+
+    # Current session (so `nupm` resolves immediately when run via iex).
+    $sessionHasIt = $false
+    foreach ($p in @($env:PATH -split ';')) {
+        if ([string]::Equals($p.TrimEnd('\', '/'), $normalized, [StringComparison]::OrdinalIgnoreCase)) {
+            $sessionHasIt = $true
+            break
+        }
+    }
+    if (-not $sessionHasIt) { $env:PATH = "$normalized;$env:PATH" }
+
+    # Persist to the user PATH in the registry so new shells/processes see it.
+    try {
+        $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+        if ($null -eq $userPath) { $userPath = "" }
+        $entries = @($userPath -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        $already = $false
+        foreach ($p in $entries) {
+            if ([string]::Equals($p.TrimEnd('\', '/'), $normalized, [StringComparison]::OrdinalIgnoreCase)) {
+                $already = $true
+                break
+            }
+        }
+        if ($already) {
+            Write-Host "nupm: $normalized is already on your user PATH."
+        } else {
+            $newPath = (@($entries) + $normalized) -join ';'
+            [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
+            Write-Host "nupm: added $normalized to your user PATH (new shells will see it)."
+        }
+    } catch {
+        Write-Warning "nupm: could not persist PATH to the user environment: $($_.Exception.Message)"
+        Write-Warning "nupm: add $normalized to your PATH manually."
+    }
 }
 
 # --- Main -------------------------------------------------------------------
 if (-not (Fetch-Release)) {
-    [void](Fetch-Git)
+    if (-not (Fetch-Git)) {
+        throw "nupm: error: could not download or clone NUPM."
+    }
 }
 Create-Shim
+Add-ToPath -Dir $binDir
 
 Write-Host ""
 Write-Host "nupm: installed successfully."
-Write-Host "  Add $binDir to your PATH, then run:"
+Write-Host "  Launchers: $binDir\nupm.ps1, $binDir\nupm.cmd, $binDir\novium.ps1, $binDir\novium.cmd"
+Write-Host "             $binDir\novium-upm.ps1, $binDir\novium-upm.cmd"
+Write-Host "  Open a new shell, then run:"
 Write-Host "    nupm --version"
-Write-Host "    nupm init my-app --kind lang"
+Write-Host "    novium --version"
 Write-Host ""
-$paths = ($env:PATH -split ';')
-if ($paths -notcontains $binDir) {
-    Write-Host "nupm: note: $binDir is not on your PATH - add it to your PowerShell profile."
-}

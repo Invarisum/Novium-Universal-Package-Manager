@@ -102,22 +102,138 @@ TASK_ALIASES: dict[str, tuple[str, ...]] = {
     "test": ("test", "stress"),
 }
 
+#: Conventional script/target names per ecosystem, used when the manifest does
+#: not declare a task. Declared tasks always take priority.
+_ECO_TASK_KEYS: dict[str, tuple[str, ...]] = {
+    "build": ("build", "compile"),
+    "run": ("start", "serve", "dev"),
+    "test": ("test",),
+    "lint": ("lint",),
+    "stress": ("stress", "test:stress"),
+    "clean": ("clean",),
+    "docs": ("docs", "doc"),
+}
+
+
+def _js_runner(project_dir: Path) -> str:
+    """Pick the package manager matching the lockfile present in the project."""
+    for lock, runner in (("pnpm-lock.yaml", "pnpm"), ("yarn.lock", "yarn"),
+                         ("package-lock.json", "npm")):
+        if (project_dir / lock).is_file():
+            return runner
+    return "npm"
+
+
+def _make_targets(project_dir: Path) -> set[str]:
+    for name in ("Makefile", "makefile", "GNUmakefile"):
+        path = project_dir / name
+        if not path.is_file():
+            continue
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            return set()
+        targets: set[str] = set()
+        for line in lines:
+            if not line or line[0] in " \t#" or ":" not in line:
+                continue
+            head = line.split(":", 1)[0].strip()
+            if head and not any(ch in head for ch in "=#"):
+                targets.add(head)
+        return targets
+    return set()
+
+
+def _pyproject_text(project_dir: Path) -> str:
+    path = project_dir / "pyproject.toml"
+    if not path.is_file():
+        return ""
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def auto_detect_task(project_dir: Path, task: str) -> str:
+    """Detect a task command from common ecosystem files (zero configuration).
+
+    ``package.json`` scripts, Makefile targets and conventional commands for
+    Cargo, Go, CMake and Python projects are recognized. Returns ``""`` when
+    nothing conventional applies; callers fall back to NUPM's own plan.
+    """
+    t = task.strip().lower()
+    keys = _ECO_TASK_KEYS.get(t, (t,))
+
+    # package.json scripts: npm/pnpm/yarn run <script>
+    pkg = project_dir / "package.json"
+    if pkg.is_file():
+        try:
+            data = json.loads(pkg.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+        scripts = data.get("scripts", {}) if isinstance(data, dict) else {}
+        if isinstance(scripts, dict):
+            for key in keys:
+                if isinstance(scripts.get(key), str) and scripts[key].strip():
+                    return f"{_js_runner(project_dir)} run {key}"
+
+    # Makefile targets: make <target> ("all"/"check" are common equivalents).
+    targets = _make_targets(project_dir)
+    make_keys = {"build": ("build", "all"),
+                 "test": ("test", "check"),
+                 "lint": ("lint", "check")}.get(t, keys)
+    for key in make_keys:
+        if key in targets:
+            return f"make {key}"
+
+    # Conventional commands for ecosystems NUPM already understands.
+    if (project_dir / "Cargo.toml").is_file():
+        return {"build": "cargo build --release", "run": "cargo run --release",
+                "test": "cargo test", "lint": "cargo clippy --all-targets -- -D warnings",
+                }.get(t, "")
+    if (project_dir / "go.mod").is_file():
+        return {"build": "go build ./...", "run": "go run .",
+                "test": "go test ./...", "lint": "go vet ./...",
+                }.get(t, "")
+    if (project_dir / "CMakeLists.txt").is_file():
+        return {"build": "cmake -S . -B build && cmake --build build --config Release",
+                "test": "ctest --test-dir build --output-on-failure",
+                }.get(t, "")
+    pyproject = _pyproject_text(project_dir)
+    if pyproject or (project_dir / "setup.py").is_file():
+        commands: dict[str, str] = {}
+        if pyproject:
+            commands["build"] = "python -m build"
+        elif (project_dir / "setup.py").is_file():
+            commands["build"] = "python setup.py build"
+        if ((project_dir / "tests").is_dir()
+                or list(project_dir.glob("test_*.py"))
+                or "[tool.pytest" in pyproject):
+            commands["test"] = "python -m pytest -q"
+        if ("[tool.ruff" in pyproject or (project_dir / ".ruff.toml").is_file()
+                or (project_dir / "ruff.toml").is_file()):
+            commands["lint"] = "ruff check ."
+        return commands.get(t, "")
+    return ""
+
 
 def declared_task(project_dir: Path, task: str) -> str:
-    """Return a manifest-declared task command (``ecosystem.nupm.<task>``).
+    """Return the command for ``task``: manifest first, then auto-detection.
 
     Supports per-project/workspace-member dispatch for ``build``, ``run``,
     ``sync``, ``poll``, ``test``, ``stress``, ``lint``, ``clean`` and ``docs``.
+    When the manifest has no ``ecosystem.nupm.<task>`` entry, a conventional
+    command is inferred from package.json, Makefile, Cargo, Go, CMake or Python
+    project files, so projects work with zero configuration.
     """
     m = _load_manifest_dict(project_dir)
     eco_nupm = (m.get("ecosystem", {}) or {}).get("nupm", {}) or {}
-    if not isinstance(eco_nupm, dict):
-        return ""
-    for key in TASK_ALIASES.get(task, (task,)):
-        val = eco_nupm.get(key, "")
-        if isinstance(val, str) and val.strip():
-            return val.strip()
-    return ""
+    if isinstance(eco_nupm, dict):
+        for key in TASK_ALIASES.get(task, (task,)):
+            val = eco_nupm.get(key, "")
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+    return auto_detect_task(project_dir, task)
 
 def detect_run_plan(project_dir: Path) -> dict[str, Any]:
     m = _load_manifest_dict(project_dir)
@@ -129,18 +245,23 @@ def detect_run_plan(project_dir: Path) -> dict[str, Any]:
         "run_cmd": eco_nupm.get("run", "") or eco_nupm.get("start", ""),
         "system": str(build_cfg.get("system", "") or "").lower(),
     }
-    if plan["build_cmd"] or plan["run_cmd"] or plan["system"]:
-        return plan
-    if (project_dir / "CMakeLists.txt").is_file():
-        plan["system"] = "cmake"
-    elif (project_dir / "Cargo.toml").is_file():
-        plan["system"] = "cargo"
-    elif (project_dir / "go.mod").is_file():
-        plan["system"] = "go"
-    elif (project_dir / "pyproject.toml").is_file() or (project_dir / "setup.py").is_file():
-        plan["system"] = "python"
-    elif list(project_dir.glob("*.nvm")) or list(project_dir.glob("*.nvi")):
-        plan["system"] = "novium-lang"
+    if not (plan["build_cmd"] or plan["run_cmd"] or plan["system"]):
+        if (project_dir / "CMakeLists.txt").is_file():
+            plan["system"] = "cmake"
+        elif (project_dir / "Cargo.toml").is_file():
+            plan["system"] = "cargo"
+        elif (project_dir / "go.mod").is_file():
+            plan["system"] = "go"
+        elif (project_dir / "pyproject.toml").is_file() or (project_dir / "setup.py").is_file():
+            plan["system"] = "python"
+        elif list(project_dir.glob("*.nvm")) or list(project_dir.glob("*.nvi")):
+            plan["system"] = "novium-lang"
+    # Zero-config tasks: conventional commands from ecosystem files. Explicit
+    # manifest commands (above) always win.
+    if not plan["build_cmd"]:
+        plan["build_cmd"] = auto_detect_task(project_dir, "build")
+    if not plan["run_cmd"]:
+        plan["run_cmd"] = auto_detect_task(project_dir, "run")
     return plan
 
 def _nupm_launcher_argv() -> list[str] | None:

@@ -2,6 +2,38 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
+## [1.1.0] — Runner/builder split, shell control & offline registry
+
+### Changed
+- `novium` is now a focused **runner/builder** (build/run/test/lint only), targeting
+  the current project or a workspace member. The full family umbrella CLI
+  (`list`, `i`, `runtime`, `use`, `doctor`, ...) is preserved as `nupm novium ...`.
+- `nupm` task dispatch is now **zero-config**: when `novium.json` declares no
+  `ecosystem.nupm.<task>` command, build/run/test/lint are inferred from
+  `package.json` scripts, Makefile targets and conventional Cargo/Go/CMake/Python
+  commands. Declared tasks still take priority.
+
+### Added
+- `nupm shell init <powershell|pwsh|bash|zsh>` generates (or `--install`s)
+  profile snippets that shadow the shims with functions and set/control the
+  `NOVIUM_*` `$env:` variables, with `Novium-Env-*` / `Novium-Which` helpers.
+- A small **bundled offline registry** (`registry/registry.json` plus sample
+  packages) so `search`/`info`/`install` work out of the box without a network.
+- Registry indexes may now be given as a directory (auto-loads `registry.json`),
+  a bare Windows path, or an HTTP(S) URL; relative package URLs resolve against
+  the index location and nested `options` are flattened for handlers.
+- Subcommand-level `--registry` no longer shadows the global flag.
+
+### Fixed
+- Both bootstrap installers now persist PATH, install `nupm`/`novium`/
+  `novium-upm` shims, check every Python candidate for 3.10+, reject unsafe tar
+  paths, and are idempotent. Windows PowerShell 5.1 quoting and native-stderr
+  handling were corrected.
+- Version metadata is synchronized at 1.1.0 across `pyproject.toml`, `pixi.toml`
+  and the runtime fallback.
+
+---
+
 ## [1.0.0] — Workspace-Centric Workflows
 
 Turns NUPM into the one-stop front-end for the whole Novium stack: a single CI

@@ -225,7 +225,8 @@ def build_parser() -> argparse.ArgumentParser:
     # reinstall: force re-download and re-install all locked packages
     p_reinstall = subparsers.add_parser("reinstall", help="Reinstall all locked packages, bypassing cache")
     p_reinstall.add_argument("--path", default=".", help="Project directory (default: .)")
-    p_reinstall.add_argument("--registry", default="", help="Registry URL or local path override")
+    p_reinstall.add_argument("--registry", dest="cmd_registry", default="",
+                             help="Registry URL or local path override")
     _add_common_install_flags(p_reinstall)
     p_reinstall.set_defaults(func=cmd_reinstall)
 
@@ -375,7 +376,8 @@ def build_parser() -> argparse.ArgumentParser:
     # info
     p_info = subparsers.add_parser("info", help="Show package details")
     p_info.add_argument("package", help="Package name")
-    p_info.add_argument("--registry", default="", help="Registry URL to look up the package in")
+    p_info.add_argument("--registry", dest="cmd_registry", default="",
+                        help="Registry URL to look up the package in")
     p_info.set_defaults(func=cmd_info)
 
     # pack
@@ -455,7 +457,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_x = subparsers.add_parser("x", help="Run a package one-off without installing to the project")
     p_x.add_argument("package", help="Package spec to run")
     p_x.add_argument("extra", nargs=argparse.REMAINDER, help="Args passed to the package entrypoint")
-    p_x.add_argument("--registry", default="", help="Registry URL to resolve the package from")
+    p_x.add_argument("--registry", dest="cmd_registry", default="",
+                     help="Registry URL to resolve the package from")
     p_x.set_defaults(func=cmd_x)
 
     # config: get / set / list configuration values
@@ -484,7 +487,8 @@ def build_parser() -> argparse.ArgumentParser:
                                      help="Import a project export tarball")
     p_import.add_argument("file", help="Export archive path")
     p_import.add_argument("--path", default=".", help="Project directory (default: .)")
-    p_import.add_argument("--registry", default="", help="Registry URL for re-install")
+    p_import.add_argument("--registry", dest="cmd_registry", default="",
+                          help="Registry URL for re-install")
     p_import.add_argument("--dry-run", action="store_true",
                           help="Report what would be imported without writing")
     p_import.add_argument("--json", action="store_true",
@@ -865,6 +869,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     try:
         args = parser.parse_args(argv)
+        # A few subcommands declare their own --registry; prefer it when given,
+        # otherwise keep the global --registry value (argparse would shadow it).
+        cmd_registry = getattr(args, "cmd_registry", "")
+        if cmd_registry:
+            args.registry = cmd_registry
     except SystemExit as exc:
         # argparse calls sys.exit(2) on an invalid subcommand; suggest a
         # correction before giving up. Code 0 (--help/--version) must

@@ -53,5 +53,60 @@ class TestResolver(unittest.TestCase):
         self.assertIn("Circular dependency detected", str(ctx.exception))
 
 
+class TestResolverLookups(unittest.TestCase):
+    def test_plan_lookup_helpers(self):
+        plan = DependencyResolver().resolve(
+            [DependencySpec("core", "1.0.0")], available_packages={
+                "core": {"1.0.0": {"kind": "lang", "source": "x", "checksum": "c"}}})
+        self.assertIsNotNone(plan.by_name("core"))
+        self.assertIsNone(plan.by_name("missing"))
+        self.assertIsNotNone(plan.by_key("lang", "core"))
+        self.assertIsNone(plan.by_key("cabi", "core"))
+
+    def test_kind_qualified_lookup_buckets(self):
+        meta = {"1.0.0": {"kind": "lang", "source": "x", "checksum": "c"}}
+        # Canonical "kind:name" bucket.
+        plan = DependencyResolver().resolve(
+            [DependencySpec("libcore", "1.0.0")],
+            available_packages={"lang:libcore": meta})
+        self.assertEqual(len(plan.nodes), 1)
+        # Legacy "name:kind" bucket.
+        plan = DependencyResolver().resolve(
+            [DependencySpec("libcore", "1.0.0")],
+            available_packages={"libcore:lang": meta})
+        self.assertEqual(len(plan.nodes), 1)
+
+    def test_provider_used_when_registry_has_no_metadata(self):
+        def provider(name, kind):
+            return {"1.0.0": {"kind": kind or "lang", "source": "x", "checksum": "c"}}
+
+        plan = DependencyResolver(provider).resolve([DependencySpec("fromprov", "1.0.0")])
+        self.assertEqual(plan.nodes[0].name, "fromprov")
+
+    def test_provider_exception_is_tolerated(self):
+        def provider(name, kind):
+            raise RuntimeError("offline")
+
+        with self.assertRaises(ResolverError):
+            DependencyResolver(provider).resolve([DependencySpec("x", "1.0.0")])
+
+
+    def test_lookup_skips_unusable_entries(self):
+        # Empty name bucket -> qualified buckets -> no provider.
+        with self.assertRaises(ResolverError):
+            DependencyResolver().resolve(
+                [DependencySpec("x", "1.0.0")], available_packages={"x": {}})
+        # Name bucket without metadata, then qualified bucket without metadata.
+        with self.assertRaises(ResolverError):
+            DependencyResolver().resolve(
+                [DependencySpec("x", "1.0.0")],
+                available_packages={"x": {"1.0.0": {"plain": 1}},
+                                    "lang:x": {"1.0.0": {"plain": 1}}})
+        # Provider returning a non-dict is ignored.
+        with self.assertRaises(ResolverError):
+            DependencyResolver(lambda name, kind: []).resolve(
+                [DependencySpec("x", "1.0.0")])
+
+
 if __name__ == "__main__":
     unittest.main()

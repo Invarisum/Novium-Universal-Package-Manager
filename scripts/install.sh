@@ -4,7 +4,8 @@
 #   curl -fsSL https://github.com/novium/nupm/releases/latest/download/install.sh | bash
 #
 # Downloads the latest NUPM release from GitHub (falls back to a shallow git clone),
-# installs it under ~/.novium/nupm, and drops a `nupm` shim on ~/.local/bin.
+# installs it under ~/.novium/nupm, drops nupm/novium/novium-upm shims on ~/.local/bin,
+# and persists that bin directory on PATH through the user's shell profile.
 set -euo pipefail
 
 REPO="${NOVIUM_REPO:-novium/nupm}"
@@ -12,17 +13,37 @@ REPO_URL="${NOVIUM_REPO_URL:-https://github.com/${REPO}.git}"
 INSTALL_DIR="${NOVIUM_INSTALL_DIR:-$HOME/.novium/nupm}"
 BIN_DIR="${NOVIUM_BIN_DIR:-$HOME/.local/bin}"
 
+# Resolve overrides to absolute paths so the shims and profile snippet are unambiguous.
+mkdir -p "${BIN_DIR}"
+BIN_DIR="$(cd "${BIN_DIR}" && pwd -P)"
+mkdir -p "$(dirname "${INSTALL_DIR}")"
+INSTALL_DIR="$(cd "$(dirname "${INSTALL_DIR}")" && pwd -P)/$(basename "${INSTALL_DIR}")"
+
 have() { command -v "$1" >/dev/null 2>&1; }
 
+# Always clean up the download directory, even when the script aborts mid-fetch.
+TMP_DIR=""
+cleanup() {
+    if [ -n "${TMP_DIR}" ] && [ -d "${TMP_DIR}" ]; then
+        rm -rf "${TMP_DIR}"
+    fi
+}
+trap cleanup EXIT
+
 echo "nupm: checking for Python 3.10+..."
-if have python3; then PY=python3; elif have python; then PY=python; else
-    echo "nupm: error: no python3/python on PATH. Install Python 3.10+ first." >&2
+PY=""
+for candidate in python3 python; do
+    if have "${candidate}" \
+       && "${candidate}" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1; then
+        PY="${candidate}"
+        break
+    fi
+done
+if [ -z "${PY}" ]; then
+    echo "nupm: error: Python 3.10+ not found on PATH (tried python3, python)." >&2
     exit 127
 fi
-"$PY" -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" || {
-    echo "nupm: error: Python 3.10+ required." >&2
-    exit 127
-}
+PY_PATH="$(command -v "${PY}")"
 
 # --- Try to fetch the latest release tarball from GitHub releases -----------
 fetch_release() {
@@ -39,11 +60,15 @@ fetch_release() {
         tag=$(wget -qO- "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
               | grep -o '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4) || true
     fi
-    [ -n "${tag:-}" ] || return 1
+    [ -n "${tag:-}" ] || {
+        echo "nupm: no release tag found; falling back to git clone." >&2
+        return 1
+    }
 
     url="https://github.com/${REPO}/archive/refs/tags/${tag}.tar.gz"
     echo "nupm: downloading release ${tag}..."
     tmp=$(mktemp -d)
+    TMP_DIR="${tmp}"
     archive="${tmp}/nupm.tar.gz"
     src="${tmp}/src"
     mkdir -p "${src}"
@@ -53,20 +78,30 @@ fetch_release() {
     else
         wget -qO "${archive}" "${url}" || ok=0
     fi
-    if [ "${ok}" -eq 1 ]; then
+
+    # Reject archives containing absolute paths or '..' traversal before extracting.
+    if [ "${ok}" -eq 1 ] \
+       && tar -tzf "${archive}" 2>/dev/null | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+        echo "nupm: unsafe paths in release archive; falling back to git clone." >&2
+        ok=0
+    elif [ "${ok}" -eq 1 ]; then
         tar -xzf "${archive}" -C "${src}" --strip-components=1 || ok=0
     fi
-    if [ "${ok}" -eq 1 ] && [ ! -f "${src}/novium-upm.py" ]; then
-        echo "nupm: release archive is missing novium-upm.py; falling back to git clone." >&2
-        ok=0
-    fi
+
+    # v1.1 ships two entry points; both must be present for the shims to work.
+    for entry in novium-upm.py novium.py; do
+        if [ "${ok}" -eq 1 ] && [ ! -f "${src}/${entry}" ]; then
+            echo "nupm: release archive is missing ${entry}; falling back to git clone." >&2
+            ok=0
+        fi
+    done
 
     if [ "${ok}" -eq 1 ]; then
-        mkdir -p "$(dirname "${INSTALL_DIR}")"
         rm -rf "${INSTALL_DIR}"
         mv "${src}" "${INSTALL_DIR}" || ok=0
     fi
     rm -rf "${tmp}"
+    TMP_DIR=""
     [ "${ok}" -eq 1 ] || return 1
 
     echo "nupm: installed release ${tag} -> ${INSTALL_DIR}"
@@ -80,30 +115,81 @@ fetch_git() {
         return 1
     fi
     echo "nupm: cloning ${REPO_URL} -> ${INSTALL_DIR}"
-    mkdir -p "$(dirname "${INSTALL_DIR}")"
     rm -rf "${INSTALL_DIR}"
-    git clone --depth 1 "${REPO_URL}" "${INSTALL_DIR}" || return 1
-    if [ ! -f "${INSTALL_DIR}/novium-upm.py" ]; then
-        echo "nupm: error: cloned repository is missing novium-upm.py." >&2
+    if ! git clone --depth 1 "${REPO_URL}" "${INSTALL_DIR}"; then
+        echo "nupm: error: git clone failed." >&2
         return 1
     fi
+    for entry in novium-upm.py novium.py; do
+        if [ ! -f "${INSTALL_DIR}/${entry}" ]; then
+            echo "nupm: error: cloned repository is missing ${entry}." >&2
+            return 1
+        fi
+    done
     echo "nupm: cloned -> ${INSTALL_DIR}"
     return 0
 }
 
-# --- Create the PATH shim ---------------------------------------------------
+# --- Create the PATH shims --------------------------------------------------
+write_shim() {
+    local name="$1" entry="$2" path="${BIN_DIR}/$1"
+    cat > "${path}" <<EOF
+#!/usr/bin/env bash
+exec "${PY_PATH}" "${INSTALL_DIR}/${entry}" "\$@"
+EOF
+    chmod +x "${path}"
+}
+
 create_shim() {
     mkdir -p "${BIN_DIR}"
-    cat > "${BIN_DIR}/nupm" <<EOF
-#!/usr/bin/env bash
-exec "${PY}" "${INSTALL_DIR}/novium-upm.py" "\$@"
-EOF
-    cat > "${BIN_DIR}/novium" <<EOF
-#!/usr/bin/env bash
-exec "${PY}" "${INSTALL_DIR}/novium.py" "\$@"
-EOF
-    chmod +x "${BIN_DIR}/nupm" "${BIN_DIR}/novium"
-    echo "nupm: shims created in ${BIN_DIR} (nupm, novium)"
+    write_shim "nupm" "novium-upm.py"
+    write_shim "novium" "novium.py"
+    write_shim "novium-upm" "novium-upm.py"
+    echo "nupm: shims created in ${BIN_DIR} (nupm, novium, novium-upm)"
+}
+
+# --- Persist the bin directory on PATH (idempotent) -------------------------
+persist_path() {
+    # Make the directory visible to any commands later in this script.
+    case ":${PATH}:" in
+        *":${BIN_DIR}:"*) ;;
+        *) export PATH="${BIN_DIR}:${PATH}" ;;
+    esac
+
+    # Choose the profile for the user's shell, with fallbacks to common dotfiles.
+    local profile=""
+    case "${SHELL:-}" in
+        */zsh)  profile="${HOME}/.zshrc" ;;
+        */fish) profile="${HOME}/.config/fish/config.fish" ;;
+        */bash) profile="${HOME}/.bashrc" ;;
+        *)      profile="${HOME}/.profile" ;;
+    esac
+    if [ ! -e "${profile}" ]; then
+        for candidate in "${HOME}/.profile" "${HOME}/.bash_profile" "${HOME}/.zprofile"; do
+            if [ -f "${candidate}" ]; then profile="${candidate}"; break; fi
+        done
+    fi
+
+    mkdir -p "$(dirname "${profile}")"
+    touch "${profile}"
+
+    if grep -Fq -- "${BIN_DIR}" "${profile}" 2>/dev/null; then
+        echo "nupm: ${BIN_DIR} already in ${profile}; leaving it unchanged."
+        return 0
+    fi
+
+    # Single-quote the path so spaces and '$' are stored literally in the profile.
+    local quoted="${BIN_DIR//\'/\'\\\'\'}"
+    quoted="'${quoted}'"
+    case "${profile}" in
+        */config.fish)
+            printf '\n# Added by the NUPM installer\nfish_add_path %s\n' "${quoted}" >> "${profile}"
+            ;;
+        *)
+            printf '\n# Added by the NUPM installer\nexport PATH=%s:"$PATH"\n' "${quoted}" >> "${profile}"
+            ;;
+    esac
+    echo "nupm: added ${BIN_DIR} to PATH in ${profile}."
 }
 
 # --- Main -------------------------------------------------------------------
@@ -113,17 +199,15 @@ main() {
         exit 1
     fi
     create_shim
+    persist_path
 
     echo
     echo "nupm: installed successfully."
-    echo "  Add ${BIN_DIR} to your PATH, then run:"
+    echo "  Launchers: ${BIN_DIR}/nupm, ${BIN_DIR}/novium, ${BIN_DIR}/novium-upm"
+    echo "  Open a new shell (or 'source' your profile), then run:"
     echo "    nupm --version"
-    echo "    nupm init my-app --kind lang"
+    echo "    novium --version"
     echo
-    case ":${PATH}:" in
-        *":${BIN_DIR}:"*) ;;
-        *) echo "nupm: note: ${BIN_DIR} is not on your PATH — add it to your shell profile." ;;
-    esac
 }
 
 main "$@"

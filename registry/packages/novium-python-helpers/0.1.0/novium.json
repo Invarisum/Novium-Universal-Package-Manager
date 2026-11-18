@@ -1,0 +1,8 @@
+{
+  "name": "novium-python-helpers",
+  "version": "0.1.0",
+  "edition": "2024",
+  "kind": "python",
+  "description": "Tiny pure-text Python helper module for offline Novium tooling.",
+  "license": "MIT"
+}

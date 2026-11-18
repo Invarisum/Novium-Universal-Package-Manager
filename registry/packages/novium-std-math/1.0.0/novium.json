@@ -1,0 +1,11 @@
+{
+  "name": "novium-std-math",
+  "version": "1.0.0",
+  "edition": "2024",
+  "kind": "lang",
+  "description": "Tiny offline standard-math module that depends on hello-novium.",
+  "license": "MIT",
+  "dependencies": {
+    "hello-novium": "^1.0.0"
+  }
+}

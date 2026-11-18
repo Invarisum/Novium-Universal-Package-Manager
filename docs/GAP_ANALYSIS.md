@@ -184,3 +184,44 @@ dependency from source via the detected toolchain (v1.0).
 | 4.1/4.2 No artifact/tag selection | CRITICAL/HIGH | Host tags + artifact ranking | `nupm/platform_tag.py` |
 | 4.3 No source fallback | HIGH | `--source` dependency build | `nupm/cli.py`, `nupm/platform_tag.py` |
 | DX parallel fetch | MED | ThreadPool fetch stage | `nupm/cli.py` |
+
+---
+
+## v1.1 status update
+
+> The analysis above is the historical v0.1 audit; its scores and `file:line`
+> evidence are left untouched. This section records how the v1.0/v1.1 remediation
+> work actually landed.
+
+**Critical gaps now closed:**
+
+- **Backtracking solver** — `nupm/solver.py` provides DFS with chronological
+  backtracking (newest-first), cycle detection, and unsatisfiable explanations;
+  `nupm/resolver.py` is the stable façade. (Gap 1.1)
+- **Deterministic contentHash lockfile** — `nupm/lockfile.py` hashes pins only
+  (excluding `generatedAt`/host markers), writes byte-identical files by default,
+  and `nupm lock verify` recomputes the hash to detect drift. Schema is v2, with
+  v1 still readable. (Gaps 2.1, 2.2)
+- **Environment isolation & activation** — `nupm/env.py` materializes
+  `.novium/env/` with an `env.json`, `activate.{ps1,sh,cmd}` scripts, an optional
+  real Python venv, and a `nupm env run` wrapper. (Gaps 3.1, 3.2)
+- **Platform tags / artifact selection** — `nupm/platform_tag.py` computes the
+  host triple and ranks artifacts (host-matching binary > universal > source),
+  with an explicit `--source`/`--no-source` fallback. (Gaps 4.1, 4.2, 4.3)
+- **Parallel fetch** — cache-miss downloads run through a bounded thread pool
+  (`--jobs`), with size limits and retries. (DX instant speed)
+- **Workspace graph** — `nupm workspace graph` renders the member dependency
+  graph (`dot`/`mermaid`/`json`), and `workspace build` honors topological order.
+- **Shell integration** — `nupm shell init <shell>` generates/installs shim
+  overrides and `NOVIUM_*` env vars, and `nupm novium <args...>` exposes the full
+  family umbrella CLI while `novium` is now a pure build/run/test/lint runner.
+
+**Still open:**
+
+- **No public package ecosystem / registry index.** NUPM still relies on local or
+  embedded registries and upstream index translation (`nupm index`); there is no
+  hosted public NUPM package index or published ecosystem to browse.
+- **Uneven test coverage in the install/resolve core.** Overall coverage has
+  improved substantially, but edge cases in the solver and install engine remain
+  unevenly covered; the coverage floor still tracks the current suite rather than
+  a uniform per-module target.

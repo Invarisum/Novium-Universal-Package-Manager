@@ -80,13 +80,15 @@ Every member folder also carries a `nupm.py` shim, so from **any** project direc
 | Command | Full form | What it does |
 |---------|-----------|--------------|
 | `i` | `install` | Sync/resolve dependencies → `novium.lock.json` |
-| `b` | `build` | Auto-sync deps → build (CMake/Cargo/Go/Python detected) |
+| `b` | `build` | Auto-sync deps → build (zero-config detection, see below) |
 | `r` | `run` | Auto-sync → build if needed → launch the app |
-| `t` | `test` | Run declared test task, else the stress suite |
+| `t` | `test` | Run declared or auto-detected test task, else the stress suite |
 | `up` | `update` | Bump deps to newest compatible versions |
 | `h` | `harden` | Security & consistency gate |
 
 Each one **auto-syncs dependencies first** when `novium.json` changed or the lockfile is stale — no manual sync ever needed.
+
+**Zero-config tasks.** A manifest `ecosystem.nupm.<task>` command always wins, but NUPM also infers build/run/test/lint from the project itself: `package.json` scripts (`npm`/`pnpm`/`yarn run …`), Makefile targets (`make …`), and conventional commands for Cargo, Go, CMake and Python (`cargo test`, `go test ./...`, `ctest`, `python -m pytest -q`, `ruff check .`). Most projects need no task declarations at all.
 
 ---
 
@@ -263,6 +265,20 @@ Resolves + fetches into a temp directory, runs its entrypoint, leaves your proje
 | `nupm publish [path]` | Publish to a local registry |
 | `nupm serve [--dir DIR] [--port PORT]` | Start local HTTP package registry |
 | `nupm index {pypi\|crates} <name>` | Query an upstream ecosystem index |
+
+A small registry is bundled in `registry/`, so NUPM works offline out of the box.
+Point any registry-aware command at the directory (or its `registry.json`):
+
+```bash
+nupm --registry registry search
+nupm --registry registry info hello-novium
+nupm --registry registry install novium-std-math
+```
+
+It contains `hello-novium` (two versions), `novium-std-math` (with a transitive
+dependency), a header-only `cabi` sample and a `python` helper. See
+`registry/README.md`; regenerate it with `python scripts/gen_registry.py`.
+Relative package URLs in a custom index resolve against the index location.
 
 ### Supply chain
 

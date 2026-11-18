@@ -1,0 +1,101 @@
+{
+  "name": "NUPM bundled offline registry",
+  "packages": {
+    "hello-novium": {
+      "1.0.0": {
+        "c_dependencies": [],
+        "dependencies": {},
+        "description": "Minimal offline hello-world package for the Novium runtime.",
+        "kind": "lang",
+        "name": "hello-novium",
+        "options": {
+          "description": "Minimal offline hello-world package for the Novium runtime.",
+          "license": "MIT"
+        },
+        "python_dependencies": {},
+        "sha256": "e0c44f42fe2ebff3e8622798c3840f23d7ea2dcd3d055028b8c181008bd7d7f6",
+        "url": "file:///C:/Users/uchih/Novium%20software%20stack/Novium%20Universal%20Package%20Manager/registry/pkgs/hello-novium-1.0.0.nupkg",
+        "version": "1.0.0"
+      },
+      "1.1.0": {
+        "c_dependencies": [],
+        "dependencies": {},
+        "description": "Minimal offline hello-world package for the Novium runtime.",
+        "kind": "lang",
+        "name": "hello-novium",
+        "options": {
+          "description": "Minimal offline hello-world package for the Novium runtime.",
+          "license": "MIT"
+        },
+        "python_dependencies": {},
+        "sha256": "ea89dd4841a18e91d7f86a60d3761f7964e5fa4eb41754e1771769ef94093736",
+        "url": "file:///C:/Users/uchih/Novium%20software%20stack/Novium%20Universal%20Package%20Manager/registry/pkgs/hello-novium-1.1.0.nupkg",
+        "version": "1.1.0"
+      }
+    },
+    "novium-python-helpers": {
+      "0.1.0": {
+        "c_dependencies": [],
+        "dependencies": {},
+        "description": "Tiny pure-text Python helper module for offline Novium tooling.",
+        "kind": "python",
+        "name": "novium-python-helpers",
+        "options": {
+          "description": "Tiny pure-text Python helper module for offline Novium tooling.",
+          "license": "MIT"
+        },
+        "python_dependencies": {},
+        "sha256": "c0ce53ab0354218f006faafe1e077a221126e62bb9132ba41c1fc3afa0cb4e2e",
+        "url": "file:///C:/Users/uchih/Novium%20software%20stack/Novium%20Universal%20Package%20Manager/registry/pkgs/novium-python-helpers-0.1.0.nupkg",
+        "version": "0.1.0"
+      }
+    },
+    "novium-sample-lib": {
+      "0.2.0": {
+        "c_dependencies": [],
+        "dependencies": {},
+        "description": "Header-only C ABI sample with a plain-text include directory.",
+        "header_only": true,
+        "include": "include",
+        "kind": "cabi",
+        "name": "novium-sample-lib",
+        "options": {
+          "description": "Header-only C ABI sample with a plain-text include directory.",
+          "header_only": true,
+          "include": "include",
+          "license": "MIT",
+          "symbols": [
+            "novium_sample_add"
+          ]
+        },
+        "python_dependencies": {},
+        "sha256": "d060257ab9fea6d7073786c7ebb993c78807b4885b198aa7335d0165f824ce60",
+        "symbols": [
+          "novium_sample_add"
+        ],
+        "url": "file:///C:/Users/uchih/Novium%20software%20stack/Novium%20Universal%20Package%20Manager/registry/pkgs/novium-sample-lib-0.2.0.nupkg",
+        "version": "0.2.0"
+      }
+    },
+    "novium-std-math": {
+      "1.0.0": {
+        "c_dependencies": [],
+        "dependencies": {
+          "hello-novium": "^1.0.0"
+        },
+        "description": "Tiny offline standard-math module that depends on hello-novium.",
+        "kind": "lang",
+        "name": "novium-std-math",
+        "options": {
+          "description": "Tiny offline standard-math module that depends on hello-novium.",
+          "license": "MIT"
+        },
+        "python_dependencies": {},
+        "sha256": "87f9e2180123c452b2db7967449baf2ca5eaa4226434532dd9c65b736574798b",
+        "url": "file:///C:/Users/uchih/Novium%20software%20stack/Novium%20Universal%20Package%20Manager/registry/pkgs/novium-std-math-1.0.0.nupkg",
+        "version": "1.0.0"
+      }
+    }
+  },
+  "registry_version": "1.0"
+}

@@ -18,7 +18,7 @@ try:
     # Single source of truth: the installed distribution metadata (pyproject).
     __version__: str = _pkg_version("novium-upm")
 except PackageNotFoundError:  # running from an unpackaged source checkout
-    __version__ = "1.0.0"
+    __version__ = "1.1.0"
 
 __author__ = "Novium Core Engineering"
 __all__ = [

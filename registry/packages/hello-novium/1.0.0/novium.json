@@ -1,0 +1,8 @@
+{
+  "name": "hello-novium",
+  "version": "1.0.0",
+  "edition": "2024",
+  "kind": "lang",
+  "description": "Minimal offline hello-world package for the Novium runtime.",
+  "license": "MIT"
+}

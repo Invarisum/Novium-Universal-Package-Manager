@@ -1,7 +1,7 @@
 # NUPM Command Reference
 
 Complete reference for every command in the Novium Universal Package Manager
-(`nupm`) suite, v1.0.
+(`nupm`) suite, v1.1.
 
 - [Invoking NUPM](#invoking-nupm)
 - [Global options](#global-options)
@@ -16,6 +16,7 @@ Complete reference for every command in the Novium Universal Package Manager
 - [Workspace](#workspace)
 - [Environment & lockfile](#environment--lockfile)
 - [Build / run / test / stress](#build--run--test--stress)
+- [Shell integration & family CLI](#shell-integration--family-cli)
 - [Exit codes](#exit-codes)
 
 ---
@@ -29,6 +30,7 @@ NUPM ships two launchers plus a per-folder shim:
 | `python novium-upm.py <command> [args]` | run from the UPM folder; full surface |
 | `nupm <command> [args]` | the same CLI once installed on `PATH` |
 | `python nupm.py <command> [args]` | per-folder shim (the tiny commands) that walks up to find the UPM |
+| `novium <action> [member]` | standalone **pure build/run/test/lint** runner — no package-management commands (see [Shell integration & family CLI](#shell-integration--family-cli)) |
 
 All examples below use `nupm`; substitute `python novium-upm.py` if the console
 script is not installed.
@@ -130,6 +132,8 @@ Memorable one-letter aliases, each auto-syncing dependencies first. They work in
 | `self-update` / `up-self` | meta | Update NUPM itself. |
 | `harden` / `h` | meta | Security & consistency gate. |
 | `completion` | meta | Print a shell completion script (bash/zsh/powershell). |
+| `novium` | meta | Forward `<args...>` to the full Novium family umbrella CLI. |
+| `shell` | meta | Generate/install a shell init for Novium shims and `NOVIUM_*` env vars. |
 
 ---
 
@@ -1078,6 +1082,75 @@ nupm harden [--path DIR] [--no-workspace]
 Security & consistency gate: audits the manifest, lockfile, declared commands,
 package cache and workspace contracts (and validates the in-tree IaC). Fails on
 CRITICAL/HIGH findings.
+
+---
+
+## Shell integration & family CLI
+
+### `nupm novium <args...>`
+
+Forward arguments to the **full Novium family umbrella CLI** (`nupm.family`). This
+is where the broader family-management surface lives — `list`, `i` (install),
+`runtime install`, `use`, `b`, `t`, `lint`, `doctor`, and friends.
+
+```
+nupm novium <args...> [--stack DIR] [--dry-run]
+```
+
+| Option | Description |
+| --- | --- |
+| `--stack DIR` | Workspace root (default: discover `novium.workspace.json`). |
+| `--dry-run` | Print the delegated `nupm` command without running it. |
+
+Everything after `novium` is passed through to the family CLI unchanged:
+
+```
+nupm novium list
+nupm novium i runtime          # install a family member
+nupm novium runtime install lang@1.2.0 <path|url>
+nupm novium use runtime@1.2.0
+nupm novium doctor
+```
+
+The standalone `novium` console script is now a **pure build/run/test/lint
+runner** — it intentionally exposes only the day-to-day dev loop (`build`/`b`,
+`run`/`r`, `test`/`t`, `lint`/`lint`, optionally targeting a workspace member),
+with no package-management commands. All other family actions are reached via
+`nupm novium ...`.
+
+### `nupm shell init <powershell|pwsh|bash|zsh> [--install] [--env NAME=VALUE] [--root DIR]`
+
+Generate (or install) a shell-init snippet that takes control of the Novium
+shims and the `NOVIUM_*` environment variables. In PowerShell the snippet defines
+functions named `nupm`/`novium`/`novium-upm`, which outrank any executable of the
+same name on `PATH`; on bash/zsh it defines equivalent shell functions. It also
+sets the documented `NOVIUM_*` knobs and adds small `novium_env_*` helpers.
+
+```
+nupm shell init <powershell|pwsh|bash|zsh> [--install] [--env NAME=VALUE]
+                [--root DIR] [--python EXE] [--profile FILE]
+```
+
+| Option | Description |
+| --- | --- |
+| `shell` | One of `powershell`, `pwsh`, `bash`, `zsh`. |
+| `--install` | Insert the managed block into the shell profile instead of printing it. |
+| `--env NAME=VALUE` | Set a `NOVIUM_*` env var in the snippet (repeatable; later values win; a bare `NAME` clears it). |
+| `--root DIR` | Source checkout to route shims to (default: discover one, else use installed `PATH` shims). |
+| `--python EXE` | Interpreter for checkout shims (default `python`). |
+| `--profile FILE` | Profile target for `--install` (default: the per-user shell profile). |
+
+Without `--install`, the snippet is printed to stdout (redirect it into your
+profile yourself). With `--install`, a `>>> nupm shell init >>>` / `<<< nupm shell
+init <<<` managed block is inserted or replaced idempotently, so re-running after
+an upgrade updates in place.
+
+```
+nupm shell init powershell                                   # print the snippet
+nupm shell init pwsh --install                               # append to $PROFILE
+nupm shell init powershell --env NOVIUM_TARGET=novium_n1 --install
+nupm shell init bash >> ~/.bashrc
+```
 
 ---
 
