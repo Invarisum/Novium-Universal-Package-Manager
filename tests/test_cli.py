@@ -103,5 +103,55 @@ class TestCli(unittest.TestCase):
                 os.chdir(old_cwd)
 
 
+class TestInstallFamilyAlias(unittest.TestCase):
+    """`nupm i compiler` installs the AI compiler as a versioned toolchain."""
+
+    def _workspace(self, version="1.2.3"):
+        td = tempfile.mkdtemp(prefix="nupm-i-compiler-")
+        root = Path(td)
+        member = root / "tiny"
+        member.mkdir()
+        (member / "novium.json").write_text(json.dumps({
+            "name": "novium-compiler", "version": version, "kind": "compiler",
+        }), encoding="utf-8")
+        (root / "novium.workspace.json").write_text(json.dumps({
+            "workspace": "test", "version": "1.0.0",
+            "members": {"aicompiler": {"path": "tiny", "version": version,
+                                       "role": "AI compiler"}},
+        }), encoding="utf-8")
+        return root
+
+    def _install(self, verb, version="1.2.3"):
+        root = self._workspace(version)
+        old_cwd, old_rt = os.getcwd(), os.environ.get("NOVIUM_RUNTIMES_DIR")
+        os.environ["NOVIUM_RUNTIMES_DIR"] = str(root / "runtimes")
+        try:
+            os.chdir(root)
+            rc = main([verb, "compiler"])
+            from nupm.runtime import get_active_runtime
+            active = get_active_runtime()
+        finally:
+            os.chdir(old_cwd)
+            if old_rt is None:
+                os.environ.pop("NOVIUM_RUNTIMES_DIR", None)
+            else:
+                os.environ["NOVIUM_RUNTIMES_DIR"] = old_rt
+        return rc, active
+
+    def test_i_compiler(self):
+        rc, active = self._install("i")
+        self.assertEqual(rc, 0)
+        self.assertIsNotNone(active)
+        self.assertEqual(active.kind, "compiler")
+        self.assertEqual(active.name, "novium-compiler")
+        self.assertEqual(str(active.version), "1.2.3")
+
+    def test_install_compiler(self):
+        rc, active = self._install("install", version="2.0.0")
+        self.assertEqual(rc, 0)
+        self.assertIsNotNone(active)
+        self.assertEqual(str(active.version), "2.0.0")
+
+
 if __name__ == "__main__":
     unittest.main()

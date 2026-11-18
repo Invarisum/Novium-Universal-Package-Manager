@@ -15,7 +15,7 @@ keywords = ["novium", "package-manager", "ai-compiler", "runtime", "emulator", "
 [project.scripts]
 nupm = "nupm.cli:main"
 novium-upm = "nupm.cli:main"
-novium = "nupm.family:main"
+novium = "nupm.runner:main"
 
 [project.optional-dependencies]
 # Supply-chain signing (Ed25519 index/package signatures + TOFU trust store).

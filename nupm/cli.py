@@ -44,6 +44,7 @@ from .commands import (
     cmd_list,
     cmd_lock,
     cmd_manifest,
+    cmd_novium,
     cmd_outdated,
     cmd_pack,
     cmd_profile,
@@ -113,6 +114,7 @@ __all__ = [
     "cmd_list",
     "cmd_lock",
     "cmd_manifest",
+    "cmd_novium",
     "cmd_outdated",
     "cmd_pack",
     "cmd_profile",
@@ -149,6 +151,16 @@ __all__ = [
     "parse_package_spec",
     "random_joke",
 ]
+
+
+class _FamilyHelpAction(argparse.Action):
+    """Print the full family CLI help and exit (like argparse's ``help`` action)."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        from .family import build_parser as family_parser
+
+        family_parser().print_help()
+        parser.exit(0)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -229,6 +241,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # install / sync
     p_install = subparsers.add_parser("install", help="Install and resolve all dependencies")
+    p_install.add_argument("package", nargs="?", help="Optional package spec or family member (e.g. compiler)")
     p_install.add_argument("--no-source", action="store_true", help="Never build from source")
     p_install.add_argument("--jobs", type=int, default=8, help="Parallel fetch workers")
     p_install.add_argument("--background", action="store_true",
@@ -515,6 +528,30 @@ def build_parser() -> argparse.ArgumentParser:
                       help="Graph output format (with `graph`)")
     p_ws.set_defaults(func=cmd_workspace)
 
+    # novium: the full family umbrella CLI. The standalone `novium` command is
+    # a pure build/run/test/lint front-end; everything else lives here.
+    p_novium = subparsers.add_parser(
+        "novium", add_help=False,
+        help="Full Novium family CLI (list, runtime install, i, use, b, t, ...)",
+    )
+    # Declare the family CLI's global flags here so argparse captures flags
+    # placed before the first positional; cmd_novium rebuilds their original
+    # order when forwarding to nupm.family.main.
+    p_novium.add_argument(
+        "-h", "--help", action=_FamilyHelpAction, nargs=0,
+        help="Show the full Novium family CLI help",
+    )
+    p_novium.add_argument("--version", action="version", version=f"novium {_pkg_version}")
+    p_novium.add_argument("--stack", default="", metavar="DIR",
+                          help="Workspace root (default: discover novium.workspace.json)")
+    p_novium.add_argument("--dry-run", action="store_true",
+                          help="Print the delegated nupm command without running it")
+    p_novium.add_argument(
+        "extra", nargs=argparse.REMAINDER,
+        help="Arguments forwarded to the family CLI (e.g. `i runtime`)",
+    )
+    p_novium.set_defaults(func=cmd_novium)
+
     # serve
     p_serve = subparsers.add_parser("serve", help="Start local HTTP package registry")
     p_serve.add_argument("--dir", help="Directory holding packages and registry.json")
@@ -688,7 +725,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_index.add_argument("--json", action="store_true", help="Emit the raw NUPM entry as JSON")
     p_index.set_defaults(func=cmd_index)
 
-    p_i = subparsers.add_parser("i", help="Alias for install (sync deps)")
+    p_i = subparsers.add_parser("i", help="Alias for install (sync deps); `nupm i <pkg>` adds+installs it")
+    p_i.add_argument("package", nargs="?", help="Optional package spec or family member (e.g. compiler)")
     p_i.add_argument("--no-source", action="store_true", help="Never build from source")
     p_i.add_argument("--jobs", type=int, default=8, help="Parallel fetch workers")
     _add_common_install_flags(p_i)

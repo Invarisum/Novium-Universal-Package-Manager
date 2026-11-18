@@ -1,19 +1,22 @@
-"""The ``novium`` umbrella CLI: family-aware commands for the Novium stack.
+"""The full Novium family CLI, exposed as ``nupm novium ...``.
 
 NUPM already knows the whole stack through ``novium.workspace.json``. This
-module exposes that knowledge as a second, short executable::
+module exposes that knowledge as the family umbrella CLI::
 
-    novium list                    # every family member
-    novium runtime install         # == novium i runtime
-    novium i runtime               # shorthand (action first)
-    novium b runtime               # build a member
-    novium t emulator              # test a member
-    novium lint runtime            # run a member's declared lint task
+    nupm novium list                    # every family member
+    nupm novium runtime install         # == nupm novium i runtime
+    nupm novium i runtime               # shorthand (action first)
+    nupm novium b runtime               # build a member
+    nupm novium t emulator              # test a member
+    nupm novium lint runtime            # run a member's declared lint task
 
-Both ``novium <member> <action>`` and ``novium <action> <member>`` are accepted;
-the shorthand form is what makes ``novium i runtime`` a drop-in alias for
-``novium runtime install``. Everything is executed in-process by delegating to
+Both ``<member> <action>`` and ``<action> <member>`` orders are accepted; the
+shorthand form is what makes ``i runtime`` a drop-in alias for
+``runtime install``. Everything is executed in-process by delegating to
 ``nupm.cli.main`` so exit codes and error handling stay identical to NUPM.
+
+The standalone ``novium`` executable is a focused build/run/test/lint runner
+(:mod:`nupm.runner`); all other family actions live here.
 """
 from __future__ import annotations
 
@@ -56,6 +59,13 @@ MEMBER_ALIASES: dict[str, str] = {
     "aicomp": "aicompiler",
     "compiler": "aicompiler",
     "aicompiler": "aicompiler",
+    "novium-compiler": "aicompiler",
+    "novium-ai-compiler": "aicompiler",
+    "novium-runtime": "runtime",
+    "novium-emulator": "emulator",
+    "novium-lang": "language",
+    "novium-language": "language",
+    "novium-upm": "upm",
     "virt": "virt",
     "nve": "virt",
     "virtualization": "virt",
@@ -137,19 +147,19 @@ CWD_ACTIONS: frozenset[str] = frozenset(
 RUNTIME_ACTIONS: frozenset[str] = frozenset({"install", "list", "use", "current", "remove"})
 
 _EXAMPLES = """examples:
-  novium list                         list every family member
-  novium runtime                      show details for the runtime member
-  novium runtime install              install the runtime toolchain
-  novium i runtime                    shorthand for `novium runtime install`
-  novium i lang                       install the language toolchain
-  novium i emu                        install the emulator toolchain
-  novium use runtime                  make the runtime toolchain active
-  novium runtime current              show the active toolchain
-  novium b runtime                    build the runtime member
-  novium t emulator                   test the emulator member
-  novium lint runtime                 run the runtime member's lint task
-  novium doctor runtime               run `nupm doctor` in the runtime folder
-  novium --dry-run i runtime          print the delegated nupm command
+  nupm novium list                    list every family member
+  nupm novium runtime                 show details for the runtime member
+  nupm novium runtime install         install the runtime toolchain
+  nupm novium i runtime               shorthand for `nupm novium runtime install`
+  nupm novium i lang                  install the language toolchain
+  nupm novium i emu                   install the emulator toolchain
+  nupm novium use runtime             make the runtime toolchain active
+  nupm novium runtime current         show the active toolchain
+  nupm novium b runtime               build the runtime member
+  nupm novium t emulator              test the emulator member
+  nupm novium lint runtime            run the runtime member's lint task
+  nupm novium doctor runtime          run `nupm doctor` in the runtime folder
+  nupm novium --dry-run i runtime     print the delegated nupm command
 """
 
 
@@ -269,6 +279,20 @@ def _runtime_argv(action: str, member, ws: WorkspaceManager,
     return ["runtime", "list", *flags]
 
 
+def toolchain_install_spec(token: str, ws: WorkspaceManager | None = None):
+    """Resolve a family alias to (name, version, source, kind).
+
+    Shared by `novium i <member>` and `nupm i <member>` so both entry points
+    install the same toolchain with the same name/version/kind.
+    """
+    ws = ws or WorkspaceManager()
+    member = resolve_member(token, ws)
+    if member is None:
+        return None
+    return (_name_for(member), _version_for(member, ws),
+            str(member.path), _kind_for(member))
+
+
 def _dispatch(argv: list[str], cwd: Path | None = None) -> int:
     """Run a NUPM command in-process, optionally from another directory."""
     from .cli import main as nupm_main
@@ -291,8 +315,9 @@ def _print_members(ws: WorkspaceManager) -> None:
         state = " " if member.path.is_dir() else "!"
         print(f"{state} {key[:20]:20} {_version_for(member, ws):10} "
               f"{_kind_for(member):10} {member.path}")
-    print("\nUse `novium <member> <action>` or the shorthand `novium <action> <member>`.")
-    print("Example: novium i runtime")
+    print("\nUse `nupm novium <member> <action>` or the shorthand "
+          "`nupm novium <action> <member>`.")
+    print("Example: nupm novium i runtime")
 
 
 def _print_member(member, ws: WorkspaceManager) -> None:
@@ -306,11 +331,11 @@ def _print_member(member, ws: WorkspaceManager) -> None:
     if member.provides:
         print(f"  provides  : {', '.join(str(p) for p in member.provides)}")
     print("\nActions:")
-    print(f"  novium i {member.key}            install as a toolchain")
+    print(f"  nupm novium i {member.key}       install as a toolchain")
     print(f"  novium b {member.key}            build")
     print(f"  novium t {member.key}            test")
     print(f"  novium lint {member.key}         lint")
-    print(f"  novium doctor {member.key}       diagnose")
+    print(f"  nupm novium doctor {member.key}  diagnose")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -418,4 +443,5 @@ def main(argv: Sequence[str] | None = None) -> int:
     return _dispatch(argv_out, cwd=cwd)
 
 
-__all__ = ["ACTION_ALIASES", "MEMBER_ALIASES", "build_parser", "main", "resolve_member"]
+__all__ = ["ACTION_ALIASES", "MEMBER_ALIASES", "build_parser", "main",
+           "resolve_member", "toolchain_install_spec"]

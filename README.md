@@ -125,33 +125,44 @@ nupm runtime remove novium-lang@1.0.0 --kind lang
 
 The active runtime is what `nupm r` / `nupm b` resolve against when building or running Novium-language projects.
 
-### The `novium` family CLI
+### `novium` - the runner/builder, and `nupm novium` for the family
 
-NUPM also ships a shorter, family-aware executable called `novium`. It reads the
-same `novium.workspace.json` as `nupm workspace`, so every stack member is a
-first-class target. Both orders work:
+The `novium` executable is the day-to-day **runner/builder** for the Novium
+stack. It exposes only the dev-loop actions - build, run, test and lint - and
+targets either the current project or any workspace member:
 
 ```bash
-novium list                    # list every family member (with version + role)
-novium runtime                 # details for one member
-novium runtime install         # install the runtime toolchain
-novium i runtime               # shorthand for `novium runtime install`
-novium i lang                  # `lang` -> language, `emu` -> emulator, ...
-novium use runtime             # make it the active toolchain
-novium runtime current         # show the active toolchain
-novium b runtime               # build a member
-novium t emulator              # test a member
-novium lint runtime            # run a member's declared lint task
-novium doctor runtime          # run `nupm doctor` inside the member folder
-novium --dry-run i runtime     # print the delegated nupm command
+novium build                   # build the current project
+novium b runtime               # build the runtime member
+novium run runtime -- --flag   # run a member with arguments
+novium t emulator              # test the emulator member
+novium lint runtime            # run the runtime member's lint task
+novium --dry-run b runtime     # print the delegated nupm command
+```
+
+The rest of the family (member listing, toolchain install, `use`/`current`,
+runtime management, and the other per-member actions) lives under the
+`nupm novium` subcommand. It reads the same `novium.workspace.json` as
+`nupm workspace`, so every stack member is a first-class target:
+
+```bash
+nupm novium list               # list every family member (with version + role)
+nupm novium runtime            # details for one member
+nupm novium runtime install    # install the runtime toolchain
+nupm novium i runtime          # shorthand for `nupm novium runtime install`
+nupm novium i lang             # `lang` -> language, `emu` -> emulator, ...
+nupm novium use runtime        # make it the active toolchain
+nupm novium runtime current    # show the active toolchain
+nupm novium doctor runtime     # run `nupm doctor` inside the member folder
 ```
 
 Aliases cover the whole family: `lang`, `rt`, `emu`, `aicomp`, `virt`, `rag`,
 `ingest`, `mind`, `ghe`, `nupm`, `tf`, `eda`. Actions `install/i`, `build/b`,
 `run/r`, `test/t`, `stress`, `lint`, `doctor`, `manifest`, `audit`, `outdated`,
 `use`, `current` and `remove` are accepted before or after the member name.
-The command is available as `novium` after the one-line install, or via
-`python novium.py` / `bin/novium` from a source checkout.
+Both commands are available after the one-line install, or from a source
+checkout via `python novium.py` / `bin/novium` (runner) and
+`python novium-upm.py` / `bin/nupm` (NUPM).
 
 ---
 
@@ -165,6 +176,7 @@ The command is available as `novium` after the one-line install, or via
 | `nupm add <spec>` | Add & install a dependency (`[kind:]name[@version]`, URL, or `--editable <path>`) |
 | `nupm remove <pkg>` | Remove a dependency & re-sync |
 | `nupm install` / `i` | Resolve + install all declared deps, write the lockfile |
+| `nupm i <pkg>` / `nupm install <pkg>` | Add & install one package; family aliases (`compiler`, `runtime`, `emulator`, `lang`, `upm`) install the matching toolchain as active (`nupm i compiler` == `nupm runtime install novium-compiler <version> <member-path> --kind compiler --active`) |
 | `nupm sync` | Re-synchronize deps with the lockfile (`--frozen` supported) |
 | `nupm update` / `up` | Update deps to newest compatible versions (`--bump patch\|minor\|major`) |
 | `nupm upgrade` | Alias for `update` |
@@ -270,7 +282,7 @@ Resolves + fetches into a temp directory, runs its entrypoint, leaves your proje
 | `nupm register watch [--interval N]` | Poll registered sources and auto-propagate changes (Ctrl-C to stop) |
 | `python scripts/gen_c_abi.py [--check]` | Regenerate / verify the Python C-ABI codes from `novium_pkg_abi.h` |
 
-The `novium` family CLI also accepts `outdated`, `ci` and `check` as per-member actions.
+The `nupm novium` family CLI also accepts `outdated`, `ci` and `check` as per-member actions.
 
 ---
 

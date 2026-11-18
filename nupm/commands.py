@@ -903,6 +903,22 @@ def cmd_install(args: argparse.Namespace) -> int:
     from_file = flags.pop("from_file", "")
     background = bool(getattr(args, "background", False))
 
+    # `nupm i <spec>`: a family member (compiler/runtime/emulator/lang/upm)
+    # installs as a versioned toolchain; any other spec is added to the
+    # manifest and installed in one step.
+    spec = (getattr(args, "package", "") or "").strip()
+    if spec and not from_file:
+        from .family import toolchain_install_spec
+        toolchain = toolchain_install_spec(spec)
+        if toolchain is not None:
+            name, version, source, kind = toolchain
+            print(f"nupm i: installing {kind} toolchain {name}@{version} "
+                  f"from {source}")
+            return cmd_runtime(argparse.Namespace(
+                action="install", name=name, version=version,
+                source=source, kind=kind, active=True))
+        return cmd_add(args)
+
     p_dir = Path.cwd()
     m = NoviumManifest.load(p_dir)
 
@@ -2934,6 +2950,24 @@ def _resolve_workspace_member(software: str) -> Path | None:
         except OSError:
             continue
     return None
+
+
+def cmd_novium(args: argparse.Namespace) -> int:
+    """Delegate ``nupm novium ...`` to the full family umbrella CLI.
+
+    The standalone ``novium`` command is intentionally a pure build/run/test/
+    lint front-end. The rest of the family (list, install, runtime, use, ...)
+    stays reachable through this subcommand.
+    """
+    from .family import main as family_main
+
+    extra = list(getattr(args, "extra", []) or [])
+    stack = getattr(args, "stack", "")
+    if stack:
+        extra = ["--stack", stack, *extra]
+    if getattr(args, "dry_run", False):
+        extra = ["--dry-run", *extra]
+    return int(family_main(extra))
 
 
 def cmd_b(args: argparse.Namespace) -> int:
