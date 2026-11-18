@@ -464,8 +464,9 @@ def cmd_repair(args: argparse.Namespace) -> int:
             print("nupm repair: non-interactive; pass --yes to apply.",
                   file=sys.stderr)
             return 1
-        answer = input("Reinstall missing/corrupt packages? [y/N]: ").strip().lower()
-        if answer not in ("y", "yes"):
+        from . import ux
+
+        if not ux.confirm("Reinstall missing/corrupt packages"):
             print("nupm repair: aborted.")
             return 0
 
@@ -730,8 +731,9 @@ def cmd_bundle(args: argparse.Namespace) -> int:
                 print("nupm bundle remove: non-interactive; pass --yes.",
                       file=sys.stderr)
                 return 1
-            answer = input(f"Remove bundle '{name}'? [y/N]: ").strip().lower()
-            if answer not in ("y", "yes"):
+            from . import ux
+
+            if not ux.confirm(f"Remove bundle '{name}'"):
                 print("nupm bundle remove: aborted.")
                 return 1
         path.unlink()
@@ -807,8 +809,9 @@ def cmd_fix(args: argparse.Namespace) -> int:
             print("nupm fix: non-interactive; pass --yes to apply fixes.",
                   file=sys.stderr)
             return 1
-        answer = input("Apply all fixes? [y/N]: ").strip().lower()
-        if answer not in ("y", "yes"):
+        from . import ux
+
+        if not ux.confirm("Apply all fixes"):
             print("nupm fix: aborted.")
             return 1
 
@@ -868,8 +871,9 @@ def cmd_rollback(args: argparse.Namespace) -> int:
                   file=sys.stderr)
             return 1
         print(f"nupm rollback: restore lockfile from {snapshot.name}?")
-        answer = input("Continue? [y/N]: ").strip().lower()
-        if answer not in ("y", "yes"):
+        from . import ux
+
+        if not ux.confirm("Continue"):
             print("nupm rollback: aborted.")
             return 1
 
@@ -1170,7 +1174,10 @@ def cmd_list(args: argparse.Namespace) -> int:
     p_dir = Path.cwd()
     lock = Lockfile.load(p_dir)
     if not lock or not lock.packages:
-        print("No packages locked. Run `nupm install` first.")
+        if bool(getattr(args, "json", False)):
+            print(json.dumps({"count": 0, "packages": []}, indent=2, sort_keys=True))
+        else:
+            print("No packages locked. Run `nupm install` first.")
         return 0
 
     m = NoviumManifest.load(p_dir)
@@ -1872,8 +1879,11 @@ def cmd_manifest(args: argparse.Namespace) -> int:
         m = NoviumManifest.load(p_dir)
         m.validate()
     except ManifestError as exc:
+        from . import ux
         from .troll import trollify
+
         print(trollify(f"manifest INVALID in {p_dir}: {exc}"), file=sys.stderr)
+        ux.hint("nupm init --force   (or fix novium.json)")
         return 1
     eco = m.ecosystem or {}
     print(f"manifest {m.name}@{m.version} (kind={m.kind}, edition={m.edition}): OK")
@@ -3011,6 +3021,76 @@ def cmd_shell(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_help(args: argparse.Namespace) -> int:
+    """Print the full command reference (the default help shows everyday ones)."""
+    from .cli import build_parser
+
+    build_parser(show_all=True).print_help()
+    return 0
+
+
+def cmd_explain(args: argparse.Namespace) -> int:
+    """Explain current policy, recent audit history and tool recommendations."""
+    import json as _json
+    from dataclasses import asdict
+
+    from . import ux
+    from .guard import audit_path, load_policy, verify_audit
+    from .software import recommend
+
+    project = Path(getattr(args, "path", ".")).resolve()
+    ok, detail = verify_audit()
+    policy = asdict(load_policy())
+    recs = recommend(project, save=False)
+    data = {
+        "audit": {"ok": ok, "detail": detail, "path": str(audit_path())},
+        "policy": policy,
+        "recommendations": recs,
+    }
+    if getattr(args, "json", False) or ux.flag("json"):
+        print(_json.dumps(data, indent=2, sort_keys=True))
+        return 0
+    print(f"Security policy: {', '.join(f'{k}={v}' for k, v in sorted(policy.items()))}")
+    print(f"Audit log: {audit_path()} ({detail})")
+    detected = ", ".join(sorted(recs["detected"])) or "(none)"
+    print(f"Detected tools: {detected}")
+    for item in recs["missing"]:
+        print(f"Needs attention: {item['name']} — {item['reason']}")
+        ux.hint(item["hint"])
+    if not recs["missing"]:
+        print("No missing tools detected.")
+    return 0
+
+
+def cmd_quickstart(args: argparse.Namespace) -> int:
+    """Friendly first-run check: manifest, toolchain and next steps."""
+    from . import ux
+    from .smart import _load_manifest_dict
+    from .software import recommend, scan
+
+    project = Path(getattr(args, "path", ".")).resolve()
+    manifest = _load_manifest_dict(project)
+    if not manifest:
+        print(f"No manifest found in {project}.")
+        ux.hint("nupm init my-project")
+        return 1
+    scan(project)
+    recs = recommend(project, save=False)
+    print(f"Project: {manifest.get('name', project.name)}")
+    print(f"Detected tools: {', '.join(sorted(recs['detected'])) or '(none)'}")
+    if recs["missing"]:
+        print("Your toolchain could be happier:")
+        for item in recs["missing"][:5]:
+            print(f"  - {item['name']}: {item['reason']}")
+        ux.hint(recs["missing"][0]["hint"])
+    print("All set. Everyday commands:")
+    print("  nupm i <package>   add and install a dependency")
+    print("  nupm b             build this project")
+    print("  nupm t             run tests")
+    print("  nupm doctor        check the project's health")
+    return 0
+
+
 def cmd_software(args: argparse.Namespace) -> int:
     """Show/scan the installed-software ledger and get recommendations."""
     import json as _json
@@ -3269,7 +3349,15 @@ def cmd_lint(args: argparse.Namespace) -> int:
 
 
 def cmd_self_update(args: argparse.Namespace) -> int:
-    from .selfupdate import do_self_update
+    from .selfupdate import check_self_update, do_self_update
+
+    if getattr(args, "check", False):
+        avail, current, newest = check_self_update(getattr(args, "registry", "") or "")
+        if avail:
+            print(f"nupm: {current} -> {newest} available")
+            return 0
+        print(f"nupm: already current ({current})")
+        return 0
     return do_self_update(getattr(args, "registry", "") or "")
 
 
@@ -3279,6 +3367,13 @@ def cmd_harden(args: argparse.Namespace) -> int:
     rep = harden_project(p_dir, registry_url=getattr(args, "registry", "") or "",
                          workspace_audit=not getattr(args, "no_workspace", False))
     print(render_report(rep))
+    from . import ux
+
+    if rep.failed:
+        print("Needs attention before shipping.")
+        ux.hint("nupm fix   (applies safe repairs automatically)")
+    elif not ux.flag("quiet"):
+        print("All checks look good.")
     return 1 if rep.failed else 0
 
 

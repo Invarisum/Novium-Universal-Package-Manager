@@ -11,6 +11,7 @@ import difflib
 import sys
 
 from . import __version__ as _pkg_version
+from . import ux
 from .commands import (
     _add_common_install_flags,
     _add_frozen_flag,
@@ -25,12 +26,14 @@ from .commands import (
     cmd_config,
     cmd_doctor,
     cmd_env,
+    cmd_explain,
     cmd_export,
     cmd_export_cdeps,
     cmd_fetch,
     cmd_fix,
     cmd_git,
     cmd_harden,
+    cmd_help,
     cmd_import,
     cmd_index,
     cmd_info,
@@ -50,6 +53,7 @@ from .commands import (
     cmd_profile,
     cmd_prune,
     cmd_publish,
+    cmd_quickstart,
     cmd_r,
     cmd_register,
     cmd_register_cloud,
@@ -99,12 +103,14 @@ __all__ = [
     "cmd_config",
     "cmd_doctor",
     "cmd_env",
+    "cmd_explain",
     "cmd_export",
     "cmd_export_cdeps",
     "cmd_fetch",
     "cmd_fix",
     "cmd_git",
     "cmd_harden",
+    "cmd_help",
     "cmd_import",
     "cmd_index",
     "cmd_info",
@@ -124,6 +130,7 @@ __all__ = [
     "cmd_profile",
     "cmd_prune",
     "cmd_publish",
+    "cmd_quickstart",
     "cmd_r",
     "cmd_register",
     "cmd_register_cloud",
@@ -170,14 +177,45 @@ class _FamilyHelpAction(argparse.Action):
         parser.exit(0)
 
 
-def build_parser() -> argparse.ArgumentParser:
+#: Commands shown in the default help. Everything else is one `nupm help all` away.
+EVERYDAY_COMMANDS: frozenset[str] = frozenset({
+    "init", "add", "i", "install", "remove", "list",
+    "b", "build", "r", "run", "t", "test",
+})
+
+
+def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="nupm",
         description="Novium Universal Package Manager (NUPM) — Unified package and asset manager for the Novium stack.",
     )
     parser.add_argument("--registry", default="", help="Registry URL or local path override")
     parser.add_argument("--version", action="version", version=f"nupm {_pkg_version}")
+    parser.add_argument("--quiet", action="store_true", help="Only print essential output")
+    parser.add_argument("--json", dest="global_json", action="store_true",
+                        help="Machine-readable output where supported")
+    parser.add_argument("--yes", "-y", dest="global_yes", action="store_true",
+                        help="Answer yes to confirmation prompts")
+    parser.add_argument("--non-interactive", action="store_true",
+                        help="Never prompt; decline safely by default")
+    parser.add_argument("--verbose", action="store_true", help="Show extra context")
+    parser.add_argument("--explain", action="store_true",
+                        help="Show security/policy context for decisions and failures")
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    # discovery / calm UX
+    p_help = subparsers.add_parser("help", help="Show every command (default help shows the everyday ones)")
+    p_help.add_argument("topic", nargs="?", choices=["all"], help="all")
+    p_help.set_defaults(func=cmd_help)
+
+    p_quick = subparsers.add_parser("quickstart", help="Friendly first-run check")
+    p_quick.add_argument("--path", default=".", help="Project directory (default: cwd)")
+    p_quick.set_defaults(func=cmd_quickstart)
+
+    p_explain = subparsers.add_parser("explain", help="Explain policy, audit history and tool recommendations")
+    p_explain.add_argument("--path", default=".", help="Project directory (default: cwd)")
+    p_explain.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
+    p_explain.set_defaults(func=cmd_explain)
 
     # init
     p_init = subparsers.add_parser("init", help="Initialize a new novium.json manifest")
@@ -795,6 +833,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_up.set_defaults(func=cmd_update)
 
     p_su = subparsers.add_parser("self-update", help="Update nupm itself from registry")
+    p_su.add_argument("--check", action="store_true", help="Only check for a newer version")
     p_su.set_defaults(func=cmd_self_update)
     p_su2 = subparsers.add_parser("up-self", help="Alias for self-update")
     p_su2.set_defaults(func=cmd_self_update)
@@ -878,6 +917,16 @@ def build_parser() -> argparse.ArgumentParser:
                        help="Exit non-zero if any component declares no license")
     p_lic.set_defaults(func=cmd_licenses)
 
+    if not show_all:
+        for action in parser._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                action.metavar = "<command>"
+                choices = getattr(action, "_choices_actions", [])
+                action._choices_actions = [
+                    pseudo for pseudo in choices
+                    if pseudo.dest in EVERYDAY_COMMANDS or pseudo.dest == "help"
+                ]
+                break
     return parser
 
 
@@ -893,6 +942,26 @@ def _suggest_command(mistyped: str, parser: argparse.ArgumentParser) -> str | No
     return matches[0] if matches else None
 
 
+def _error_hint(exc: Exception, command: str) -> str:
+    """One calm, actionable next step for the most common failures."""
+    from .guard import SecurityError
+    from .manifest import ManifestError
+    from .resolver import ResolverError
+
+    text = str(exc)
+    if isinstance(exc, ResolverError) or "not found" in text.lower():
+        return "nupm search <name>, then nupm add <spec>"
+    if isinstance(exc, SecurityError) or "signature" in text.lower() or "checksum" in text.lower():
+        return "nupm doctor, then nupm repair"
+    if isinstance(exc, ManifestError) or "manifest" in text.lower():
+        return "nupm init --force (or fix novium.json)"
+    if isinstance(exc, FileNotFoundError):
+        return "nupm init (create a manifest in this directory)"
+    if command in ("b", "build", "r", "run", "t", "test"):
+        return "nupm doctor, then nupm i (auto-sync dependencies)"
+    return "nupm help (full command reference)"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     try:
@@ -902,6 +971,10 @@ def main(argv: list[str] | None = None) -> int:
         cmd_registry = getattr(args, "cmd_registry", "")
         if cmd_registry:
             args.registry = cmd_registry
+        # Global --json is a convenience: subcommands with their own --json
+        # should honour it too unless they explicitly opted out.
+        if getattr(args, "global_json", False) and hasattr(args, "json") and not args.json:
+            args.json = True
     except SystemExit as exc:
         # argparse calls sys.exit(2) on an invalid subcommand; suggest a
         # correction before giving up. Code 0 (--help/--version) must
@@ -915,13 +988,25 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 print(f"Try: nupm {suggestion} {' '.join(argv[1:])}", file=sys.stderr)
         raise
-    try:
-        return args.func(args)
-    except KeyboardInterrupt:
-        print("\nnupm: interrupted", file=sys.stderr)
-        return 130
-    except Exception as e:
-        from .guard import redact
+    with ux.session(args):
+        try:
+            result = args.func(args)
+            if ux.flag("explain"):
+                from .guard import audit_path, verify_audit
 
-        print(f"nupm: error: {redact(trollify(str(e)))}", file=sys.stderr)
-        return 1
+                _ok, detail = verify_audit()
+                ux.detail(f"audit: {detail} ({audit_path()})")
+            return result
+        except KeyboardInterrupt:
+            print("\nnupm: interrupted", file=sys.stderr)
+            return 130
+        except Exception as e:
+            from .guard import redact
+
+            print(f"nupm: error: {redact(trollify(str(e)))}", file=sys.stderr)
+            if ux.flag("verbose") or ux.flag("explain"):
+                import traceback
+
+                traceback.print_exc()
+            ux.hint(_error_hint(e, getattr(args, "command", "")))
+            return 1

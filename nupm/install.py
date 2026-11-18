@@ -1491,8 +1491,9 @@ def _execute_install_inner(
             print("nupm: --interactive requires a TTY; proceeding automatically.",
                   file=sys.stderr)
         else:
-            answer = input("Install the above packages? [y/N]: ").strip().lower()
-            if answer not in ("y", "yes"):
+            from . import ux
+
+            if not ux.confirm("Install the above packages"):
                 print("nupm install: aborted by user.")
                 return 1
 

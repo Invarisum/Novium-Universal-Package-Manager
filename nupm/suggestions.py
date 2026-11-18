@@ -68,9 +68,6 @@ def prompt_install_correction(misspelled: str, suggestions: list[str],
         return None
 
     print(f"Package '{misspelled}' not found. Did you mean '{best}'?")
-    try:
-        answer = input(f"Install '{best}' instead? [y/N]: ").strip().lower()
-    except (EOFError, KeyboardInterrupt):
-        print()
-        return None
-    return best if answer in ("y", "yes") else None
+    from . import ux
+
+    return best if ux.confirm(f"Install '{best}' instead") else None

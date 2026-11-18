@@ -88,6 +88,7 @@ class TestMaybeSelfUpdate(unittest.TestCase):
             })
             env = {k: v for k, v in os.environ.items()
                    if k not in ("NOVIUM_NO_SELF_UPDATE", "NOVIUM_OFFLINE")}
+            env["NOVIUM_SELF_UPDATE_NOTICE"] = "1"
             with mock.patch.dict(os.environ, env, clear=True):
                 _rc, out = _capture(
                     lambda: selfupdate.maybe_self_update(reg.as_uri()))
@@ -99,6 +100,7 @@ class TestMaybeSelfUpdate(unittest.TestCase):
             env = {k: v for k, v in os.environ.items()
                    if k not in ("NOVIUM_NO_SELF_UPDATE", "NOVIUM_OFFLINE")}
             env["NOVIUM_CACHE_DIR"] = td
+            env["NOVIUM_SELF_UPDATE_NOTICE"] = "1"
             with mock.patch.dict(os.environ, env, clear=True), \
                  mock.patch("nupm.selfupdate.check_self_update",
                             return_value=(True, "1.0.0", "2.0.0")) as check:

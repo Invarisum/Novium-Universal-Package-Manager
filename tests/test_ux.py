@@ -1,0 +1,158 @@
+"""Tests for the calm UX layer, progressive help and discovery commands."""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from nupm import cli, ux
+
+
+class TestUXHelpers(unittest.TestCase):
+    def test_session_scopes_flags_and_resets(self):
+        ns = mock.Mock(quiet=True, global_json=True, global_yes=True,
+                       non_interactive=True, verbose=False, explain=False)
+        with ux.session(ns):
+            self.assertTrue(ux.flag("quiet"))
+            self.assertTrue(ux.flag("json"))
+            with ux.session(mock.Mock(quiet=False, global_json=False,
+                                      global_yes=False, non_interactive=False,
+                                      verbose=False, explain=False)):
+                self.assertTrue(ux.flag("quiet"))  # nested inherits
+        self.assertFalse(ux.flag("quiet"))
+        self.assertFalse(ux.flag("json"))
+
+    def test_output_helpers_respect_quiet_and_verbose(self):
+        ns = mock.Mock(quiet=False, global_json=False, global_yes=False,
+                       non_interactive=False, verbose=False, explain=False)
+        out, err = io.StringIO(), io.StringIO()
+        with ux.session(ns), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            ux.note("hello")
+            ux.hint("nupm doctor")
+            ux.detail("hidden")
+            ux.warn("careful")
+        self.assertIn("hello", out.getvalue())
+        self.assertIn("Try: nupm doctor", out.getvalue())
+        self.assertNotIn("hidden", out.getvalue())
+        self.assertIn("heads up", err.getvalue())
+
+    def test_explain_alone_shows_detail(self):
+        ns = mock.Mock(quiet=False, global_json=False, global_yes=False,
+                       non_interactive=False, verbose=False, explain=True)
+        out = io.StringIO()
+        with ux.session(ns), contextlib.redirect_stdout(out):
+            ux.detail("context")
+        self.assertIn("context", out.getvalue())
+
+    def test_confirm_modes(self):
+        yes = mock.Mock(quiet=False, global_json=False, global_yes=True,
+                        non_interactive=True, verbose=False, explain=False)
+        with ux.session(yes):
+            self.assertTrue(ux.confirm("Apply?"))
+        no = mock.Mock(quiet=True, global_json=False, global_yes=False,
+                       non_interactive=True, verbose=False, explain=False)
+        with ux.session(no):
+            self.assertFalse(ux.confirm("Apply?"))
+        tty = mock.Mock(quiet=False, global_json=False, global_yes=False,
+                        non_interactive=False, verbose=False, explain=False)
+        with mock.patch("nupm.ux.sys.stdin.isatty", return_value=True), \
+             ux.session(tty), mock.patch("builtins.input", return_value="y"):
+            self.assertTrue(ux.confirm("Apply?"))
+        with ux.session(tty), mock.patch("builtins.input", side_effect=EOFError), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(ux.confirm("Apply?"))
+
+
+class TestProgressiveHelp(unittest.TestCase):
+    def test_default_help_hides_specialist_commands(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.build_parser().print_help()
+        text = out.getvalue()
+        self.assertIn("<command>", text)
+        self.assertIn("init", text)
+        self.assertNotIn("Update nupm itself from registry", text)
+
+    def test_help_all_shows_everything(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.build_parser(show_all=True).print_help()
+        self.assertIn("Update nupm itself from registry", out.getvalue())
+
+    def test_help_all_command(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = cli.main(["help", "all"])
+        self.assertEqual(rc, 0)
+        self.assertIn("self-update", out.getvalue())
+
+
+class TestDiscoveryCommands(unittest.TestCase):
+    def test_quickstart_without_manifest_hints(self):
+        with tempfile.TemporaryDirectory() as td:
+            err = io.StringIO()
+            with contextlib.redirect_stdout(err):
+                rc = cli.main(["quickstart", "--path", td])
+            self.assertEqual(rc, 1)
+            self.assertIn("nupm init", err.getvalue())
+
+    def test_quickstart_with_manifest(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            (p / "novium.json").write_text(
+                json.dumps({"name": "demo", "version": "1.0.0"}), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = cli.main(["quickstart", "--path", td])
+            self.assertEqual(rc, 0)
+            self.assertIn("demo", out.getvalue())
+
+    def test_explain_json(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = cli.main(["explain", "--json"])
+        self.assertEqual(rc, 0)
+        data = json.loads(out.getvalue())
+        self.assertIn("audit", data)
+        self.assertIn("policy", data)
+        self.assertIn("recommendations", data)
+
+    def test_global_json_reaches_subcommand(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = cli.main(["--json", "list"])
+        self.assertEqual(rc, 0)
+        self.assertIn("packages", json.loads(out.getvalue()))
+
+    def test_error_hint_is_printed(self):
+        with tempfile.TemporaryDirectory() as td:
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = cli.main(["manifest", "--path", td])
+            self.assertEqual(rc, 1)
+            self.assertIn("Try:", out.getvalue() + err.getvalue())
+
+    def test_quiet_suppresses_hint(self):
+        with tempfile.TemporaryDirectory() as td:
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rc = cli.main(["--quiet", "manifest", "--path", td])
+            self.assertEqual(rc, 1)
+            self.assertNotIn("Try:", err.getvalue())
+
+    def test_self_update_check_flag(self):
+        with mock.patch("nupm.selfupdate.check_self_update",
+                        return_value=(True, "1.0.0", "2.0.0")):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = cli.main(["self-update", "--check"])
+        self.assertEqual(rc, 0)
+        self.assertIn("2.0.0", out.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -14,6 +14,11 @@ All notable changes to the Novium Universal Package Manager are documented here.
   commands. Declared tasks still take priority.
 
 ### Added
+- Calm UX: global `--quiet`, `--json`, `--yes`, `--non-interactive`, `--verbose`
+  and `--explain` flags (plus the `NOVIUM_AGENT=1` preset), progressive help
+  (`nupm help all`), `nupm quickstart`, `nupm explain`, self-update `--check`,
+  actionable `Try:` hints and gentler gate wording. Self-update notices are
+  quiet by default. See `docs/UX.md` and `docs/JSON_SCHEMA.md`.
 - Security hardening: a centralized policy (`nupm.guard`), fail-closed signature
   and checksum checks, a locked TOFU trust store, host-scoped credentials,
   credential redaction, strict path/symlink guards, permission tightening and a

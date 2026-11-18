@@ -107,7 +107,11 @@ def _cache_notice(key: str, result: tuple[bool, str, str]) -> None:
 
 
 def maybe_self_update(registry_url: str = "") -> None:
+    # Quiet by default: update notices during builds/runs create noise without
+    # helping. Opt in explicitly with NOVIUM_SELF_UPDATE_NOTICE=1.
     if os.environ.get("NOVIUM_NO_SELF_UPDATE", "") == "1":
+        return
+    if os.environ.get("NOVIUM_SELF_UPDATE_NOTICE", "") != "1":
         return
     try:
         key = registry_url or os.environ.get("NOVIUM_REGISTRY", "") or "default"

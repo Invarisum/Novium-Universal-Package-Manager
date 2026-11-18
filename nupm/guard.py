@@ -154,24 +154,27 @@ def audit(event: str, **fields: Any) -> dict[str, Any]:
         return {}
     path = audit_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    previous = GENESIS
-    if path.is_file():
-        try:
-            last = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
-            if last:
-                previous = str(json.loads(last[-1]).get("hash", GENESIS))
-        except Exception:
-            previous = GENESIS
-    entry: dict[str, Any] = {
-        "ts": time.time(),
-        "event": redact(event),
-        "data": {key: redact(value) for key, value in fields.items()},
-        "prev": previous,
-    }
-    entry["hash"] = _hash_entry(entry)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(_canonical(entry) + "\n")
-    harden_permissions(path)
+    from .locking import FileLock
+
+    with FileLock(path.parent / (AUDIT_NAME + ".lock")):
+        previous = GENESIS
+        if path.is_file():
+            try:
+                last = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+                if last:
+                    previous = str(json.loads(last[-1]).get("hash", GENESIS))
+            except Exception:
+                previous = GENESIS
+        entry: dict[str, Any] = {
+            "ts": time.time(),
+            "event": redact(event),
+            "data": {key: redact(value) for key, value in fields.items()},
+            "prev": previous,
+        }
+        entry["hash"] = _hash_entry(entry)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(_canonical(entry) + "\n")
+        harden_permissions(path)
     return entry
 
 
