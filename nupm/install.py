@@ -15,6 +15,7 @@ import shutil
 import sys
 import tempfile
 import time
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -418,7 +419,13 @@ def _install_from_url(
             extract_dir = archive_path
 
         meta = _extract_url_metadata(extract_dir)
-        pkg_name = str(meta.get("name", "")) or archive_path.name.rsplit(".", 1)[0]
+        # Prefer the original URL/archive filename over the temp download name
+        # ("package"), so URL installs without metadata do not all collide.
+        url_filename = Path(urllib.parse.unquote(
+            urllib.parse.urlparse(url).path)).name
+        pkg_name = (str(meta.get("name", "")) or
+                    (url_filename.rsplit(".", 1)[0] if url_filename else "") or
+                    archive_path.name.rsplit(".", 1)[0])
         pkg_ver = str(meta.get("version", "0.0.0"))
         pkg_kind = str(meta.get("kind", kind or "lang"))
         pkg_deps = meta.get("dependencies", {}) or {}
@@ -666,8 +673,12 @@ def _detect_shell() -> str:
     """Detect the user's shell from environment variables."""
     shell = os.environ.get("SHELL", "")
     comspec = os.environ.get("COMSPEC", "")
-    if comspec and ("cmd.exe" in comspec.lower() or "powershell" in comspec.lower()):
-        return "cmd"
+    if comspec:
+        comspec_lower = comspec.lower()
+        if "powershell" in comspec_lower:
+            return "powershell"
+        if "cmd.exe" in comspec_lower:
+            return "cmd"
     if shell:
         base = Path(shell).name.lower()
         if base in ("pwsh", "powershell.exe"):
@@ -1074,14 +1085,18 @@ def _execute_install_inner(
         # declared source, and the handler copies from that live location.
         registered_source = ""
         reg_name = ""
+        # Registrations are keyed by bare name; a kind-qualified or pinned spec
+        # (e.g. cabi:myreg@1.0.0) must be normalized before lookup/record_usage.
+        reg_lookup = (package_spec if is_url_spec(package_spec) else
+                      package_spec.split(":", 1)[-1].split("@", 1)[0])
         try:
-            _src_entry = load_registrations().get(package_spec)
+            _src_entry = load_registrations().get(reg_lookup)
         except Exception:
             _src_entry = None
         reg_used = False
         if _src_entry is not None:
             registered_source = _src_entry.source
-            reg_name = package_spec
+            reg_name = reg_lookup
             reg_used = True
 
         # URL spec: install directly from an archive URL, bypassing resolution.
@@ -1221,20 +1236,11 @@ def _execute_install_inner(
                 _materialize_environment(project_dir, json_out=json_out)
         final_lock = Lockfile.load(project_dir)
         installed = len(final_lock.packages) if final_lock else 0
-        print(f"Successfully installed and locked {installed} package(s).")
-        return 0
         if json_out:
-            print(json.dumps({"dryRun": dry_run, "packages": []}, indent=2, sort_keys=True))
+            print(json.dumps({"dryRun": dry_run, "installed": installed,
+                              "packages": []}, indent=2, sort_keys=True))
             return 0
-        print("No dependencies declared in manifest.")
-        if dry_run:
-            return 0
-        # Still write a deterministic (empty) lockfile so smart b/r can stamp
-        # a fingerprint and stop re-syncing on every build.
-        if spec_applied:
-            manifest.save(project_dir)
-        Lockfile().save(project_dir)
-        stamp_lockfile(project_dir)  # manifestFingerprint must survive this path too
+        print(f"Successfully installed and locked {installed} package(s).")
         return 0
 
     # Fast path: lockfile is current (contentHash matches manifest fingerprint)
@@ -1281,6 +1287,10 @@ def _execute_install_inner(
     else:
         # Fetch available packages from registry (skipped entirely when offline).
         reg_index = {} if offline else _load_registry_index(registry)
+        # Fingerprint the registry *before* cache augmentation: the local cache
+        # grows with every install, so hashing it would invalidate the plan cache
+        # on each subsequent run.
+        registry_hash = hash_json(reg_index)
 
         # Augment registry index with packages currently in local cache
         for cached_pkg in cache.list_packages():
@@ -1306,7 +1316,7 @@ def _execute_install_inner(
         # and registry content haven't changed since the last successful resolve.
         from .smart import manifest_fingerprint
 
-        cache_key = f"{manifest_fingerprint(project_dir)}:{hash_json(reg_index)}"
+        cache_key = f"{manifest_fingerprint(project_dir)}:{registry_hash}"
         resolution_cache_dir = (
             project_dir / ".novium" / "resolution-cache"
         )
@@ -1536,14 +1546,6 @@ def _execute_install_inner(
                           or url.endswith(".nupkg") or url.endswith(".zip"))
                 if remote and not cache.has(node.name, node.version, node.kind):
                     payload = fetched.get(node.key)
-                    if isinstance(payload, Exception):
-                        if _graceful():
-                            print(f"     warning: degraded: skipping {node.name} "
-                                  f"(fetch failed: {payload})", file=sys.stderr)
-                            continue
-                        print(f"     error: could not download {node.name}: {payload}",
-                              file=sys.stderr)
-                        return 1
                     if isinstance(payload, Path):
                         try:
                             cache.store_archive_file(node.name, node.version,

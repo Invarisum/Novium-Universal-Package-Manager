@@ -49,6 +49,22 @@ jobs:
         run: |
           python -m mypy nupm
 
+      - name: Validate POSIX installer syntax
+        shell: bash
+        run: bash -n scripts/install.sh
+
+      - name: Validate PowerShell installer syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          $file = (Resolve-Path 'scripts/install.ps1').Path
+          [void][System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+
       - name: Coverage
         run: |
           python -m coverage run -m unittest discover -s tests

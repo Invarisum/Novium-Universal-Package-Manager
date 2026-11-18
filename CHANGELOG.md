@@ -28,7 +28,9 @@ All notable changes to the Novium Universal Package Manager are documented here.
 - Both bootstrap installers now persist PATH, install `nupm`/`novium`/
   `novium-upm` shims, check every Python candidate for 3.10+, reject unsafe tar
   paths, and are idempotent. Windows PowerShell 5.1 quoting and native-stderr
-  handling were corrected.
+  handling were corrected. Installers now smoke-test the generated launchers,
+  use staging directories so a failed clone leaves an existing install intact,
+  match PATH entries exactly, and are syntax-checked in CI.
 - Version metadata is synchronized at 1.1.0 across `pyproject.toml`, `pixi.toml`
   and the runtime fallback.
 

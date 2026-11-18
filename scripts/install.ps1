@@ -183,18 +183,27 @@ function Fetch-Git {
         throw "nupm: error: git not found; cannot install without git or a GitHub release."
     }
     Write-Host "nupm: cloning $repoUrl -> $installDir"
-    if (Test-Path -LiteralPath $installDir) {
-        Remove-Item -LiteralPath $installDir -Recurse -Force
-    }
-    New-Item -ItemType Directory -Force -Path (Split-Path $installDir -Parent) | Out-Null
-    $result = Invoke-Native -Command 'git' -Arguments @('clone', '--depth', '1', $repoUrl, $installDir)
-    if ($result.Code -ne 0) {
-        throw "nupm: error: git clone failed (exit code $($result.Code))."
-    }
-    foreach ($entry in @('novium-upm.py', 'novium.py')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $installDir $entry))) {
-            throw "nupm: error: cloned repository is missing $entry."
+    # Clone into a staging directory first: a failed clone must not destroy a
+    # working installation.
+    $stage = Join-Path $env:TEMP ("nupm-clone-" + [guid]::NewGuid().ToString("N"))
+    try {
+        $result = Invoke-Native -Command 'git' -Arguments @('clone', '--depth', '1', $repoUrl, $stage)
+        if ($result.Code -ne 0) {
+            throw "nupm: error: git clone failed (exit code $($result.Code))."
         }
+        foreach ($entry in @('novium-upm.py', 'novium.py')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $stage $entry))) {
+                throw "nupm: error: cloned repository is missing $entry."
+            }
+        }
+        New-Item -ItemType Directory -Force -Path (Split-Path $installDir -Parent) | Out-Null
+        if (Test-Path -LiteralPath $installDir) {
+            Remove-Item -LiteralPath $installDir -Recurse -Force
+        }
+        Move-Item -LiteralPath $stage -Destination $installDir -Force
+    } catch {
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+        throw
     }
     Write-Host "nupm: cloned -> $installDir"
     return $true
@@ -282,6 +291,15 @@ if (-not (Fetch-Release)) {
 }
 Create-Shim
 Add-ToPath -Dir $binDir
+
+# Smoke-test the launchers before declaring success.
+foreach ($name in @('nupm', 'novium')) {
+    $launcher = Join-Path $binDir "$name.cmd"
+    & $launcher --version *> $null
+    if ($LASTEXITCODE -ne 0) {
+        throw "nupm: error: $name launcher failed its smoke test."
+    }
+}
 
 Write-Host ""
 Write-Host "nupm: installed successfully."

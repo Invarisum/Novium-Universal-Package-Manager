@@ -173,22 +173,29 @@ persist_path() {
     mkdir -p "$(dirname "${profile}")"
     touch "${profile}"
 
-    if grep -Fq -- "${BIN_DIR}" "${profile}" 2>/dev/null; then
+    # Single-quote the path so spaces and '$' are stored literally in the profile.
+    local quoted="${BIN_DIR//\'/\'\\\'\'}"
+    quoted="'${quoted}'"
+    local line
+    case "${profile}" in
+        */config.fish)
+            line="fish_add_path ${quoted}"
+            ;;
+        *)
+            line="export PATH=${quoted}:\"\$PATH\""
+            ;;
+    esac
+
+    # Match the exact line, not just a substring: a similarly named directory
+    # (e.g. .../bin2) must not suppress adding this one. The unquoted legacy
+    # line is also recognized so older installs are not duplicated.
+    if grep -Fxq -- "${line}" "${profile}" 2>/dev/null \
+       || grep -Fxq -- "export PATH=${BIN_DIR}:\"\$PATH\"" "${profile}" 2>/dev/null; then
         echo "nupm: ${BIN_DIR} already in ${profile}; leaving it unchanged."
         return 0
     fi
 
-    # Single-quote the path so spaces and '$' are stored literally in the profile.
-    local quoted="${BIN_DIR//\'/\'\\\'\'}"
-    quoted="'${quoted}'"
-    case "${profile}" in
-        */config.fish)
-            printf '\n# Added by the NUPM installer\nfish_add_path %s\n' "${quoted}" >> "${profile}"
-            ;;
-        *)
-            printf '\n# Added by the NUPM installer\nexport PATH=%s:"$PATH"\n' "${quoted}" >> "${profile}"
-            ;;
-    esac
+    printf '\n# Added by the NUPM installer\n%s\n' "${line}" >> "${profile}"
     echo "nupm: added ${BIN_DIR} to PATH in ${profile}."
 }
 
@@ -200,6 +207,15 @@ main() {
     fi
     create_shim
     persist_path
+
+    # Verify the installed shims actually run before declaring success.
+    local launcher
+    for launcher in nupm novium; do
+        if ! "${BIN_DIR}/${launcher}" --version >/dev/null 2>&1; then
+            echo "nupm: error: ${launcher} launcher failed its smoke test." >&2
+            exit 1
+        fi
+    done
 
     echo
     echo "nupm: installed successfully."
