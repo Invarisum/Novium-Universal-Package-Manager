@@ -104,6 +104,20 @@ class PackageRegistry:
         self.headers = dict(headers or {})
         self.headers.update(_auth_headers())
 
+    def _headers_for(self, url: str) -> dict[str, str]:
+        """Only send registry credentials to the configured registry host."""
+        try:
+            import urllib.parse
+
+            target = urllib.parse.urlparse(url).netloc.lower()
+            origin = urllib.parse.urlparse(self.url).netloc.lower()
+        except Exception:
+            target = origin = ""
+        if not target or not origin or target != origin:
+            return {key: value for key, value in self.headers.items()
+                    if key.lower() not in ("authorization", "proxy-authorization")}
+        return dict(self.headers)
+
     def load_index(self) -> dict[str, Any]:
         """Fetch and parse registry JSON index (bounded size, retried).
 
@@ -161,6 +175,9 @@ class PackageRegistry:
                 raise RegistrySignatureError(
                     f"registry {self.url!r} index is unsigned but --require-signature is set")
         else:
+            if self.require_signature and self.trust_store is None:
+                raise RegistrySignatureError(
+                    f"registry {self.url!r} requires a trust store for signature verification")
             ok, reason = verify_index_signature(data, self.trust_store)
             if not ok:
                 raise RegistrySignatureError(f"registry {self.url!r} index signature rejected: {reason}")
@@ -202,7 +219,7 @@ class PackageRegistry:
             payload = _read_bytes(url, timeout=HTTP_TIMEOUT,
                                   retries=HTTP_RETRIES,
                                   max_bytes=_max_download_bytes(),
-                                  headers=self.headers)
+                                  headers=self._headers_for(url))
         except _DownloadError as exc:
             raise RegistryError(str(exc)) from exc
 
@@ -244,7 +261,7 @@ class PackageRegistry:
                 timeout=HTTP_TIMEOUT,
                 retries=HTTP_RETRIES,
                 max_bytes=_max_download_bytes(),
-                headers=self.headers,
+                headers=self._headers_for(url),
                 jobs=jobs,
             )
         except _DownloadError as exc:

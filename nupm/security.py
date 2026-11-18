@@ -149,9 +149,11 @@ def hash_file(path: Path, algorithm: str = "sha256") -> str:
 
 def verify_checksum(data: bytes, expected_checksum: str, algorithm: str = "sha256") -> bool:
     """Verify that bytes match expected hash."""
+    import hmac
+
     actual = hash_bytes(data, algorithm).lower()
     expected = expected_checksum.strip().lower()
-    if actual != expected:
+    if not hmac.compare_digest(actual, expected):
         raise SecurityError(
             f"Checksum verification failed ({algorithm})!\n  Expected: {expected}\n  Actual:   {actual}"
         )

@@ -282,7 +282,14 @@ class EnvironmentManager:
 
 
 def _ps_escape(s: str) -> str:
-    return str(s).replace("`", "``").replace('"', '`"')
+    """Return a PowerShell single-quoted literal (no $ expansion possible)."""
+    return "'" + str(s).replace("'", "''") + "'"
+
+
+def _cmd_escape(s: str) -> str:
+    """Escape a value for a double-quoted cmd.exe `set` statement."""
+    return (str(s).replace("^", "^^").replace('"', '""')
+            .replace("%", "%%").replace("&", "^&").replace("|", "^|"))
 
 
 def _render_powershell(d: dict[str, Any]) -> str:
@@ -291,16 +298,17 @@ def _render_powershell(d: dict[str, Any]) -> str:
         "#   . .\\.novium\\env\\activate.ps1",
     ]
     for key, val in (d.get("set", {}) or {}).items():
-        lines.append(f'$env:{key} = "{_ps_escape(val)}"')
+        lines.append(f'$env:{key} = {_ps_escape(val)}')
     for key, parts in (d.get("prepend", {}) or {}).items():
         clean = [str(p) for p in parts if p]
         if not clean:
             continue
-        joined = ";".join(_ps_escape(p) for p in clean)
-        lines.append(f'$env:{key} = "{joined}" + '
+        joined = ";".join(clean)
+        lines.append(f'$env:{key} = {_ps_escape(joined)} + '
                      f'(if ($env:{key}) {{ ";" + $env:{key} }} else {{ "" }})')
-    lines.append(f'Write-Host "nupm: environment active for {_ps_escape(d.get("project",""))} '
-                 f'({_ps_escape(d.get("platform",""))})"')
+    message = (f"nupm: environment active for {d.get('project', '')} "
+               f"({d.get('platform', '')})")
+    lines.append(f'Write-Host {_ps_escape(message)}')
     return "\n".join(lines) + "\n"
 
 
@@ -322,8 +330,9 @@ def _render_posix(d: dict[str, Any]) -> str:
             continue
         joined = ":".join(_sh_escape(p) for p in clean)
         lines.append(f'export {key}="{joined}${{' + key + ':+:$' + key + '}"')
-    lines.append(f'echo "nupm: environment active for '
-                 f'{d.get("project","")} ({d.get("platform","")})"')
+    message = (f"nupm: environment active for {d.get('project', '')} "
+               f"({d.get('platform', '')})")
+    lines.append(f"echo {_sh_escape(message)}")
     return "\n".join(lines) + "\n"
 
 
@@ -334,13 +343,12 @@ def _render_cmd(d: dict[str, Any]) -> str:
         "REM   .novium\\env\\activate.cmd",
     ]
     for key, val in (d.get("set", {}) or {}).items():
-        lines.append(f'set "{key}={val}"')
+        lines.append(f'set "{key}={_cmd_escape(val)}"')
     for key, parts in (d.get("prepend", {}) or {}).items():
         clean = [str(p) for p in parts if p]
         if not clean:
             continue
-        joined = ";".join(clean)
+        joined = ";".join(_cmd_escape(p) for p in clean)
         lines.append(f'set "{key}={joined};%{key}%"')
-    lines.append(f'echo nupm: environment active for {d.get("project","")} '
-                 f'({d.get("platform","")})')
+    lines.append("echo nupm: environment active")
     return "\r\n".join(lines) + "\r\n"

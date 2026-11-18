@@ -14,6 +14,10 @@ All notable changes to the Novium Universal Package Manager are documented here.
   commands. Declared tasks still take priority.
 
 ### Added
+- Security hardening: a centralized policy (`nupm.guard`), fail-closed signature
+  and checksum checks, a locked TOFU trust store, host-scoped credentials,
+  credential redaction, strict path/symlink guards, permission tightening and a
+  tamper-evident audit log. See `docs/SECURITY.md`.
 - Global (`~/.novium/installed.json`) and per-project (`.novium/installed.json`)
   ledgers track detected tools, versions, usage and NUPM-managed packages;
   refreshed on install and on build/run/test planning.
@@ -61,6 +65,16 @@ All notable changes to the Novium Universal Package Manager are documented here.
   a reachable legacy fallback, and `--pin` now resolves exact versions.
 - Test coverage raised from 78% to **94%** overall; 16 modules and the whole
   install engine reach 100% statements. The coverage floor is now 92%.
+
+### Fixed — security
+- TOFU pinning bypass (a new publisher/key could be auto-pinned even with
+  `--publisher-key`), registry token exfiltration to other hosts/redirects,
+  arbitrary file writes via package names in fetch paths and dangling symlinks
+  in the cache/content store, invalid checksums in URL installs and frozen
+  installs, unverified cached plans/content, command injection through generated
+  activation/profile scripts, tar extraction traversal in the Windows installer
+  on Python 3.10/3.11, misleading self-update integrity claims, and partial
+  files published by parallel downloads.
 
 ### Fixed — CI
 - The cleanup check now runs under bash on every OS (it failed on Windows),

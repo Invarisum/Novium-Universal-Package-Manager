@@ -16,6 +16,7 @@ Usage::
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -69,12 +70,15 @@ def resolve_root(explicit: str = "") -> Path | None:
     return discover_root()
 
 
+_ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
 def parse_env_assignment(item: str) -> tuple[str, str]:
-    """Parse ``NAME=VALUE`` (the first ``=`` splits; a bare NAME clears it)."""
+    """Parse ``NAME=VALUE``; reject anything that is not a shell var name."""
     name, sep, value = item.partition("=")
     name = name.strip()
-    if not name:
-        raise ValueError(f"invalid --env assignment: {item!r}")
+    if not _ENV_NAME_RE.match(name):
+        raise ValueError(f"invalid --env assignment (expected NAME=VALUE): {item!r}")
     return name, value if sep else ""
 
 
@@ -204,6 +208,10 @@ def render_posix(envs: Iterable[str] = (), root: Path | None = None,
 
 def render(shell: str, envs: Iterable[str] = (), root: Path | None = None,
            python: str = "python") -> str:
+    if root is not None and any(ch in str(root) for ch in "\r\n"):
+        raise ValueError("root path must not contain newlines")
+    if any(ch in str(python) for ch in "\r\n"):
+        raise ValueError("python executable must not contain newlines")
     shell = shell.strip().lower()
     if shell in ("powershell", "pwsh"):
         return render_powershell(envs, root, python)

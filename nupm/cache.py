@@ -93,18 +93,69 @@ class PackageCache:
         return self.default_cache_root()
 
     def _init_dirs(self) -> None:
+        from .guard import harden_permissions
+
         self.root.mkdir(parents=True, exist_ok=True)
         self.downloads_dir.mkdir(parents=True, exist_ok=True)
         self.packages_dir.mkdir(parents=True, exist_ok=True)
+        for path in (self.root, self.downloads_dir, self.packages_dir):
+            harden_permissions(path)
 
     def package_path(self, name: str, version: str | SemVer, kind: str = "lang") -> Path:
         """Get canonical directory path for a cached package."""
+        from .guard import safe_resolve
+
         ver_str = str(version)
-        return safe_join(self.packages_dir, kind, name, ver_str)
+        return safe_resolve(self.packages_dir, Path(str(kind)) / str(name) / ver_str)
+
+    @staticmethod
+    def _clear_dest(dest: Path) -> None:
+        """Remove a destination even when it is a symlink (rmtree refuses those)."""
+        if dest.is_symlink():
+            dest.unlink()
+        elif dest.exists():
+            shutil.rmtree(dest, ignore_errors=True)
+
+    @staticmethod
+    def _content_ok(p: Path, meta: dict[str, Any]) -> bool:
+        """Reject cache entries whose files no longer match the recorded hash."""
+        expected = str(meta.get("contentHash", ""))
+        if not expected:
+            return True
+        try:
+            return hash_tree(p) == expected
+        except Exception:
+            return False
+
+    def _writable_package_path(self, name: str, version: str | SemVer,
+                               kind: str = "lang") -> Path:
+        """Path used for writes: validate textually, allow a final symlink so
+        _clear_dest can remove it (safe_join/safe_resolve would resolve first
+        and reject before cleanup)."""
+        from .guard import SecurityError
+
+        parts = [str(kind), str(name), str(version)]
+        for part in parts:
+            value = part.replace("\\", "/")
+            if (".." in value.split("/") or "\x00" in value
+                    or value.startswith("/")
+                    or (len(value) > 1 and value[1] == ":" and value[0].isalpha())):
+                raise SecurityError(f"unsafe package path component: {part!r}")
+        path = self.packages_dir.joinpath(*parts)
+        for parent in (self.packages_dir / part for part in parts[:-1]):
+            if parent.is_symlink():
+                raise SecurityError(f"symlink in package path: {parent}")
+        return path
 
     def has(self, name: str, version: str | SemVer, kind: str = "lang") -> bool:
         p = self.package_path(name, version, kind)
-        return p.is_dir() and (p / ".novium-package.json").is_file()
+        if not p.is_dir() or not (p / ".novium-package.json").is_file():
+            return False
+        try:
+            meta = json.loads((p / ".novium-package.json").read_text(encoding="utf-8"))
+        except Exception:
+            return False
+        return isinstance(meta, dict) and self._content_ok(p, meta)
 
     def get(self, name: str, version: str | SemVer, kind: str = "lang") -> CachedPackage | None:
         p = self.package_path(name, version, kind)
@@ -113,6 +164,8 @@ class PackageCache:
             return None
         try:
             meta = json.loads(meta_file.read_text(encoding="utf-8"))
+            if not isinstance(meta, dict) or not self._content_ok(p, meta):
+                return None
             return CachedPackage(
                 name=name,
                 version=SemVer.parse(str(version)),
@@ -138,7 +191,7 @@ class PackageCache:
         The extracted tree is content-addressed (one copy globally) and
         hardlinked into this package's store directory.
         """
-        dest = self.package_path(name, version, kind)
+        dest = self._writable_package_path(name, version, kind)
         with FileLock(self.lock_path):
             tmp = Path(tempfile.mkdtemp(prefix="nupm-cas-", dir=self.root))
             try:
@@ -147,8 +200,7 @@ class PackageCache:
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
 
-            if dest.exists():
-                shutil.rmtree(dest, ignore_errors=True)
+            self._clear_dest(dest)
             self.content.link_into(dest, digest)
 
             meta = metadata.copy() if metadata else {}
@@ -185,7 +237,7 @@ class PackageCache:
         The extracted tree is content-addressed (one copy globally) and
         hardlinked into this package's store directory.
         """
-        dest = self.package_path(name, version, kind)
+        dest = self._writable_package_path(name, version, kind)
         src = Path(archive_path)
         with FileLock(self.lock_path):
             tmp = Path(tempfile.mkdtemp(prefix="nupm-cas-", dir=self.root))
@@ -195,8 +247,7 @@ class PackageCache:
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
 
-            if dest.exists():
-                shutil.rmtree(dest, ignore_errors=True)
+            self._clear_dest(dest)
             self.content.link_into(dest, digest)
 
             meta = metadata.copy() if metadata else {}
@@ -227,12 +278,11 @@ class PackageCache:
         metadata: dict[str, Any] | None = None,
     ) -> CachedPackage:
         """Content-address a local directory and hardlink it into the store."""
-        dest = self.package_path(name, version, kind)
+        dest = self._writable_package_path(name, version, kind)
         with FileLock(self.lock_path):
             digest = self.content.put_tree(source_dir)
 
-            if dest.exists():
-                shutil.rmtree(dest, ignore_errors=True)
+            self._clear_dest(dest)
             self.content.link_into(dest, digest)
 
             meta = metadata.copy() if metadata else {}
@@ -339,15 +389,17 @@ class PackageCache:
         installs) are pruned. Hardlinked project stores are unaffected — their
         files survive on their own links.
         """
-        referenced: set[str] = set()
-        if self.packages_dir.exists():
-            for meta_file in self.packages_dir.rglob(".novium-package.json"):
-                with contextlib.suppress(OSError, json.JSONDecodeError):
-                    data = json.loads(meta_file.read_text(encoding="utf-8"))
-                    digest = str(data.get("contentHash", ""))
-                    if digest:
-                        referenced.add(digest.lower())
         with FileLock(self.lock_path):
+            # Scan references under the same lock used by store/install so a
+            # concurrent install cannot have its new object swept as an orphan.
+            referenced: set[str] = set()
+            if self.packages_dir.exists():
+                for meta_file in self.packages_dir.rglob(".novium-package.json"):
+                    with contextlib.suppress(OSError, json.JSONDecodeError):
+                        data = json.loads(meta_file.read_text(encoding="utf-8"))
+                        digest = str(data.get("contentHash", ""))
+                        if digest:
+                            referenced.add(digest.lower())
             return self.content.prune(referenced, dry_run=dry_run)
 
     def export_archive(self, out_path: Path | str) -> Path:
@@ -384,10 +436,32 @@ class PackageCache:
                          if p not in ("", ".")]
                 if not parts or parts[0] not in ("packages", "objects") or ".." in parts:
                     raise ValueError(f"refusing unsafe archive member: {member.name}")
+                # Symlinks can escape the cache; hardlinks are legitimate in a
+                # content-addressed store but their target must also be confined.
+                if member.issym():
+                    raise ValueError(f"refusing symlink archive member: {member.name}")
+                if member.islnk():
+                    link_parts = [p for p in member.linkname.replace("\\", "/").split("/")
+                                  if p not in ("", ".")]
+                    if (not link_parts or link_parts[0] not in ("packages", "objects")
+                            or ".." in link_parts):
+                        raise ValueError(f"refusing unsafe hardlink target: {member.linkname}")
+                elif not (member.isfile() or member.isdir()):
+                    raise ValueError(f"refusing special archive member: {member.name}")
             try:
                 tar.extractall(self.root, filter="data")  # Python >= 3.12
             except TypeError:  # pragma: no cover - older interpreters
-                tar.extractall(self.root)
+                for member in tar.getmembers():
+                    dest = self.root / member.name
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    if member.isdir():
+                        dest.mkdir(parents=True, exist_ok=True)
+                        continue
+                    source = tar.extractfile(member)
+                    if source is None:
+                        continue
+                    with source, dest.open("wb") as target:
+                        shutil.copyfileobj(source, target)
         return {"packages": len(self.list_packages()),
                 "objects": len(self.content.iter_objects())}
 

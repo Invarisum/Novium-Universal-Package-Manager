@@ -121,19 +121,49 @@ def maybe_self_update(registry_url: str = "") -> None:
     except Exception:
         pass
 
+def _trusted_checkout(path: Path) -> bool:
+    """Refuse to pip-install from a world-writable source tree on POSIX."""
+    if os.name == "nt":
+        return True
+    try:
+        import stat
+
+        return not bool(path.stat().st_mode & stat.S_IWOTH)
+    except OSError:
+        return False
+
+
 def do_self_update(registry_url: str = "") -> int:
     avail, cur, newest = check_self_update(registry_url)
     if not avail:
         print(f"nupm: already latest ({cur})")
         return 0
-    print(f"nupm: updating {cur} -> {newest} ...")
     mgr_dir = Path(__file__).resolve().parent.parent
+    # The registry sha256 is only an availability signal: no artifact is
+    # downloaded or verified here. Reinstalling the local checkout must be an
+    # explicit, trusted action — never a silent consequence of `nupm self-update`.
+    if not _trusted_checkout(mgr_dir):
+        print("nupm: self-update refused: source checkout is world-writable",
+              file=sys.stderr)
+        return 1
+    if os.environ.get("NOVIUM_SELF_UPDATE_LOCAL", "") != "1":
+        print(f"nupm: {newest} is available, but verified artifact updates are not "
+              "implemented. To reinstall this source checkout explicitly, run with "
+              "NOVIUM_SELF_UPDATE_LOCAL=1.", file=sys.stderr)
+        return 1
+    print(f"nupm: updating {cur} -> {newest} ...")
+    try:
+        from .guard import audit
+
+        audit("selfupdate", current=cur, target=newest)
+    except Exception:
+        pass
     try:
         rc = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-e", str(mgr_dir)]).returncode
         if rc == 0:
             print(f"nupm: self-update ok ({newest})")
             return 0
-    except Exception as exc:
-        print(f"nupm: reinstall failed: {exc}", file=sys.stderr)
+    except Exception:
+        print("nupm: reinstall failed", file=sys.stderr)
     print("nupm: pull manager folder + `pip install -e .`")
     return 1

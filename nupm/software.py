@@ -101,6 +101,13 @@ def _atomic_write(path: Path, payload: dict[str, Any]) -> None:
         tf.write("\n")
         tmp = Path(tf.name)
     tmp.replace(path)
+    try:
+        from .guard import harden_permissions
+
+        harden_permissions(path)
+        harden_permissions(path.parent)
+    except Exception:
+        pass
 
 
 def _empty_ledger() -> dict[str, Any]:

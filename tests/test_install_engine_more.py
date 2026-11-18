@@ -256,9 +256,13 @@ class TestExecuteInstallVariants(unittest.TestCase):
         archive = pkgs / "libcore-0.1.0.zip"
         with zipfile.ZipFile(archive, "w") as zf:
             zf.writestr("libcore/__init__.py", "print('libcore')\n")
+        import hashlib
+
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         reg = Path(self.tmp) / "registry.json"
         reg.write_text(json.dumps({"packages": {"libcore": {"0.1.0": {
             "name": "libcore", "kind": "lang", "source": archive.as_uri(),
+            "checksum": digest,
         }}}}), encoding="utf-8")
         m = self._manifest()
         m.dependencies = {"libcore": "^0.1.0"}

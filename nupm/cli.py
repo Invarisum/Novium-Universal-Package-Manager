@@ -921,5 +921,7 @@ def main(argv: list[str] | None = None) -> int:
         print("\nnupm: interrupted", file=sys.stderr)
         return 130
     except Exception as e:
-        print(f"nupm: error: {trollify(str(e))}", file=sys.stderr)
+        from .guard import redact
+
+        print(f"nupm: error: {redact(trollify(str(e)))}", file=sys.stderr)
         return 1

@@ -19,6 +19,8 @@ import shutil
 from pathlib import Path
 from uuid import uuid4
 
+from .guard import SecurityError
+
 _HEXDIGITS = set("0123456789abcdef")
 
 
@@ -109,11 +111,15 @@ class ContentStore:
                 target.mkdir(parents=True, exist_ok=True)
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
-            if target.exists():
+            # exists() follows symlinks and is False for dangling ones; without
+            # this check a pre-planted symlink survives and copy2 writes through it.
+            if target.is_symlink() or target.exists():
                 target.unlink()
             try:
                 os.link(src, target)
             except OSError:
+                if target.is_symlink():
+                    raise SecurityError(f"refusing to write through symlink: {target}") from None
                 shutil.copy2(src, target)
 
     def iter_objects(self) -> list[Path]:

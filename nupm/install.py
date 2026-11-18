@@ -36,7 +36,7 @@ from .register import (
 )
 from .registry import PackageRegistry, RegistrySignatureError
 from .resolver import DependencyResolver, ResolutionPlan, ResolvedNode, ResolverError
-from .security import safe_join
+from .security import SecurityError, safe_join
 from .smart import stamp_lockfile
 from .suggestions import candidate_names, prompt_install_correction, suggest_corrections
 
@@ -44,6 +44,16 @@ from .suggestions import candidate_names, prompt_install_correction, suggest_cor
 #: CI matrix jobs, background auto-update daemon) cannot corrupt the shared
 #: cache or each other's project stores.
 GLOBAL_OP_LOCK_PATH: Path | None = None
+
+
+def _audit_install(event: str, project_dir: Path, **fields: Any) -> None:
+    """Record an install event in the tamper-evident audit log (best-effort)."""
+    try:
+        from .guard import audit
+
+        audit(event, project=str(project_dir), **fields)
+    except Exception:
+        pass
 
 
 def _record_install_tools(project_dir: Path) -> None:
@@ -440,7 +450,18 @@ def _install_from_url(
         pkg_ver = str(meta.get("version", "0.0.0"))
         pkg_kind = str(meta.get("kind", kind or "lang"))
         pkg_deps = meta.get("dependencies", {}) or {}
-        pkg_checksum = str(meta.get("checksum", ""))
+        # Never trust a checksum declared inside the downloaded archive. Compute
+        # the real digest and verify the declared one against it before storing.
+        from .security import hash_file
+
+        actual_checksum = hash_file(archive_path)
+        declared = str(meta.get("checksum", "")).strip().lower()
+        if declared and declared != actual_checksum.lower():
+            print(f"nupm install: checksum mismatch for {url}: "
+                  f"archive declares {declared}, actual {actual_checksum}",
+                  file=sys.stderr)
+            return 1
+        pkg_checksum = actual_checksum
 
         if not json_out:
             print(f"  -> Installing [{pkg_kind}] {pkg_name} @ {pkg_ver} from {url}")
@@ -779,6 +800,8 @@ def _frozen_problems(project_dir: Path, manifest: NoviumManifest,
     from .smart import manifest_fingerprint
 
     problems: list[str] = []
+    # A frozen install must not accept a pin without a usable checksum.
+    problems.extend(lock.verify_checksums())
     raw = project_dir / "novium.lock.json"
     locked_fp = ""
     if raw.is_file():
@@ -877,6 +900,10 @@ def _download_with_retry(registry: PackageRegistry, url: str, dest: Path,
             return registry.download_package_to_file(
                 url, dest, expected_sha256=expected_sha256, signature=signature)
         except Exception as exc:
+            # Security failures are deterministic: retrying them only obscures
+            # the real reason and wastes time.
+            if isinstance(exc, (RegistrySignatureError, SecurityError)):
+                raise
             last_exc = exc
             if attempt < retries:
                 print(f"    download failed ({exc}); retry {attempt}/{retries} "
@@ -971,6 +998,7 @@ def execute_install(
     skip_fast_path: bool = False,
     target: str = "",
 ) -> int:
+    _audit_install("install.start", project_dir, registry=registry_url or "")
     # Acquire the global operation lock so concurrent `nupm` processes
     # (different projects, CI matrix jobs, background auto-update) cannot
     # corrupt the shared cache or each other's project stores.
@@ -1253,6 +1281,7 @@ def _execute_install_inner(
             return 0
         print(f"Successfully installed and locked {installed} package(s).")
         _record_install_tools(project_dir)
+        _audit_install("install.ok", project_dir, packages=installed)
         return 0
 
     # Fast path: lockfile is current (contentHash matches manifest fingerprint)
@@ -1351,6 +1380,20 @@ def _execute_install_inner(
                         dependencies=nd.get("dependencies", {}),
                         options=nd.get("options", {}),
                     ))
+                # Re-validate each cached node against the freshly loaded index:
+                # a tampered .novium/resolution-cache file must not be able to
+                # inject arbitrary download URLs or checksums.
+                for node in cached_nodes:
+                    cached_entry: dict[str, Any] = {}
+                    for bucket in (node.name, f"{node.kind}:{node.name}"):
+                        versions = reg_index.get(bucket) or {}
+                        if isinstance(versions, dict):
+                            cached_entry = cached_entry or (versions.get(str(node.version)) or {})
+                    if not cached_entry:
+                        raise ValueError(f"cached plan references unknown package {node.name}")
+                    if (str(cached_entry.get("source", "")) != node.source
+                            or str(cached_entry.get("checksum", "")) != node.checksum):
+                        raise ValueError("cached plan does not match registry metadata")
                 plan = ResolutionPlan(
                     nodes=cached_nodes,
                     chosen={n.name: n.version for n in cached_nodes},
@@ -1510,7 +1553,10 @@ def _execute_install_inner(
         def _fetch(item: tuple[str, tuple[str, str, Any]]) -> tuple[str, Any]:
             key, (url, sha, sig) = item
             try:
-                tmp_dest = cache.downloads_dir / f"{key.replace(':', '_')}.download"
+                # Never put user-controlled package names in a path: derive a
+                # fixed-length digest instead (prevents .. / absolute traversal).
+                safe_name = hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
+                tmp_dest = cache.downloads_dir / f"{safe_name}.download"
                 path = _download_with_retry(
                     registry, url, tmp_dest, expected_sha256=sha, signature=sig)
                 return key, path
@@ -1701,4 +1747,5 @@ def _execute_install_inner(
             pass
 
     _record_install_tools(project_dir)
+    _audit_install("install.ok", project_dir, registry=registry_url or "")
     return 0

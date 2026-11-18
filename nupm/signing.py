@@ -165,6 +165,7 @@ class TrustStore:
         self.path = Path(path)
         self._keys: dict[str, str] = {}
         self._publishers: dict[str, str] = {}
+        self._locked = False  # explicit pins disable TOFU auto-pinning
         self._load()
 
     def _load(self) -> None:
@@ -176,12 +177,14 @@ class TrustStore:
             return
         self._keys = dict(data.get("keys", {}))
         self._publishers = dict(data.get("publishers", {}))
+        self._locked = bool(data.get("locked", False))
 
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile("w", encoding="utf-8",
                                          dir=self.path.parent, delete=False) as tf:
-            tf.write(json.dumps({"keys": self._keys, "publishers": self._publishers},
+            tf.write(json.dumps({"keys": self._keys, "publishers": self._publishers,
+                                 "locked": self._locked},
                                 indent=2, sort_keys=True) + "\n")
             temp_path = Path(tf.name)
         temp_path.replace(self.path)
@@ -193,9 +196,15 @@ class TrustStore:
         return self._keys.get(kid)
 
     def pin_key(self, public_key_b64: str) -> str:
-        """Pin a raw public key by its key id (out-of-band trust)."""
+        """Pin a raw public key by its key id (out-of-band trust).
+
+        An explicit pin locks the store: from then on only pinned keys and
+        publishers are accepted. TOFU auto-pinning is disabled so an attacker
+        cannot introduce a new key by inventing a publisher name.
+        """
         kid = key_id(public_key_b64)
         self._keys[kid] = public_key_b64
+        self._locked = True
         self._save()
         return kid
 
@@ -203,6 +212,7 @@ class TrustStore:
         kid = key_id(public_key_b64)
         self._keys[kid] = public_key_b64
         self._publishers[publisher] = kid
+        self._locked = True
         self._save()
         return kid
 
@@ -232,10 +242,23 @@ class TrustStore:
         return previous, new_kid
 
     def check(self, publisher: str, key_id_str: str, public_key_b64: str) -> None:
-        """TOFU gate. Raises :class:`TrustError` on any inconsistency."""
+        """TOFU gate. Raises :class:`TrustError` on any inconsistency.
+
+        Once any key/publisher has been pinned explicitly, the store is locked:
+        unknown keys and publishers are refused rather than silently trusted.
+        """
         actual = key_id(public_key_b64)
         if key_id_str and key_id_str != actual:
             raise TrustError("key id does not match public key")
+        if self._locked:
+            if self._keys.get(actual) != public_key_b64:
+                raise TrustError("key is not in the locked trust store")
+            if not publisher:
+                raise TrustError("publisher name required by locked trust store")
+            if self._publishers.get(publisher) != actual:
+                raise TrustError(
+                    f"publisher {publisher!r} is not pinned to this key")
+            return
         pinned_pub = self._keys.get(actual)
         if pinned_pub is not None and pinned_pub != public_key_b64:
             raise TrustError("key id pins a different public key")

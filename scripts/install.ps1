@@ -132,11 +132,24 @@ function Fetch-Release {
 
         # Expand-Archive cannot read .tar.gz on Windows PowerShell 5.1, so use Python's
         # tarfile. The 'data' filter (3.12+) rejects absolute paths and '..' traversal.
+        # Validate members ourselves on every supported Python (3.10+): the
+        # 'data' filter only exists on 3.12+, and the legacy extractall is
+        # vulnerable to absolute paths, '..' traversal and unsafe links.
         $extractCode = @"
-import sys, tarfile
-t = tarfile.open(sys.argv[1])
-kwargs = {'filter': 'data'} if sys.version_info >= (3, 12) else {}
-t.extractall(sys.argv[2], **kwargs)
+import os, sys, tarfile
+archive, dest = sys.argv[1], sys.argv[2]
+root = os.path.realpath(dest)
+with tarfile.open(archive) as tf:
+    for m in tf.getmembers():
+        name = m.name.replace('\\', '/')
+        parts = [p for p in name.split('/') if p not in ('', '.')]
+        target = os.path.realpath(os.path.join(root, *parts))
+        if (not parts or '..' in parts or os.path.isabs(name)
+                or m.issym() or m.islnk() or not (m.isfile() or m.isdir())
+                or os.path.commonpath([root, target]) != root):
+            raise SystemExit('unsafe archive member: ' + m.name)
+    kwargs = {'filter': 'data'} if sys.version_info >= (3, 12) else {}
+    tf.extractall(dest, **kwargs)
 "@
         $pyArgs = @()
         if ($pyPrefix) { $pyArgs += $pyPrefix }

@@ -751,7 +751,7 @@ class TestEnvironmentAndFrozen(Base):
         m.save(self.proj)
         lock = Lockfile()
         lock.packages["lang:foo"] = LockEntry(
-            name="foo", version=SemVer(1, 0, 0), kind="lang", source="", checksum="")
+            name="foo", version=SemVer(1, 0, 0), kind="lang", source="", checksum="c")
         lock.save(self.proj)
         loaded = Lockfile.load(self.proj)
         self.assertEqual(install._frozen_problems(self.proj, m, loaded), [])
@@ -790,7 +790,7 @@ class TestEnvironmentAndFrozen(Base):
 
         lock = Lockfile()
         lock.packages["lang:foo"] = LockEntry(
-            name="foo", version=SemVer(1, 0, 0), kind="lang", source="", checksum="")
+            name="foo", version=SemVer(1, 0, 0), kind="lang", source="", checksum="c")
         lock.save(self.proj)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             plan = install._frozen_plan(self.proj, m, False)

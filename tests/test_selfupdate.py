@@ -119,7 +119,8 @@ class TestDoSelfUpdate(unittest.TestCase):
             reg = _registry(Path(td) / "registry.json", {
                 "novium_upm": {"9999.0.0": {"sha256": "z"}},
             })
-            with mock.patch.object(selfupdate.subprocess, "run",
+            with mock.patch.dict(os.environ, {"NOVIUM_SELF_UPDATE_LOCAL": "1"}), \
+                 mock.patch.object(selfupdate.subprocess, "run",
                                    return_value=mock.Mock(returncode=0)):
                 rc, out = _capture(
                     lambda: selfupdate.do_self_update(reg.as_uri()))
@@ -131,7 +132,8 @@ class TestDoSelfUpdate(unittest.TestCase):
             reg = _registry(Path(td) / "registry.json", {
                 "novium_upm": {"9999.0.0": {"sha256": "z"}},
             })
-            with mock.patch.object(selfupdate.subprocess, "run",
+            with mock.patch.dict(os.environ, {"NOVIUM_SELF_UPDATE_LOCAL": "1"}), \
+                 mock.patch.object(selfupdate.subprocess, "run",
                                    side_effect=RuntimeError("boom")):
                 rc, out = _capture(
                     lambda: selfupdate.do_self_update(reg.as_uri()))

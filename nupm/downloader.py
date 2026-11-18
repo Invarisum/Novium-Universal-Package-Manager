@@ -122,6 +122,31 @@ def guess_filename(url: str) -> str:
     return name
 
 
+class _SafeRedirect(urllib.request.HTTPRedirectHandler):
+    """Strip credentials when a request is redirected to another host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        for attribute in ("headers", "unredirected_hdrs"):
+            store = getattr(req, attribute, None)
+            if isinstance(store, dict):
+                for key in list(store):
+                    if key.lower() in ("authorization", "proxy-authorization"):
+                        store.pop(key, None)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_SAFE_OPENER = urllib.request.build_opener(_SafeRedirect())
+
+
+def _open(req, timeout: float):
+    """Use the safe opener only when credentials are present on the request."""
+    headers = getattr(req, "headers", None) or {}
+    if any(str(key).lower() in ("authorization", "proxy-authorization")
+           for key in headers):
+        return _SAFE_OPENER.open(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
 def _scheme(url: str) -> str:
     scheme = urllib.parse.urlparse(url).scheme.lower()
     if len(scheme) == 1:  # Windows drive letter ("C:\..."), not a scheme
@@ -307,7 +332,7 @@ def download_parallel(
         req_headers = dict(headers or {})
         req_headers.update({"User-Agent": USER_AGENT})
         req = urllib.request.Request(url, method="HEAD", headers=req_headers)
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _open(req, timeout) as resp:
             declared = resp.headers.get("Content-Length")
             if declared is not None and declared.isdigit():
                 total = int(declared)
@@ -340,7 +365,7 @@ def download_parallel(
                                    "Range": f"bytes={start}-{end}"}
                     req_headers.update(headers or {})
                     req = urllib.request.Request(url, headers=req_headers)
-                    with urllib.request.urlopen(req, timeout=timeout) as resp, open(part, "wb") as dst:
+                    with _open(req, timeout) as resp, open(part, "wb") as dst:
                         while True:
                             c = resp.read(CHUNK_SIZE)
                             if not c:
@@ -361,23 +386,31 @@ def download_parallel(
         # Concatenate in order, streaming (never holds the whole file in RAM).
         h = hashlib.new(algorithm)
         written = 0
-        with open(destination, "wb") as dst:
-            for part in parts:
-                with open(part, "rb") as src:
-                    while c := src.read(CHUNK_SIZE):
-                        dst.write(c)
-                        h.update(c)
-                        written += len(c)
-                        if written > cap:
-                            raise DownloadError(f"{url}: download exceeded cap {cap} bytes")
+        # Publish atomically: verify the assembled file before it appears at the
+        # final destination, so a concurrent process never sees a partial file.
+        assembled = tmp_dir / "assembled"
+        try:
+            with open(assembled, "wb") as dst:
+                for part in parts:
+                    with open(part, "rb") as src:
+                        while c := src.read(CHUNK_SIZE):
+                            dst.write(c)
+                            h.update(c)
+                            written += len(c)
+                            if written > cap:
+                                raise DownloadError(
+                                    f"{url}: download exceeded cap {cap} bytes")
 
-        if expected_hash:
-            expected = expected_hash.strip().lower()
-            if h.hexdigest().lower() != expected:
-                destination.unlink(missing_ok=True)
-                raise ChecksumMismatch(
-                    f"checksum verification failed ({algorithm}) for {url}\n"
-                    f"  expected: {expected}\n  actual:   {h.hexdigest()}")
+            if expected_hash:
+                expected = expected_hash.strip().lower()
+                if h.hexdigest().lower() != expected:
+                    raise ChecksumMismatch(
+                        f"checksum verification failed ({algorithm}) for {url}\n"
+                        f"  expected: {expected}\n  actual:   {h.hexdigest()}")
+            os.replace(assembled, destination)
+        except Exception:
+            assembled.unlink(missing_ok=True)
+            raise
 
         return DownloadResult(url, destination, written, h.hexdigest(), algorithm)
     finally:
@@ -436,7 +469,7 @@ def _download_http(url: str, destination: Path, algorithm: str, cap: int,
 
         try:
             req = urllib.request.Request(url, headers=req_headers)
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with _open(req, timeout) as resp:
                 status = getattr(resp, "status", None) or resp.getcode()
                 if resumed_from and status != 206:
                     # Range ignored, or ``If-Range`` told the server our copy is
@@ -551,7 +584,7 @@ def download_to_stream(url: str, stream: Any = None, *,
         req_headers = {"User-Agent": USER_AGENT}
         req_headers.update(headers or {})
         req = urllib.request.Request(url, headers=req_headers)
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _open(req, timeout) as resp:
             return _copy(resp)
 
     raise DownloadError(f"Unsupported URL scheme: {scheme!r}")
@@ -595,7 +628,7 @@ def read_bytes(
         req_headers.update(headers or {})
         try:
             req = urllib.request.Request(url, headers=req_headers)
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with _open(req, timeout) as resp:
                 declared = resp.headers.get("Content-Length")
                 if declared is not None and declared.isdigit() and int(declared) > cap:
                     raise DownloadError(

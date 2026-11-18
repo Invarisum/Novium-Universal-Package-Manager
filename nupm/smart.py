@@ -302,18 +302,27 @@ def ensure_nupm_launcher() -> str:
     if not argv:
         return ""
     try:
+        import stat
+
         from .cache import PackageCache
+        from .guard import harden_permissions
+
         bindir = PackageCache.default_cache_root().parent / "bin"
         bindir.mkdir(parents=True, exist_ok=True)
+        if os.name != "nt" and bindir.stat().st_mode & stat.S_IWOTH:
+            return ""  # a world-writable bin dir would let anyone hijack nupm
+        harden_permissions(bindir)
     except OSError:
         return ""
     try:
+        from .guard import harden_permissions
         if os.name == "nt":
             body = "@echo off\r\n" + " ".join(f'"{a}"' for a in argv) + " %*\r\n"
             for name in ("nupm.cmd", "nupm.bat"):
                 shim = bindir / name
                 if not shim.is_file():
                     shim.write_text(body, encoding="utf-8")
+                    harden_permissions(shim)
         else:
             import shlex
             body = ("#!/bin/sh\nexec "
@@ -322,6 +331,7 @@ def ensure_nupm_launcher() -> str:
             if not shim.is_file():
                 shim.write_text(body, encoding="utf-8")
                 shim.chmod(0o755)
+                harden_permissions(shim)
     except OSError:
         return ""
     return str(bindir)
@@ -380,6 +390,10 @@ def quote_args(args: list[str]) -> str:
         if "\x00" in s or "\n" in s or "\r" in s:
             raise ValueError("argument contains NUL or newline")
         if os.name == "nt":
+            # cmd.exe expands %VAR% and !VAR! even inside double quotes, so
+            # those characters cannot be safely passed through shell=True.
+            if "%" in s or "!" in s:
+                raise ValueError("argument contains cmd.exe expansion characters")
             parts.append('"' + s.replace('"', '""') + '"')
         else:
             import shlex
