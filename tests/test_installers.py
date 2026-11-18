@@ -41,6 +41,24 @@ class TestInstallerContents(unittest.TestCase):
         self.assertIn("date_time", text)
 
 
+class TestWorkflowContents(unittest.TestCase):
+    def test_ci_workflow_guards(self):
+        text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        for required in ("cancel-in-progress: true", "timeout-minutes: 30",
+                         'pip install -e ".[dev,signing]"',
+                         "pre-commit validate-config", "shell: bash",
+                         "--fail-under=92", "Bundled offline registry",
+                         "Smoke-test installed launchers"):
+            self.assertIn(required, text)
+        self.assertNotIn('pip install -e ".[signing]"', text)
+
+    def test_release_workflow_has_single_release_action(self):
+        text = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertEqual(text.count("softprops/action-gh-release@v2"), 1)
+        self.assertIn("Validate release version against pyproject", text)
+        self.assertIn("generate_release_notes: true", text)
+
+
 class TestInstallerSyntax(unittest.TestCase):
     @unittest.skipUnless(shutil.which("bash"), "bash not available")
     def test_posix_installer_parses(self):

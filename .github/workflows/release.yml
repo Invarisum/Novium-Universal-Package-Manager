@@ -7,6 +7,7 @@ on:
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -17,15 +18,22 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Determine release version
+      - name: Validate release version against pyproject
         id: version
         run: |
           TAG=${GITHUB_REF#refs/tags/}
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-          echo "version=${TAG#v}" >> $GITHUB_OUTPUT
+          VERSION=${TAG#v}
+          PY_VERSION=$(python -c "import tomllib, pathlib; print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version'])")
+          if [ "$VERSION" != "$PY_VERSION" ]; then
+            echo "::error::tag $TAG does not match pyproject version $PY_VERSION"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Create GitHub release
-        id: create_release
+      # One release action with all assets: repeated invocations used to
+      # overwrite the generated release notes/body.
+      - name: Create GitHub release and upload installers
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
@@ -33,15 +41,6 @@ jobs:
           generate_release_notes: true
           draft: false
           prerelease: false
-
-      - name: Upload install.sh
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          files: scripts/install.sh
-
-      - name: Upload install.ps1
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          files: scripts/install.ps1
+          files: |
+            scripts/install.sh
+            scripts/install.ps1

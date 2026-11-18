@@ -52,6 +52,12 @@ All notable changes to the Novium Universal Package Manager are documented here.
   a reachable legacy fallback, and `--pin` now resolves exact versions.
 - Test coverage raised from 78% to **94%** overall; 16 modules and the whole
   install engine reach 100% statements. The coverage floor is now 92%.
+- CI: the cleanup check now runs under bash on every OS (it failed on Windows),
+  dependencies come from one `.[dev,signing]` install, installer syntax is
+  validated, installed launchers are smoke-tested, the bundled registry is
+  verified, pre-commit config is validated, and jobs have timeouts plus
+  concurrency cancellation. Release creates one release with both installers
+  and rejects tags that disagree with `pyproject.toml`.
 
 ---
 
