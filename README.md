@@ -164,6 +164,27 @@ Both commands are available after the one-line install, or from a source
 checkout via `python novium.py` / `bin/novium` (runner) and
 `python novium-upm.py` / `bin/nupm` (NUPM).
 
+### Shell integration: `nupm shell init`
+
+Take control of the shims and the `NOVIUM_*` environment variables from your
+shell. PowerShell resolves functions ahead of executables, so the generated
+`nupm` / `novium` / `novium-upm` functions win over the installed shims:
+
+```bash
+nupm shell init powershell                       # print a profile snippet
+nupm shell init powershell --install             # append it to $PROFILE
+nupm shell init pwsh --env NOVIUM_TARGET=novium_n1 --install
+nupm shell init bash >> ~/.bashrc
+```
+
+The snippet sets the `$env:NOVIUM_*` values and adds `Novium-Env-List`,
+`Novium-Env-Set`, `Novium-Env-Clear`, `Novium-Path-Add` and `Novium-Which`
+helpers. With `--root DIR` (auto-detected from a source checkout) the shims
+route through `python novium.py` / `novium-upm.py`; otherwise they delegate to
+the real PATH shim. Remove it by deleting the block between the
+`>>> nupm shell init >>>` / `<<< nupm shell init <<<` markers. `$env:` itself
+cannot be shadowed by a function, so the snippet controls its contents instead.
+
 ---
 
 ## 4. Commands by category
@@ -260,6 +281,7 @@ Resolves + fetches into a temp directory, runs its entrypoint, leaves your proje
 |---------|---------|
 | `nupm self-update` / `up-self` | Update NUPM itself from a signed registry release |
 | `nupm completion <bash\|zsh\|powershell>` | Print a shell completion script |
+| `nupm shell init <powershell\|pwsh\|bash\|zsh>` | Print/install shim overrides + `NOVIUM_*` `$env:` setup |
 | `nupm doctor [--registry URL] [--repair]` | Cache, registry, toolchains, workspace diagnostics |
 | `nupm manifest [--path DIR] [--json]` | Validate/print the project manifest |
 | `nupm lock <verify\|hash\|show>` | Deterministic lockfile utilities |

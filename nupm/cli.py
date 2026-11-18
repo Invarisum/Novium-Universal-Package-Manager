@@ -63,6 +63,7 @@ from .commands import (
     cmd_search,
     cmd_self_update,
     cmd_serve,
+    cmd_shell,
     cmd_sign_index,
     cmd_stress,
     cmd_t,
@@ -79,6 +80,7 @@ from .commands import (
 )
 from .downloader import DEFAULT_TIMEOUT
 from .install import check_for_updates, execute_install, parse_package_spec
+from .shell import SHELLS
 from .troll import joke_command, random_joke, trollify
 
 __all__ = [
@@ -133,6 +135,7 @@ __all__ = [
     "cmd_search",
     "cmd_self_update",
     "cmd_serve",
+    "cmd_shell",
     "cmd_sign_index",
     "cmd_stress",
     "cmd_t",
@@ -551,6 +554,25 @@ def build_parser() -> argparse.ArgumentParser:
         help="Arguments forwarded to the family CLI (e.g. `i runtime`)",
     )
     p_novium.set_defaults(func=cmd_novium)
+
+    # shell: generate/install a snippet that controls shims and $env vars
+    p_shell = subparsers.add_parser(
+        "shell", help="Generate/install a shell init for Novium shims and env vars",
+    )
+    p_shell.add_argument("action", choices=["init"], help="init")
+    p_shell.add_argument("shell", choices=SHELLS,
+                         help="powershell | pwsh | bash | zsh")
+    p_shell.add_argument("--root", default="", metavar="DIR",
+                         help="Source checkout to route shims to (default: discover)")
+    p_shell.add_argument("--python", default="python", metavar="EXE",
+                         help="Python interpreter used by checkout shims (default: python)")
+    p_shell.add_argument("--env", action="append", default=[], metavar="NAME=VALUE",
+                         help="Set a NOVIUM_* env var in the snippet (repeatable)")
+    p_shell.add_argument("--install", action="store_true",
+                         help="Append to the shell profile instead of printing")
+    p_shell.add_argument("--profile", default="", metavar="FILE",
+                         help="Profile file for --install (default: per-user shell profile)")
+    p_shell.set_defaults(func=cmd_shell)
 
     # serve
     p_serve = subparsers.add_parser("serve", help="Start local HTTP package registry")

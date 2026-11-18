@@ -2952,6 +2952,32 @@ def _resolve_workspace_member(software: str) -> Path | None:
     return None
 
 
+def cmd_shell(args: argparse.Namespace) -> int:
+    """Generate or install a shell init that controls Novium shims and env vars."""
+    from .shell import default_profile, install, render, resolve_root
+
+    shell = args.shell
+    if args.action != "init":
+        print(f"nupm shell: unknown action '{args.action}'", file=sys.stderr)
+        return 2
+    try:
+        root = resolve_root(args.root)
+        snippet = render(shell, envs=args.env, root=root, python=args.python)
+    except ValueError as exc:
+        print(f"nupm shell: {exc}", file=sys.stderr)
+        return 2
+
+    if not args.install:
+        print(snippet, end="")
+        return 0
+
+    target = Path(args.profile) if args.profile else default_profile(shell)
+    path = install(snippet, target)
+    print(f"nupm: installed {shell} init in {path}")
+    print(f"nupm: restart the shell (or dot-source {path}) to apply it")
+    return 0
+
+
 def cmd_novium(args: argparse.Namespace) -> int:
     """Delegate ``nupm novium ...`` to the full family umbrella CLI.
 

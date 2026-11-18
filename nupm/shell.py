@@ -1,0 +1,244 @@
+"""Generate shell-init snippets that put Novium commands and env under control.
+
+PowerShell resolves commands as alias > function > cmdlet > external script >
+application. A function named ``nupm`` therefore wins over the ``nupm.exe`` /
+``nupm.ps1`` shim on PATH, which is how the generated snippet takes control.
+Environment variables cannot be shadowed the same way, so the snippet owns
+their *values* instead and exposes small helpers to list/set/clear them.
+
+Usage::
+
+    nupm shell init powershell                # print the snippet
+    nupm shell init powershell --install      # append it to $PROFILE
+    nupm shell init pwsh --env NOVIUM_TARGET=novium_n1 --install
+    nupm shell init bash >> ~/.bashrc
+"""
+from __future__ import annotations
+
+import os
+from collections.abc import Iterable
+from pathlib import Path
+
+SHELLS = ("powershell", "pwsh", "bash", "zsh")
+BEGIN = "# >>> nupm shell init >>>"
+END = "# <<< nupm shell init <<<"
+
+SHIMS = ("nupm", "novium", "novium-upm")
+
+#: Documented knobs, emitted as comments so users know what they can control.
+ENV_KNOBS = (
+    "NOVIUM_HOME",
+    "NOVIUM_CACHE_DIR",
+    "NOVIUM_RUNTIMES_DIR",
+    "NOVIUM_CONFIG",
+    "NOVIUM_REGISTRY",
+    "NOVIUM_TARGET",
+    "NOVIUM_PLATFORM",
+    "NOVIUM_OFFLINE",
+    "NOVIUM_FROZEN",
+    "NOVIUM_JOBS",
+    "NOVIUM_TROLL",
+    "NOVIUM_MAX_DOWNLOAD_BYTES",
+)
+
+
+def _ps_q(value: str) -> str:
+    """Single-quote a value for PowerShell (apostrophes are doubled)."""
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def _sh_q(value: str) -> str:
+    return "'" + str(value).replace("'", "'\\''") + "'"
+
+
+def discover_root(start: Path | None = None) -> Path | None:
+    """Find a source checkout (novium.py + novium-upm.py) near ``start``."""
+    current = (start or Path.cwd()).resolve()
+    for base in (current, *current.parents):
+        if (base / "novium.py").is_file() and (base / "novium-upm.py").is_file():
+            return base
+    return None
+
+
+def resolve_root(explicit: str = "") -> Path | None:
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    env = os.environ.get("NOVIUM_HOME", "").strip()
+    if env and Path(env).expanduser().is_dir():
+        return Path(env).expanduser().resolve()
+    return discover_root()
+
+
+def parse_env_assignment(item: str) -> tuple[str, str]:
+    """Parse ``NAME=VALUE`` (the first ``=`` splits; a bare NAME clears it)."""
+    name, sep, value = item.partition("=")
+    name = name.strip()
+    if not name:
+        raise ValueError(f"invalid --env assignment: {item!r}")
+    return name, value if sep else ""
+
+
+def _env_items(envs: Iterable[str], root: Path | None) -> list[tuple[str, str]]:
+    items: list[tuple[str, str]] = []
+    if root is not None:
+        items.append(("NOVIUM_HOME", str(root)))
+    for item in envs:
+        items.append(parse_env_assignment(item))
+    # Deduplicate, keeping the last value (later --env wins).
+    out: dict[str, str] = {}
+    for key, value in items:
+        out[key] = value
+    return list(out.items())
+
+
+def _header(shell: str, root: Path | None) -> list[str]:
+    mode = f"checkout {root}" if root else "installed PATH shims"
+    return [
+        BEGIN,
+        "# Managed by nupm - re-run `nupm shell init <shell>` after upgrades.",
+        f"# Mode: {mode}",
+        "# To remove: delete everything between the >>> / <<< markers.",
+        "",
+    ]
+
+
+def render_powershell(envs: Iterable[str] = (), root: Path | None = None,
+                      python: str = "python") -> str:
+    lines = _header("powershell", root)
+    lines += [
+        "# --- environment: the $env: knobs NUPM reads --------------------------",
+    ]
+    for key, value in _env_items(envs, root):
+        lines.append(f"$env:{key} = {_ps_q(value)}")
+    lines += [
+        "# Other supported knobs (uncomment to override):",
+        *[f"# $env:{name} = ''" for name in ENV_KNOBS],
+        "",
+        "function global:Novium-Env-List {",
+        "    Get-ChildItem Env:NOVIUM_* | Sort-Object Name | Format-Table -AutoSize",
+        "}",
+        "function global:Novium-Env-Set {",
+        "    param([Parameter(Mandatory=$true)][string]$Name,",
+        "          [Parameter(Mandatory=$true)][AllowEmptyString()][string]$Value)",
+        "    Set-Item -Path ('Env:' + $Name) -Value $Value",
+        "}",
+        "function global:Novium-Env-Clear {",
+        "    param([Parameter(Mandatory=$true)][string]$Name)",
+        "    Remove-Item -Path ('Env:' + $Name) -ErrorAction SilentlyContinue",
+        "}",
+        "function global:Novium-Path-Add {",
+        "    param([Parameter(Mandatory=$true)][string]$Dir)",
+        "    if ($env:Path -split ';' -notcontains $Dir) {",
+        "        $env:Path = $Dir + ';' + $env:Path",
+        "    }",
+        "}",
+        "function global:Novium-Which {",
+        "    param([string]$Name = 'nupm')",
+        "    Get-Command $Name -All | Format-Table Name, CommandType, Source -AutoSize",
+        "}",
+        "",
+        "# --- other PowerShell controls (uncomment to enable) -------------------",
+        "# $PSDefaultParameterValues['*:Encoding'] = 'utf8'",
+        "# Set-Alias -Name ll -Value Get-ChildItem -Force",
+        "# Remove-Item Alias:cd -Force   # un-shadow Set-Location",
+        "",
+        "# --- shim overrides: functions beat executables in PowerShell ----------",
+    ]
+
+    if root is not None:
+        entry = {"nupm": "novium-upm.py", "novium": "novium.py",
+                 "novium-upm": "novium-upm.py"}
+        for name, script in entry.items():
+            target = root / script
+            lines += [
+                f"function global:{name} {{",
+                f"    & {_ps_q(python)} {_ps_q(str(target))} @args",
+                "}",
+            ]
+    else:
+        for name in SHIMS:
+            lines += [
+                f"function global:{name} {{",
+                f"    $real = Get-Command {name} -All | Where-Object {{",
+                "        $_.CommandType -in @('Application','ExternalScript')",
+                "    } | Select-Object -First 1",
+                f"    if (-not $real) {{ Write-Error '{name}: no shim found on PATH'; return 1 }}",
+                "    & $real.Source @args",
+                "}",
+            ]
+
+    lines += ["", END]
+    return "\n".join(lines) + "\n"
+
+
+def render_posix(envs: Iterable[str] = (), root: Path | None = None,
+                 python: str = "python") -> str:
+    lines = _header("posix", root)
+    lines += ["# --- environment --------------------------------------------------------"]
+    for key, value in _env_items(envs, root):
+        lines.append(f"export {key}={_sh_q(value)}")
+    lines += [
+        "# Other supported knobs (uncomment to override):",
+        *[f"# export {name}=''" for name in ENV_KNOBS],
+        "",
+        "novium_env_list() { env | grep '^NOVIUM_' | sort; }",
+        "novium_env_set() { export \"$1=$2\"; }",
+        "novium_env_clear() { unset \"$1\"; }",
+        "novium_path_add() {",
+        "    case \":$PATH:\" in *\":$1:\"*) ;; *) PATH=\"$1:$PATH\"; export PATH ;; esac",
+        "}",
+        "",
+        "# --- shim overrides: shell functions beat PATH executables ------------",
+    ]
+    if root is not None:
+        entry = {"nupm": "novium-upm.py", "novium": "novium.py",
+                 "novium-upm": "novium-upm.py"}
+        for name, script in entry.items():
+            lines.append(f"{name}() {{ {_sh_q(python)} {_sh_q(str(root / script))} \"$@\"; }}")
+    else:
+        for name in SHIMS:
+            lines.append(f"{name}() {{ command {name} \"$@\"; }}")
+    lines += ["", END]
+    return "\n".join(lines) + "\n"
+
+
+def render(shell: str, envs: Iterable[str] = (), root: Path | None = None,
+           python: str = "python") -> str:
+    shell = shell.strip().lower()
+    if shell in ("powershell", "pwsh"):
+        return render_powershell(envs, root, python)
+    if shell in ("bash", "zsh"):
+        return render_posix(envs, root, python)
+    raise ValueError(f"unsupported shell {shell!r}; choose from: {', '.join(SHELLS)}")
+
+
+def default_profile(shell: str) -> Path:
+    """Default per-user profile path for the given shell."""
+    shell = shell.strip().lower()
+    home = Path.home()
+    if shell == "pwsh":
+        return home / "Documents" / "PowerShell" / "Microsoft.PowerShell_profile.ps1"
+    if shell == "powershell":
+        return home / "Documents" / "WindowsPowerShell" / "profile.ps1"
+    if shell == "zsh":
+        return home / ".zshrc"
+    return home / ".bashrc"
+
+
+def install(snippet: str, profile: Path) -> Path:
+    """Insert/replace the managed block in ``profile`` and return its path."""
+    profile = profile.expanduser()
+    existing = profile.read_text(encoding="utf-8") if profile.is_file() else ""
+    if BEGIN in existing and END in existing:
+        before, rest = existing.split(BEGIN, 1)
+        _, after = rest.split(END, 1)
+        existing = before.rstrip("\n") + "\n" + after.lstrip("\n")
+    profile.parent.mkdir(parents=True, exist_ok=True)
+    if existing.strip():
+        existing = existing.rstrip("\n") + "\n\n"
+    profile.write_text(existing + snippet, encoding="utf-8")
+    return profile
+
+
+__all__ = ["BEGIN", "END", "SHELLS", "default_profile", "discover_root", "install",
+           "parse_env_assignment", "render", "resolve_root"]
