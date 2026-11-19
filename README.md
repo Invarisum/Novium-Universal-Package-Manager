@@ -62,10 +62,12 @@ git clone), installs NUPM under `~/.novium/nupm` (POSIX) or
 
 ```bash
 nupm --version
+nupm quickstart          # friendly first-run check: manifest, tools, next steps
 nupm init my-app --kind lang
 ```
 
-**Only prerequisite:** Python 3.10+ on PATH (the installers locate it automatically).
+**Prerequisite:** Python 3.10+ for the script installers (located automatically).
+The Windows `nupm-setup.exe` bundles its own Python — no prerequisite.
 
 ### From source checkout
 
@@ -221,9 +223,47 @@ never installs or upgrades external tools silently. The same commands are
 available as `nupm novium software ...` / `novium software ...` and
 `nupm novium toolchain ...` / `novium toolchain ...`. See `docs/SOFTWARE.md`.
 
+### Sharing files on the local network
+
+`nupm share` is a small stdlib HTTP peer, bound to loopback unless you opt in
+to a LAN address:
+
+```bash
+nupm share serve --dir ./dist --host 0.0.0.0 --port 8901 --token secret --allow-upload
+nupm share list 192.168.1.20:8901 --token secret
+nupm share pull 192.168.1.20:8901 model.gguf -o ./models --sha256 <digest>
+nupm share push 192.168.1.20:8901 ./my-file.bin --token secret
+```
+
+Names are validated against traversal/symlink escapes, the token is compared in
+constant time, uploads are size-capped, and transfers are atomic. For moving a
+project's dependencies between machines, `nupm cache share` creates a bundle
+restorable with `nupm cache import <archive>`.
+
 ---
 
-## 4. Commands by category
+## 4. Everyday options
+
+These global flags work on every command and are inherited by nested
+`novium`/`nupm novium` dispatch:
+
+| Flag | Environment | Effect |
+|------|-------------|--------|
+| `--quiet` | `NOVIUM_QUIET=1` | Only essential output |
+| `--json` | `NOVIUM_JSON=1` | Machine-readable output where supported |
+| `--yes`, `-y` | `NOVIUM_YES=1` | Accept confirmation prompts |
+| `--non-interactive` | `NOVIUM_NON_INTERACTIVE=1` | Never prompt; decline safely |
+| `--verbose` | `NOVIUM_VERBOSE=1` | Include tracebacks/context |
+| `--explain` | `NOVIUM_EXPLAIN=1` | Include policy/audit context |
+| — | `NOVIUM_AGENT=1` | Preset: quiet + json + non-interactive |
+
+Failures end with one actionable `Try: <command>` line. Large downloads show
+throttled progress with a real ETA; tiny files and quiet/JSON mode stay silent.
+See `docs/UX.md` and `docs/JSON_SCHEMA.md`.
+
+---
+
+## 5. Commands by category
 
 ### Dependencies & install
 
@@ -239,6 +279,7 @@ available as `nupm novium software ...` / `novium software ...` and
 | `nupm upgrade` | Alias for `update` |
 | `nupm reinstall` | Force re-download/re-install all locked packages, bypassing cache |
 | `nupm install --target NAME` | Select target-specific artifacts (e.g. `novium_n1`), falling back to universal ones; recorded in the lockfile |
+| `nupm i --estimate` / `nupm install --estimate` | Preview the resolution plan, archive sizes and a rough download time (changes nothing) |
 
 ### Local file & cloud source tracking (live sync)
 
@@ -268,7 +309,7 @@ Resolves + fetches into a temp directory, runs its entrypoint, leaves your proje
 | `nupm config [get\|set\|list] <key> [value]` | Manage configuration values |
 | `nupm export [--out FILE] [--dry-run] [--json]` | Export manifest + lockfile + locked packages to a tarball |
 | `nupm import <archive> [--dry-run] [--json]` | Restore a project export tarball + run install |
-| `nupm cache [list\|clean\|verify\|objects\|gc\|export\|import]` | Manage the global package cache |
+| `nupm cache [list\|clean\|verify\|objects\|gc\|du\|share\|export\|import]` | Manage the global package cache (`du` = disk usage, `share` = project bundle) |
 | `nupm clean [--all] [--software NAME]` | Remove project `.novium/` artifacts |
 
 ### Git cooperation
@@ -288,7 +329,7 @@ Resolves + fetches into a temp directory, runs its entrypoint, leaves your proje
 | `nupm why <pkg>` | Explain why a package is present |
 | `nupm why-not <name>@<version>` | Explain whether a version is installable under the current constraints |
 | `nupm info <pkg> [--registry URL]` | Show package details (cache/lockfile, or registry lookup) |
-| `nupm outdated [--workspace] [--json]` | Show newer versions matching each requirement |
+| `nupm outdated [--workspace] [--json] [--digest]` | Show newer versions matching each requirement; `--digest` prints grouped upgrade commands |
 | `nupm verify` | Verify installed packages vs. lockfile checksums |
 
 ### Registry & publishing
@@ -329,15 +370,18 @@ Relative package URLs in a custom index resolve against the index location.
 
 | Command | Purpose |
 |---------|---------|
-| `nupm self-update` / `up-self` | Update NUPM itself from a signed registry release |
+| `nupm self-update [--check]` / `up-self` | Check versions; reinstalling the local checkout requires `NOVIUM_SELF_UPDATE_LOCAL=1` |
 | `nupm completion <bash\|zsh\|powershell>` | Print a shell completion script |
 | `nupm shell init <powershell\|pwsh\|bash\|zsh>` | Print/install shim overrides + `NOVIUM_*` `$env:` setup |
-| `nupm doctor [--registry URL] [--repair]` | Cache, registry, toolchains, workspace diagnostics |
+| `nupm shell prompt [--theme plain\|compact\|color\|minimal]` | Compact one-line status for shell prompts |
+| `nupm quickstart` | Friendly first-run check |
+| `nupm explain [command] [--json]` | Policy, audit history and tool context (or deep-dive a failed command) |
+| `nupm doctor [--registry URL] [--repair] [--fix]` | Diagnostics; `--fix` applies safe repairs in one shot |
 | `nupm manifest [--path DIR] [--json]` | Validate/print the project manifest |
 | `nupm lock <verify\|hash\|show>` | Deterministic lockfile utilities |
 | `nupm env <create\|show\|activate\|clean\|run>` | Isolated environment management |
 | `nupm vendor [--out DIR] [--dry-run] [--offline] [--json]` | Materialize locked tree into `./vendor` |
-| `nupm fetch \| download <url>...` | Generic checksum-verified downloader |
+| `nupm fetch \| download <url>... [--from FILE] [--background]` | Parallel checksum-verified downloader; manifest lines are `url [dest] [sha256]` |
 | `nupm stress [--tier quick\|standard\|ruthless\|apocalypse]` | Run the Universal Stress Framework |
 | `nupm ci \| check` | One-shot gate: sync→build→test→harden→lock→audit→sbom |
 | `nupm job <list\|status\|cancel>` | Background job management |
@@ -358,7 +402,7 @@ The `nupm novium` family CLI also accepts `outdated`, `ci` and `check` as per-me
 
 ---
 
-## 5. Configuration
+## 6. Configuration
 
 Config values resolve in priority order:
 1. CLI flags / environment variables
@@ -409,7 +453,7 @@ Opt in with `NOVIUM_TROLL=1|true|yes|on`. Error messages get a random dad joke a
 
 ---
 
-## 6. Universal manifest (`novium.json`)
+## 7. Universal manifest (`novium.json`)
 
 ```json
 {
@@ -447,7 +491,7 @@ Eight package domains are supported: `lang`, `cabi`, `model`, `dataset`, `crate`
 
 ---
 
-## 7. Supply chain & security
+## 8. Supply chain & security
 
 - **Deterministic lockfiles** — `contentHash` over pins only (no timestamp), host markers included; byte-reproducible by default
 - **Content-addressed cache** — package trees stored once under content hash, hardlinked into project stores
@@ -456,24 +500,28 @@ Eight package domains are supported: `lang`, `cabi`, `model`, `dataset`, `crate`
 - **Atomic writes** — manifests and lockfiles written via temp file + atomic replace
 - **SBOM** — CycloneDX 1.5 / SPDX 2.3, byte-reproducible, with `--diff` for CI drift detection
 - **License policy** — `--allow`/`--deny`/`--strict` gating, versioned policy files
+- **Locked TOFU trust** — explicit pins disable auto-pinning; `--require-signature` without a trust store fails closed
+- **Credential redaction** — tokens in errors/logs are masked; registry credentials only go to the configured host
+- **Audit log** — hash-chained `~/.novium/audit.log`; inspect with `nupm explain`
+- **Strict paths** — traversal/symlink guards on cache, imports, downloads and LAN sharing
 
 ---
 
-## 8. Testing & CI
+## 9. Testing & CI
 
 ```bash
-python -m unittest discover -s tests -v        # 434 unit tests
+python -m unittest discover -s tests -v        # 1,245 tests + 439 subtests
 python -m ruff check .                         # lint
 python -m mypy nupm                            # type check
 python novium-upm.py lock verify               # contentHash + checksums
 python novium-upm.py h --path .                # hardening gate (CRITICAL/HIGH fails)
 ```
 
-CI runs on every push via `.github/workflows/ci.yml` (Python 3.10–3.13 on Linux + Windows, coverage, hardening gate, lockfile integrity). Releases are cut by pushing a `v*` tag — `.github/workflows/release.yml` builds the GitHub release and attaches `install.sh` / `install.ps1`.
+CI runs on every push via `.github/workflows/ci.yml` (Python 3.10–3.13 on Linux + Windows, coverage, hardening gate, lockfile integrity, installer syntax checks). Releases are cut by pushing a `v*` tag — `.github/workflows/release.yml` builds the Windows EXEs and attaches `nupm-setup.exe`, `nupm.exe`, `novium.exe`, `install.sh` and `install.ps1`.
 
 ---
 
-## 9. Bootstrap installer (GitHub releases)
+## 10. Bootstrap installer (GitHub releases)
 
 Push a `v*` tag to create a release. The CI workflow builds the Windows EXEs on
 `windows-latest` and attaches:
@@ -495,7 +543,7 @@ nupm init my-app --kind lang
 
 ---
 
-## 10. Contributing
+## 11. Contributing
 
 1. Fork the repo, create a feature branch
 2. Make changes, add tests under `tests/`
