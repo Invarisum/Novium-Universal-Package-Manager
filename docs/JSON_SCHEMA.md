@@ -1,4 +1,4 @@
-# Machine-readable output & exit codes (v1.1)
+# Machine-readable output & exit codes (v1.2)
 
 NUPM is scriptable. Use `--json` on supported commands (or the global
 `--json` flag as a convenience) and check the exit code.

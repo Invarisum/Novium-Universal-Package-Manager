@@ -1,4 +1,4 @@
-# Software accounting, recommendations & toolchain coordination (v1.1)
+# Software accounting, recommendations & toolchain coordination (v1.2)
 
 NUPM is the package manager for the Novium stack, but most projects also use
 cmake, gcc, ninja, cargo, pip, uv, go and apt. This subsystem makes those tools

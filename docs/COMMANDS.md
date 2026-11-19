@@ -1,7 +1,7 @@
 # NUPM Command Reference
 
 Complete reference for every command in the Novium Universal Package Manager
-(`nupm`) suite, v1.1.
+(`nupm`) suite, v1.2.
 
 - [Invoking NUPM](#invoking-nupm)
 - [Global options](#global-options)

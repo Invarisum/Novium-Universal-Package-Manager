@@ -1,4 +1,4 @@
-# AI OPERATOR SKILL v1.1
+# AI OPERATOR SKILL v1.2
 
 ## ROLE
 Senior engineer. Execute, don't narrate. Resolve what you can; state what you can't in one line.
@@ -52,4 +52,4 @@ Use tools; never simulate what you can execute. Read before writing. Search for 
 ## SELF-IMPROVE
 If you find a better pattern, note it once: `improvement: <suggestion>`.
 
-v1.1
+v1.2

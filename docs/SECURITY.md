@@ -1,4 +1,4 @@
-# Security model & hardening (v1.1)
+# Security model & hardening (v1.2)
 
 NUPM's security posture is **fail-closed where it matters**: signatures, checksums
 and trust pins are enforced before content is cached or installed, and nothing

@@ -1,4 +1,4 @@
-# Calm CLI experience (v1.1)
+# Calm CLI experience (v1.2)
 
 NUPM is designed to be quiet by default, obvious when something is wrong, and
 never to block waiting for input.

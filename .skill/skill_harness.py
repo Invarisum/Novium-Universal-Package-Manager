@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-SKILL HARNESS v1.1
+SKILL HARNESS v1.2
 Measures what a system-prompt skill actually changes in an LLM, in the three
 currencies that matter: context cost, output tokens, and behavioral compliance.
 
@@ -587,7 +587,7 @@ def run_suite(client, suite, skill: str, cfg: dict, verbose: bool) -> list:
     total = len(suite)
 
     print(f"\n{'═' * 72}")
-    print(f"  SKILL HARNESS v1.1  |  model: {getattr(client, 'model', '?')}  |  tests: {total}")
+    print(f"  SKILL HARNESS v1.2  |  model: {getattr(client, 'model', '?')}  |  tests: {total}")
     print(f"  skill:    {cfg['_skill_path']}  ({cfg['_skill_tokens']} tokens, {cfg['_skill_chars']} chars)")
     if ab:
         print(f"  baseline: {cfg.get('_baseline_source', 'empty')}  "

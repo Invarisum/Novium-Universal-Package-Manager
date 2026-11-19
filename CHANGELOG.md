@@ -2,6 +2,32 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
+## [1.2.0] — Calm, observable, shareable
+
+A productivity and trust release. NUPM now knows what software is installed,
+coordinates with the external toolchain, explains what it is doing, and shares
+files/packages across machines.
+
+### Added
+- Software accounting: global + per-project ledgers, tool detection, missing-tool
+  and upgrade recommendations, tool delegation and `.novium/toolchain/bin` shims.
+- Security hardening: policy, locked TOFU trust, host-scoped credentials,
+  redaction, strict path/symlink guards and a hash-chained audit log.
+- Calm UX: global quiet/json/yes/non-interactive/verbose/explain flags, agent
+  preset, progressive help, `quickstart`, `explain`, `doctor --fix`, prompt
+  themes, update digest, cache disk usage and install estimates.
+- Observability: elapsed summaries and real download ETA.
+- Multi-file fetch manifests with per-file checksums, ETA and batch summaries;
+  `fetch --background` queues via the job system.
+- LAN file sharing (`nupm share serve|list|pull|push`) and project-scoped
+  `nupm cache share` bundles.
+
+### Changed
+- Coverage floor raised from 78% to 92%; 16+ modules at 100%, install engine at
+  99% statements. Version metadata synchronized at 1.2.0.
+
+---
+
 ## [1.1.0] — Runner/builder split, shell control & offline registry
 
 ### Changed
