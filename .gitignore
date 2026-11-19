@@ -1,14 +1,27 @@
 # Python bytecode and caches
 __pycache__/
 *.py[cod]
+
 # Virtualenvs and packaging
 .venv/
 venv/
+env/
 dist/
+build/
+.eggs/
+*.egg
 *.egg-info/
-# Test and lint caches
+
+# Test, lint and type-check caches
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.hypothesis/
+.pytype/
+.tox/
+.nox/
+.ipynb_checkpoints/
+
 # Local package-manager state (installed packages, registries under test)
 .novium/
 # Per-project isolated environment (materialized on install: activate scripts)
@@ -17,28 +30,48 @@ dist/
 .novium/resolution-cache/
 # Per-project named bundles (auto-regenerated from bundle files)
 .novium/bundles/
+
 # Download staging artifacts from package fetches
 *.download
 *.download.part
 *.download.part.meta
+
 # Package archives
 *.nupkg
 # Exception: the bundled offline registry ships its sample archives.
 !registry/pkgs/*.nupkg
-# Editor and OS noise
-.vscode/
-.idea/
-.DS_Store
-Thumbs.db
-# Coverage data
+
+# Generated offline bundles / cache exports
+novium-share-*.tar.gz
+novium-cache-*.tar.gz
+share.tar.gz
+cache.tar.gz
+
+# Coverage / test reports
 .coverage
 .coverage.*
 htmlcov/
+coverage.xml
+junit*.xml
+
 # SBOM / diff scratch
 *.sbom.json
+
 # Local scratch output
 out.txt
 help.txt
+*.log
+*.tmp
+*.bak
+*.orig
+*.rej
+*.swp
+
+# Secrets / local env
+.env
+.env.*
+!.env.example
+
 # Documentation-only mirror (its own git repository)
 docs-ghost/
 
@@ -48,7 +81,14 @@ docs-ghost/
 .opencode/
 .windsurf/
 
+# Local tool state (per-user, not project)
+.freebuff/
+
 # Novium plugin build artifacts
 novium_pkg_plugin.cpp
 novium_pkg_plugin.dll
 
+# OS noise
+.DS_Store
+Thumbs.db
+Desktop.ini
