@@ -27,6 +27,26 @@ These flags are scoped to one command; nested dispatch (the family CLI and
 standalone `novium`) inherits them. See `docs/JSON_SCHEMA.md` for the exit-code
 and JSON contract.
 
+## Sharing files on the local network
+
+`nupm share` is a tiny stdlib HTTP peer (loopback by default — nothing leaves
+your machine unless you bind to a LAN address):
+
+```bash
+nupm share serve --dir ./dist --host 0.0.0.0 --port 8901 --token secret --allow-upload
+nupm share list 192.168.1.20:8901 --token secret
+nupm share pull 192.168.1.20:8901 model.gguf -o ./models --sha256 <digest>
+nupm share push 192.168.1.20:8901 ./my-file.bin --token secret
+```
+
+Names are validated against traversal/symlink escapes, the token is compared in
+constant time, uploads are size-capped, and transfers are atomic. Leave
+`--host` at `127.0.0.1` for purely local sharing.
+
+`nupm cache share` bundles the locked packages from the current project into a
+single `.tar.gz` you can hand to a colleague; they restore it with
+`nupm cache import <archive>`.
+
 ## More small helpers
 
 ```bash

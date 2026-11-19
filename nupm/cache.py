@@ -434,7 +434,8 @@ class PackageCache:
             for member in tar.getmembers():
                 parts = [p for p in member.name.replace("\\", "/").split("/")
                          if p not in ("", ".")]
-                if not parts or parts[0] not in ("packages", "objects") or ".." in parts:
+                allowed = ("packages", "objects", "share.json", "manifest.json")
+                if not parts or parts[0] not in allowed or ".." in parts:
                     raise ValueError(f"refusing unsafe archive member: {member.name}")
                 # Symlinks can escape the cache; hardlinks are legitimate in a
                 # content-addressed store but their target must also be confined.

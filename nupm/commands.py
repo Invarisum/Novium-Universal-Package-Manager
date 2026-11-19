@@ -1777,6 +1777,60 @@ def cmd_cache(args: argparse.Namespace) -> int:
         count = cache.clean(dry_run=getattr(args, "dry_run", False), all=getattr(args, "all", False))
         verb = "would clean" if getattr(args, "dry_run", False) else "cleaned"
         print(f"{verb.capitalize()} {count} item(s) from global cache.")
+    elif args.action == "share":
+        import tarfile as _tarfile
+
+        from .lockfile import Lockfile
+        from .platform_tag import host_platform
+
+        project = Path(getattr(args, "path", ".")).resolve()
+        lock = Lockfile.load(project)
+        if not lock or not lock.packages:
+            print("nupm cache share: no locked packages to bundle", file=sys.stderr)
+            return 1
+        default_out = project / f"nupm-share-{host_platform()}.tar.gz"
+        out = Path(getattr(args, "out", "") or default_out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="nupm-share-") as td:
+            stage = Path(td)
+            (stage / "packages").mkdir()
+            (stage / "objects").mkdir()
+            digests: set[str] = set()
+            for entry in lock.packages.values():
+                source = cache.package_path(entry.name, entry.version, entry.kind)
+                if not source.is_dir():
+                    continue
+                relative = Path("packages") / entry.kind / entry.name / str(entry.version)
+                target = stage / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(source, target, dirs_exist_ok=True)
+                meta_path = source / ".novium-package.json"
+                if meta_path.is_file():
+                    try:
+                        digest = str(json.loads(meta_path.read_text(encoding="utf-8"))
+                                     .get("contentHash", ""))
+                        if digest:
+                            digests.add(digest)
+                    except Exception:
+                        pass
+            for digest in sorted(digests):
+                obj = cache.content.object_path(digest)
+                if obj.is_dir():
+                    target = stage / "objects" / digest[:2] / digest
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copytree(obj, target, dirs_exist_ok=True)
+            (stage / "share.json").write_text(json.dumps({
+                "project": project.name,
+                "platform": host_platform(),
+                "packages": len(lock.packages),
+                "objects": len(digests),
+            }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            with _tarfile.open(out, "w:gz") as tar:
+                for child in sorted(stage.iterdir()):
+                    tar.add(child, arcname=child.name)
+        size = out.stat().st_size / (1024 * 1024)
+        print(f"shared bundle ({size:.2f} MiB, {len(lock.packages)} package(s)) -> {out}")
+        print("Import it elsewhere with: nupm cache import <archive>")
     elif args.action == "export":
         from .platform_tag import host_platform
 
@@ -2317,6 +2371,24 @@ def cmd_fetch(args: argparse.Namespace) -> int:
         print("nupm fetch: --checksum/--sha256 requires exactly one URL",
               file=sys.stderr)
         return 2
+
+    if getattr(args, "background", False):
+        from .jobs import create_job
+
+        if getattr(args, "stdout", False):
+            print("nupm fetch: --stdout cannot be used with --background",
+                  file=sys.stderr)
+            return 2
+        job_id = create_job("fetch", {
+            "urls": urls, "out": args.out or "", "from_file": manifest,
+            "checksum": args.checksum, "sha256": args.sha256, "algo": algo,
+            "jobs": args.jobs, "timeout": args.timeout,
+            "max_bytes": args.max_bytes, "no_resume": args.no_resume,
+            "json_out": bool(args.json),
+        })
+        print(f"nupm: queued fetch as job {job_id}")
+        ux.hint(f"nupm job status {job_id}")
+        return 0
 
     if args.stdout:
         if len(urls) != 1:
@@ -3246,12 +3318,85 @@ def _resolve_workspace_member(software: str) -> Path | None:
     return None
 
 
+def cmd_share(args: argparse.Namespace) -> int:
+    """Serve, list, pull and push files on the local network."""
+    from . import share, ux
+
+    token = args.token or os.environ.get("NOVIUM_SHARE_TOKEN", "")
+    action = args.action
+
+    if action == "serve":
+        root = Path(args.dir or ".").resolve()
+        if not root.is_dir():
+            print(f"nupm share: directory not found: {root}", file=sys.stderr)
+            return 2
+        print(f"nupm share: serving {root} on "
+              f"http://{args.host}:{args.port} "
+              f"(uploads: {'on' if args.allow_upload else 'off'})")
+        try:
+            share.start_server(root, host=args.host, port=args.port, token=token,
+                               allow_upload=bool(args.allow_upload))
+        except KeyboardInterrupt:
+            print("\nnupm share: stopped")
+        return 0
+
+    if not args.peer:
+        print(f"nupm share {action}: a peer host[:port] is required", file=sys.stderr)
+        return 2
+
+    if action == "list":
+        files = share.list_files(args.peer, token=token)
+        if args.json:
+            print(json.dumps(files, indent=2, sort_keys=True))
+            return 0
+        if not files:
+            print("No files shared by peer.")
+            return 0
+        print(f"Files on {args.peer}:")
+        for item in files:
+            size = ux.human_bytes(int(item.get("size", 0)))
+            print(f"  {item.get('name', '')}  ({size})")
+        ux.hint(f"nupm share pull {args.peer} <name>")
+        return 0
+
+    if not args.name:
+        print(f"nupm share {action}: a file name/path is required", file=sys.stderr)
+        return 2
+
+    if action == "pull":
+        name = args.name
+        directory = Path(args.out or ".").resolve()
+        destination = directory / Path(name).name
+        try:
+            path = share.pull_file(args.peer, name, destination, token=token,
+                                   expected_sha256=args.sha256)
+        except Exception as exc:
+            print(f"nupm share pull: {exc}", file=sys.stderr)
+            return 1
+        print(f"pulled {name} -> {path}")
+        return 0
+
+    # push
+    source = Path(args.name).resolve()
+    if not source.is_file():
+        print(f"nupm share push: file not found: {source}", file=sys.stderr)
+        return 2
+    try:
+        share.push_file(args.peer, source, token=token)
+    except Exception as exc:
+        print(f"nupm share push: {exc}", file=sys.stderr)
+        return 1
+    print(f"pushed {source.name} -> {args.peer}")
+    return 0
+
+
 def cmd_shell(args: argparse.Namespace) -> int:
     """Generate or install a shell init that controls Novium shims and env vars."""
     from .shell import default_profile, install, render, resolve_root
 
     if args.action == "prompt":
         from .runtime import get_active_runtime
+        from .shell import render_prompt
         from .smart import _load_manifest_dict, needs_sync
         from .software import recommend
 
@@ -3260,12 +3405,18 @@ def cmd_shell(args: argparse.Namespace) -> int:
         active = get_active_runtime()
         stale, _reason = needs_sync(project)
         recs = recommend(project, save=False)
-        parts = [str(manifest.get("name", project.name))]
-        parts.append(f"rt:{active.name}@{active.version}" if active else "rt:none")
-        parts.append("deps:stale" if stale else "deps:ok")
-        missing = len(recs["missing"])
-        parts.append(f"tools:{missing} missing" if missing else "tools:ok")
-        print(" | ".join(parts))
+        theme = (getattr(args, "theme", "") or os.environ.get("NOVIUM_PROMPT_THEME", "plain"))
+        try:
+            print(render_prompt(
+                str(manifest.get("name", project.name)),
+                f"{active.name}@{active.version}" if active else "none",
+                "stale" if stale else "ok",
+                f"{len(recs['missing'])} missing" if recs["missing"] else "ok",
+                theme, use_color=not getattr(args, "no_color", False),
+            ))
+        except ValueError as exc:
+            print(f"nupm shell: {exc}", file=sys.stderr)
+            return 2
         return 0
 
     shell = args.shell
@@ -3311,19 +3462,75 @@ def cmd_explain(args: argparse.Namespace) -> int:
     from .software import recommend
 
     project = Path(getattr(args, "path", ".")).resolve()
+    command_tokens = [str(t) for t in (getattr(args, "command", None) or [])]
+    json_out = bool(getattr(args, "json", False))
+    cleaned: list[str] = []
+    index = 0
+    while index < len(command_tokens):
+        token = command_tokens[index]
+        if token == "--json":
+            json_out = True
+        elif token == "--path" and index + 1 < len(command_tokens):
+            project = Path(command_tokens[index + 1]).resolve()
+            index += 1
+        elif token == "--":
+            cleaned.extend(command_tokens[index + 1:])
+            break
+        else:
+            cleaned.append(token)
+        index += 1
+
     ok, detail = verify_audit()
     policy = asdict(load_policy())
     recs = recommend(project, save=False)
-    data = {
+    data: dict[str, Any] = {
         "audit": {"ok": ok, "detail": detail, "path": str(audit_path())},
         "policy": policy,
         "recommendations": recs,
     }
-    if getattr(args, "json", False) or ux.flag("json"):
+    if cleaned:
+        from .lockfile import Lockfile
+        from .smart import _load_manifest_dict, needs_sync
+
+        command = cleaned[0]
+        events: list[dict[str, Any]] = []
+        try:
+            lines = [ln for ln in audit_path().read_text(encoding="utf-8").splitlines()
+                     if ln.strip()]
+            for line in lines[-200:]:
+                entry = json.loads(line)
+                if command in str(entry.get("event", "")):
+                    events.append(entry)
+        except Exception:
+            pass
+        manifest = _load_manifest_dict(project)
+        lock = Lockfile.load(project)
+        stale, reason = needs_sync(project)
+        data["command"] = {
+            "command": command,
+            "events": events[-5:],
+            "manifest": bool(manifest),
+            "locked_packages": len(lock.packages) if lock else 0,
+            "deps_stale": stale,
+            "deps_reason": reason,
+        }
+    if json_out or ux.flag("json"):
         print(_json.dumps(data, indent=2, sort_keys=True))
         return 0
     print(f"Security policy: {', '.join(f'{k}={v}' for k, v in sorted(policy.items()))}")
     print(f"Audit log: {audit_path()} ({detail})")
+    if "command" in data:
+        info = data["command"]
+        print(f"\nCommand: {info['command']}")
+        print(f"  manifest: {info['manifest']}, locked packages: {info['locked_packages']}")
+        print(f"  dependencies: {info['deps_reason']}")
+        if info["events"]:
+            print("  recent audit events:")
+            for event in info["events"]:
+                print(f"    - {event.get('event')} {event.get('data', {})}")
+        else:
+            print("  recent audit events: (none for this command)")
+        ux.hint(f"nupm doctor --fix   (then re-run: nupm {info['command']})")
     detected = ", ".join(sorted(recs["detected"])) or "(none)"
     print(f"Detected tools: {detected}")
     for item in recs["missing"]:

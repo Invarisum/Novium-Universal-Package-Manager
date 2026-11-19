@@ -67,6 +67,7 @@ from .commands import (
     cmd_search,
     cmd_self_update,
     cmd_serve,
+    cmd_share,
     cmd_shell,
     cmd_sign_index,
     cmd_software,
@@ -144,6 +145,7 @@ __all__ = [
     "cmd_search",
     "cmd_self_update",
     "cmd_serve",
+    "cmd_share",
     "cmd_shell",
     "cmd_sign_index",
     "cmd_software",
@@ -213,6 +215,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_quick.set_defaults(func=cmd_quickstart)
 
     p_explain = subparsers.add_parser("explain", help="Explain policy, audit history and tool recommendations")
+    p_explain.add_argument("command", nargs=argparse.REMAINDER,
+                           help="Optional failed command to explain")
     p_explain.add_argument("--path", default=".", help="Project directory (default: cwd)")
     p_explain.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
     p_explain.set_defaults(func=cmd_explain)
@@ -547,7 +551,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_cache = subparsers.add_parser("cache", help="Manage global package cache")
     p_cache.add_argument("action",
                          choices=["list", "clean", "verify", "objects", "gc", "du",
-                                  "export", "import"])
+                                  "share", "export", "import"])
+    p_cache.add_argument("--path", default=".", help="Project directory for `share`")
     p_cache.add_argument("--json", action="store_true", help="For `du`: machine-readable output")
     p_cache.add_argument("--top", type=int, default=10, help="For `du`: number of largest entries")
     p_cache.add_argument("--kind", help="Filter by kind")
@@ -621,6 +626,10 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_shell.add_argument("--root", default="", metavar="DIR",
                          help="Source checkout to route shims to (default: discover)")
     p_shell.add_argument("--path", default=".", help="Project directory for `prompt`")
+    p_shell.add_argument("--theme", default="", metavar="NAME",
+                         help="Prompt theme: plain | compact | color | minimal")
+    p_shell.add_argument("--no-color", action="store_true",
+                         help="Disable ANSI colors for the color prompt theme")
     p_shell.add_argument("--python", default="python", metavar="EXE",
                          help="Python interpreter used by checkout shims (default: python)")
     p_shell.add_argument("--env", action="append", default=[], metavar="NAME=VALUE",
@@ -784,8 +793,33 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                              help="Do not resume a partial <dest>.part download")
         p_fetch.add_argument("--stdout", action="store_true",
                              help="Stream to stdout (single URL)")
+        p_fetch.add_argument("--background", action="store_true",
+                             help="Queue the download as a background job")
         p_fetch.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
         p_fetch.set_defaults(func=cmd_fetch)
+
+    # share: LAN file sharing
+    p_share = subparsers.add_parser(
+        "share", help="Share files on the local network (loopback by default)",
+    )
+    p_share.add_argument("action", choices=["serve", "list", "pull", "push"],
+                         help="serve | list | pull | push")
+    p_share.add_argument("peer", nargs="?",
+                         help="Peer host[:port] for list/pull/push")
+    p_share.add_argument("name", nargs="?",
+                         help="File name (pull) or local path (push)")
+    p_share.add_argument("--dir", default=".", help="Directory to serve (default: cwd)")
+    p_share.add_argument("--host", default="127.0.0.1",
+                         help="Bind address for `serve` (default: loopback)")
+    p_share.add_argument("--port", type=int, default=8901, help="Port for `serve`")
+    p_share.add_argument("--token", default="",
+                         help="Shared token (or NOVIUM_SHARE_TOKEN)")
+    p_share.add_argument("--allow-upload", action="store_true",
+                         help="Accept uploads in `serve`")
+    p_share.add_argument("--out", default="", help="Destination directory for `pull`")
+    p_share.add_argument("--sha256", default="", help="Expected digest for `pull`")
+    p_share.add_argument("--json", action="store_true", help="Machine-readable output")
+    p_share.set_defaults(func=cmd_share)
 
     # fix: diagnose and auto-repair common broken states
     p_fix = subparsers.add_parser("fix", help="Diagnose and auto-repair common project issues")

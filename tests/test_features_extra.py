@@ -137,5 +137,98 @@ class TestEstimateAndQuickCommands(unittest.TestCase):
         self.assertIn("update(s) available", out.getvalue())
 
 
+class TestNewHelpers(unittest.TestCase):
+    def test_prompt_themes(self):
+        from nupm.shell import render_prompt
+
+        self.assertEqual(render_prompt("demo", "none", "stale", "ok", "minimal"), "demo!")
+        self.assertEqual(render_prompt("demo", "none", "ok", "ok", "minimal"), "demo")
+        self.assertIn("deps=stale", render_prompt("demo", "x", "stale", "ok", "compact"))
+        self.assertIn("rt:", render_prompt("demo", "x", "ok", "ok", "plain"))
+        with mock.patch.dict(os.environ, {"NO_COLOR": "1"}):
+            plain = render_prompt("demo", "x", "ok", "ok", "color")
+        self.assertNotIn("\033[", plain)
+
+    def test_explain_command_deep_dive(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = cli.main(["explain", "install", "--json"])
+        self.assertEqual(rc, 0)
+        data = json.loads(out.getvalue())
+        self.assertEqual(data["command"]["command"], "install")
+        self.assertIn("deps_reason", data["command"])
+
+    def test_fetch_background_queues_job(self):
+        with tempfile.TemporaryDirectory() as td:
+            source = Path(td) / "f.bin"
+            source.write_bytes(b"x")
+            with mock.patch("nupm.jobs.create_job", return_value="job-123") as create:
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    rc = cli.main(["fetch", source.as_uri(), "--background"])
+            self.assertEqual(rc, 0)
+            self.assertIn("job-123", out.getvalue())
+            self.assertEqual(create.call_args.args[0], "fetch")
+
+    def test_cache_share_bundle(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            project = root / "proj"
+            project.mkdir()
+            (project / "novium.json").write_text(json.dumps({
+                "name": "demo", "version": "1.0.0", "kind": "lang",
+                "dependencies": {"hello-novium": "^1.0.0"},
+            }), encoding="utf-8")
+            env = mock.patch.dict(
+                os.environ, {"NOVIUM_CACHE_DIR": str(root / "cache")})
+            env.start()
+            self.addCleanup(env.stop)
+            old = os.getcwd()
+            os.chdir(project)
+            self.addCleanup(os.chdir, old)
+            with contextlib.redirect_stdout(io.StringIO()):
+                cli.main(["--registry", str(REGISTRY), "install"])
+            bundle = root / "share.tar.gz"
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = cli.main(["cache", "share", "--path", str(project),
+                               "--out", str(bundle)])
+            self.assertEqual(rc, 0, out.getvalue())
+            self.assertTrue(bundle.is_file())
+            self.assertIn("shared bundle", out.getvalue())
+            os.chdir(old)  # leave the temp tree before TemporaryDirectory cleans it
+
+
+class TestShareCLI(unittest.TestCase):
+    def test_list_and_pull_through_cli(self):
+        from nupm import share
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "shared"
+            root.mkdir()
+            (root / "hello.txt").write_text("lan hello", encoding="utf-8")
+            server, thread, port = share._start_background(root, host="127.0.0.1", port=0)
+            try:
+                peer = f"127.0.0.1:{port}"
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    rc = cli.main(["share", "list", peer, "--json"])
+                self.assertEqual(rc, 0)
+                self.assertEqual(json.loads(out.getvalue())[0]["name"], "hello.txt")
+
+                dest = Path(td) / "downloaded"
+                dest.mkdir()
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    rc = cli.main(["share", "pull", peer, "hello.txt", "--out", str(dest)])
+                self.assertEqual(rc, 0)
+                self.assertEqual((dest / "hello.txt").read_text(encoding="utf-8"),
+                                 "lan hello")
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+
 if __name__ == "__main__":
     unittest.main()

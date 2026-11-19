@@ -248,5 +248,33 @@ def install(snippet: str, profile: Path) -> Path:
     return profile
 
 
-__all__ = ["BEGIN", "END", "SHELLS", "default_profile", "discover_root", "install",
-           "parse_env_assignment", "render", "resolve_root"]
+PROMPT_THEMES = ("plain", "compact", "color", "minimal")
+
+
+def render_prompt(name: str, runtime: str, deps: str, tools: str,
+                  theme: str = "plain", *, use_color: bool = True) -> str:
+    """Render a one-line shell prompt status in the requested theme."""
+    theme = theme.strip().lower()
+    if theme not in PROMPT_THEMES:
+        raise ValueError(
+            f"unknown prompt theme {theme!r}; choose from {', '.join(PROMPT_THEMES)}")
+    if theme == "minimal":
+        warning = "!" if deps == "stale" or tools != "ok" else ""
+        return f"{name}{warning}"
+    fields = [("rt", runtime), ("deps", deps), ("tools", tools)]
+    if theme == "compact":
+        return " ".join([name, *[f"{key}={value}" for key, value in fields]])
+    text = " | ".join([name, *[f"{key}:{value}" for key, value in fields]])
+    if theme == "color" and use_color and not os.environ.get("NO_COLOR"):
+        cyan, green, yellow, reset = "\033[36m", "\033[32m", "\033[33m", "\033[0m"
+        colored = name
+        for key, value in fields:
+            tone = yellow if value in ("stale", "none") or "missing" in value else green
+            colored += f" | {cyan}{key}:{reset}{tone}{value}{reset}"
+        return colored
+    return text
+
+
+__all__ = ["BEGIN", "END", "PROMPT_THEMES", "SHELLS", "default_profile",
+           "discover_root", "install", "parse_env_assignment", "render",
+           "render_prompt", "resolve_root"]

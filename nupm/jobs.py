@@ -185,6 +185,8 @@ def _worker_loop() -> None:
                 rc = _run_install_background(job_id, args)
             elif command == "vendor":
                 rc = _run_vendor_background(job_id, args)
+            elif command == "fetch":
+                rc = _run_fetch_background(job_id, args)
             elif command == "remove" or command == "uninstall":
                 rc = _run_remove_background(job_id, args)
             else:
@@ -275,6 +277,27 @@ def _run_install_background(job_id: str, args: dict[str, Any]) -> int:
         offline=args.get("offline", False),
         editable=args.get("editable", False),
     )
+
+
+def _run_fetch_background(job_id: str, args: dict[str, Any]) -> int:
+    import argparse
+
+    from .commands import cmd_fetch
+
+    ns = argparse.Namespace(
+        urls=list(args.get("urls") or []),
+        out=args.get("out", ""),
+        from_file=args.get("from_file", ""),
+        checksum=args.get("checksum", ""),
+        sha256=args.get("sha256", ""),
+        algo=args.get("algo", "sha256"),
+        jobs=int(args.get("jobs", 4)),
+        timeout=float(args.get("timeout", 30.0)),
+        max_bytes=int(args.get("max_bytes", 0)),
+        no_resume=bool(args.get("no_resume", False)),
+        stdout=False, background=False, json=bool(args.get("json_out", False)),
+    )
+    return cmd_fetch(ns)
 
 
 def _run_vendor_background(job_id: str, args: dict[str, Any]) -> int:

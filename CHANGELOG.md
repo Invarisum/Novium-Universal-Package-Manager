@@ -14,6 +14,12 @@ All notable changes to the Novium Universal Package Manager are documented here.
   commands. Declared tasks still take priority.
 
 ### Added
+- LAN file sharing: `nupm share serve|list|pull|push` (stdlib HTTP peer, loopback
+  by default, optional shared token, traversal-safe names, size-capped atomic
+  uploads/downloads) and `nupm cache share` project-scoped offline bundles.
+- Prompt themes (`nupm shell prompt --theme plain|compact|color|minimal`,
+  `NOVIUM_PROMPT_THEME`, `NO_COLOR`), deep `nupm explain <command>` with audit
+  timeline, and `nupm fetch --background` queued through the job system.
 - Multi-file fetch manifests: `nupm fetch --from urls.txt` (url, optional dest
   and per-file sha256), per-File ETA progress and an aggregate size/time summary.
 - `nupm i --estimate` previews the resolution plan, archive sizes (probed from
