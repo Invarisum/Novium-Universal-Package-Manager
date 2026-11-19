@@ -46,6 +46,17 @@ from .suggestions import candidate_names, prompt_install_correction, suggest_cor
 GLOBAL_OP_LOCK_PATH: Path | None = None
 
 
+def _install_summary(started: float, count: int, project_dir: Path) -> None:
+    """Print a calm, one-line timing summary (suppressed by --quiet)."""
+    try:
+        from .ux import note, seconds
+
+        note(f"nupm: installed {count} package(s) in {seconds(started)} "
+             f"-> {project_dir}")
+    except Exception:
+        pass
+
+
 def _audit_install(event: str, project_dir: Path, **fields: Any) -> None:
     """Record an install event in the tamper-evident audit log (best-effort)."""
     try:
@@ -887,7 +898,8 @@ def _node_artifact(node: ResolvedNode, allow_source: bool,
 
 def _download_with_retry(registry: PackageRegistry, url: str, dest: Path,
                          expected_sha256: str = "", signature: Any = None,
-                         retries: int = 3, delay: float = 0.25) -> Path:
+                         retries: int = 3, delay: float = 0.25,
+                         progress: Any = None) -> Path:
     """Download a package archive, retrying transient failures a few times.
 
     "ps acting up" (a flaky network/registry) should not abort an install of a
@@ -898,7 +910,8 @@ def _download_with_retry(registry: PackageRegistry, url: str, dest: Path,
     for attempt in range(1, retries + 1):
         try:
             return registry.download_package_to_file(
-                url, dest, expected_sha256=expected_sha256, signature=signature)
+                url, dest, expected_sha256=expected_sha256, signature=signature,
+                progress=progress)
         except Exception as exc:
             # Security failures are deterministic: retrying them only obscures
             # the real reason and wastes time.
@@ -1052,6 +1065,7 @@ def _execute_install_inner(
     skip_fast_path: bool = False,
     target: str = "",
 ) -> int:
+    started = time.monotonic()
     cfg = load_config()
     registry_url = config_str(cfg, "registry", "NOVIUM_REGISTRY", registry_url, "")
     allow_source = config_bool(cfg, "allow_source", "NOVIUM_ALLOW_SOURCE",
@@ -1280,6 +1294,7 @@ def _execute_install_inner(
                               "packages": []}, indent=2, sort_keys=True))
             return 0
         print(f"Successfully installed and locked {installed} package(s).")
+        _install_summary(started, installed, project_dir)
         _record_install_tools(project_dir)
         _audit_install("install.ok", project_dir, packages=installed)
         return 0
@@ -1313,6 +1328,7 @@ def _execute_install_inner(
                                 print(f"warning: could not materialize environment: {exc}",
                                       file=sys.stderr)
                         print(f"Successfully installed and locked {len(lock_candidate.packages)} package(s).")
+                        _install_summary(started, len(lock_candidate.packages), project_dir)
                         return 0
             except Exception:
                 pass  # fall through to normal resolution
@@ -1519,7 +1535,7 @@ def _execute_install_inner(
         return 0
 
     # DX #1: fetch every cache-miss archive in parallel before installing.
-    to_fetch: dict[str, tuple[str, str, Any]] = {}
+    to_fetch: dict[str, tuple[str, str, Any, str]] = {}
     if not offline:
         for node in plan.nodes:
             info = artifacts[node.key]
@@ -1529,7 +1545,8 @@ def _execute_install_inner(
             remote = (url.startswith("http://") or url.startswith("https://")
                       or url.endswith(".nupkg") or url.endswith(".zip"))
             if remote and not cache.has(node.name, node.version, node.kind):
-                to_fetch[node.key] = (url, info["sha256"], info.get("signature"))
+                to_fetch[node.key] = (url, info["sha256"], info.get("signature"),
+                                      node.name)
 
     if offline:
         missing = []
@@ -1551,18 +1568,24 @@ def _execute_install_inner(
         workers = max(1, min(jobs, len(to_fetch)))
         print(f"Fetching {len(to_fetch)} archive(s) in parallel (workers={workers})...")
 
-        def _fetch(item: tuple[str, tuple[str, str, Any]]) -> tuple[str, Any]:
-            key, (url, sha, sig) = item
+        def _fetch(item: tuple[str, tuple[str, str, Any, str]]) -> tuple[str, Any]:
+            key, (url, sha, sig, name) = item
+            from .ux import Progress
+
+            progress = Progress(name)
             try:
                 # Never put user-controlled package names in a path: derive a
                 # fixed-length digest instead (prevents .. / absolute traversal).
                 safe_name = hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
                 tmp_dest = cache.downloads_dir / f"{safe_name}.download"
                 path = _download_with_retry(
-                    registry, url, tmp_dest, expected_sha256=sha, signature=sig)
+                    registry, url, tmp_dest, expected_sha256=sha, signature=sig,
+                    progress=progress)
                 return key, path
             except Exception as exc:
                 return key, exc
+            finally:
+                progress.finish()
 
         fetch_errors: list[str] = []
         with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -1747,6 +1770,7 @@ def _execute_install_inner(
         except Exception:
             pass
 
+    _install_summary(started, len(plan.nodes), project_dir)
     _record_install_tools(project_dir)
     _audit_install("install.ok", project_dir, registry=registry_url or "")
     return 0

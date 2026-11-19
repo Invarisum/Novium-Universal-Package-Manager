@@ -243,6 +243,7 @@ class PackageRegistry:
         expected_sha256: str = "",
         signature: Any = None,
         jobs: int = 4,
+        progress: Any = None,
     ) -> Path:
         """Stream a package archive to ``dest`` on disk, verifying checksum and
         (optionally) Ed25519 signature fail-closed.
@@ -263,6 +264,7 @@ class PackageRegistry:
                 max_bytes=_max_download_bytes(),
                 headers=self._headers_for(url),
                 jobs=jobs,
+                progress=progress,
             )
         except _DownloadError as exc:
             raise RegistryError(str(exc)) from exc

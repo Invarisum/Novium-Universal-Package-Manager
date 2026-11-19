@@ -14,6 +14,9 @@ All notable changes to the Novium Universal Package Manager are documented here.
   commands. Declared tasks still take priority.
 
 ### Added
+- Timing feedback: one-line install/build elapsed summaries and throttled
+  download progress with a real ETA (from byte progress + `Content-Length`),
+  suppressed for tiny files and in `--quiet`/`--json` mode.
 - Calm UX: global `--quiet`, `--json`, `--yes`, `--non-interactive`, `--verbose`
   and `--explain` flags (plus the `NOVIUM_AGENT=1` preset), progressive help
   (`nupm help all`), `nupm quickstart`, `nupm explain`, self-update `--check`,

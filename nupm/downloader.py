@@ -372,7 +372,7 @@ def download_parallel(
                                 break
                             dst.write(c)
                             if progress:
-                                progress(len(c), None)
+                                progress(len(c), total)
                     return part
                 except Exception as exc:  # retry transient range failures
                     last_exc = exc

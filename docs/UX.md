@@ -27,6 +27,25 @@ These flags are scoped to one command; nested dispatch (the family CLI and
 standalone `novium`) inherits them. See `docs/JSON_SCHEMA.md` for the exit-code
 and JSON contract.
 
+## Timing feedback
+
+Installs and builds end with one calm summary line, e.g.:
+
+```
+nupm: installed 1 package(s) in 0.2s -> /path/to/project
+nupm b: build finished in 1.4s
+```
+
+Large downloads show throttled progress with a real ETA derived from the
+current transfer rate and `Content-Length`:
+
+```
+  novium-std-math: 42.3% (1.2MB/3.0MB, ~2.1s left)
+```
+
+Progress is suppressed for files under 1 MiB and under `--quiet`/`--json`, so
+small/offline installs stay silent.
+
 ## When something goes wrong
 
 Every human-facing failure ends with one actionable line:

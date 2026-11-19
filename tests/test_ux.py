@@ -67,6 +67,33 @@ class TestUXHelpers(unittest.TestCase):
             self.assertFalse(ux.confirm("Apply?"))
 
 
+class TestProgressAndTiming(unittest.TestCase):
+    def test_formatters(self):
+        self.assertEqual(ux.human_bytes(512), "512B")
+        self.assertEqual(ux.human_bytes(2048), "2.0KB")
+        self.assertEqual(ux.duration(1.25), "1.2s")
+        self.assertIn("m ", ux.duration(75))
+
+    def test_progress_eta_and_tiny_suppression(self):
+        err = io.StringIO()
+        big = ux.Progress("bigpkg", min_bytes=1 << 20)
+        with contextlib.redirect_stderr(err):
+            big(512, 2 << 20)
+            big(512, 2 << 20)
+            big.finish()
+        text = err.getvalue()
+        self.assertIn("%", text)
+        self.assertIn("left", text)
+        self.assertIn("bigpkg:", text)
+
+        err = io.StringIO()
+        tiny = ux.Progress("tinypkg")
+        with contextlib.redirect_stderr(err):
+            tiny(50, 50)
+            tiny.finish()
+        self.assertEqual(err.getvalue(), "")
+
+
 class TestProgressiveHelp(unittest.TestCase):
     def test_default_help_hides_specialist_commands(self):
         out = io.StringIO()

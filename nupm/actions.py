@@ -28,6 +28,18 @@ def _isolated_env(project_dir: Path, use_env: bool) -> dict[str, str] | None:
 
 def do_build(project_dir: Path, profile: str = "release", registry_url: str = "",
              no_sync: bool = False) -> int:
+    import time
+
+    started = time.monotonic()
+
+    def _summary() -> None:
+        try:
+            from .ux import note, seconds
+
+            note(f"nupm b: build finished in {seconds(started)}")
+        except Exception:
+            pass
+
     from .builders import ProjectBuilder
     from .smart import _run_shell, detect_run_plan, ensure_synced, stamp_lockfile
     if profile not in ("release", "debug"):
@@ -43,12 +55,14 @@ def do_build(project_dir: Path, profile: str = "release", registry_url: str = ""
         rc = _run_shell(plan["build_cmd"], project_dir)
         if rc == 0:
             stamp_lockfile(project_dir)
+            _summary()
         return rc
     res = ProjectBuilder.build(project_dir, profile=profile)
     print(res.output[-3000:] if res.output else ("ok (" + res.system + ")"))
     if res.success:
         stamp_lockfile(project_dir)
         print(f"nupm b: build ok [{res.system}]")
+        _summary()
         return 0
     print(f"nupm b: FAILED [{res.system}] rc={res.returncode}", file=sys.stderr)
     return res.returncode or 1
