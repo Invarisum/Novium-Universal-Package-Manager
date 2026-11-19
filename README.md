@@ -31,26 +31,34 @@
 
 ## 1. Quickstart
 
-### Install once (one-liner from GitHub releases)
+### Install once (from GitHub releases)
+
+Repo: `Invarisum/Novium-Universal-Package-Manager`. Every release attaches
+`install.sh`, `install.ps1`, and Windows executables.
 
 **Linux / macOS:**
 ```bash
-curl -fsSL https://github.com/novium/nupm/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.sh | bash
 ```
 
-**Windows (PowerShell):**
+**Windows — recommended: download and run `nupm-setup.exe` from the latest release.**
+It installs NUPM into `%LOCALAPPDATA%\Novium\NUPM`, places `nupm.exe` and
+`novium.exe` in `%LOCALAPPDATA%\Novium\bin`, adds that directory to your user
+PATH, and verifies the install. No PowerShell execution-policy changes needed.
+
+**Windows (PowerShell script alternative):**
 ```powershell
-iwr -useb https://github.com/novium/nupm/releases/latest/download/install.ps1 | iex
+iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.ps1 | iex
 ```
 > If PowerShell's execution policy blocks the script, run this first:
 > ```powershell
 > Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 > ```
 
-The installer downloads the latest release (falling back to a shallow git clone),
-installs NUPM under `~/.novium/nupm` (POSIX) or `%LOCALAPPDATA%\.novium\nupm` (Windows),
-and drops a `nupm` shim on `~/.local/bin` (POSIX) or `%LOCALAPPDATA%\novium\bin` (Windows).
-Add that bin directory to your PATH, then:
+The script installer downloads the latest release (falling back to a shallow
+git clone), installs NUPM under `~/.novium/nupm` (POSIX) or
+`%LOCALAPPDATA%\.novium\nupm` (Windows), and drops `nupm`/`novium` shims on
+`~/.local/bin` (POSIX) or `%LOCALAPPDATA%\novium\bin` (Windows). Then:
 
 ```bash
 nupm --version
@@ -467,12 +475,18 @@ CI runs on every push via `.github/workflows/ci.yml` (Python 3.10–3.13 on Linu
 
 ## 9. Bootstrap installer (GitHub releases)
 
-Push a `v*` tag to create a release. The release workflow uploads:
+Push a `v*` tag to create a release. The CI workflow builds the Windows EXEs on
+`windows-latest` and attaches:
 
-- `scripts/install.sh` — `curl -fsSL .../install.sh \| bash`
-- `scripts/install.ps1` — `iwr -useb .../install.ps1 \| iex`
+- `nupm-setup.exe` — self-installing Windows setup (recommended)
+- `nupm.exe`, `novium.exe` — standalone Windows binaries
+- `scripts/install.sh` — POSIX one-liner
+- `scripts/install.ps1` — PowerShell one-liner
 
-Each installer downloads the release tarball (git-clone fallback), installs under `~/.novium/nupm`, and puts `nupm` on PATH. After install:
+Build the EXEs locally with `python scripts/build_windows_installer.py`
+(Windows + `pip install pyinstaller`). Artifacts land in `dist/windows/`.
+Script installers download the release tarball (git-clone fallback), install
+under `~/.novium/nupm`, and put `nupm` on PATH. After install:
 
 ```bash
 nupm --version

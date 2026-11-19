@@ -40,6 +40,10 @@ files/packages across machines.
   commands. Declared tasks still take priority.
 
 ### Added
+- Windows release artifacts: `nupm-setup.exe` (self-installing, PATH-aware,
+  idempotent) plus standalone `nupm.exe` / `novium.exe`, built by PyInstaller in
+  CI and attached to every release. README install links now point at the real
+  repository.
 - LAN file sharing: `nupm share serve|list|pull|push` (stdlib HTTP peer, loopback
   by default, optional shared token, traversal-safe names, size-capped atomic
   uploads/downloads) and `nupm cache share` project-scoped offline bundles.

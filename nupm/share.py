@@ -160,6 +160,10 @@ class _ShareHandler(BaseHTTPRequestHandler):
             return True
         if _eq(self.headers.get(_TOKEN_HEADER, ""), token):
             return True
+        if self.command == "POST":
+            raw_length_default = self.headers.get("Content-Length", "0")
+            with contextlib.suppress(ValueError):
+                self._drain_body(int(raw_length_default))
         self._send_json(401, {"error": "unauthorized"})
         return False
 
@@ -186,6 +190,9 @@ class _ShareHandler(BaseHTTPRequestHandler):
         if urllib.parse.urlsplit(self.path).path == "/upload":
             self._serve_upload()
         else:
+            raw_length_default = self.headers.get("Content-Length", "0")
+            with contextlib.suppress(ValueError):
+                self._drain_body(int(raw_length_default))
             self._send_json(404, {"error": "not found"})
 
     def _dispatch(self, *, head: bool) -> None:
@@ -247,9 +254,24 @@ class _ShareHandler(BaseHTTPRequestHandler):
             while chunk := handle.read(_CHUNK):
                 self.wfile.write(chunk)
 
+    def _drain_body(self, limit: int) -> None:
+        """Read a bounded slice of the request body so error responses arrive."""
+        remaining = max(0, min(limit, 1 << 20))
+        while remaining > 0:
+            try:
+                chunk = self.rfile.read(min(remaining, _CHUNK))
+            except OSError:
+                return
+            if not chunk:
+                return
+            remaining -= len(chunk)
+
     def _serve_upload(self) -> None:
         config = self._config()
         if not config.allow_upload:
+            raw_length_default = self.headers.get("Content-Length", "0")
+            with contextlib.suppress(ValueError):
+                self._drain_body(int(raw_length_default))
             self._send_json(403, {"error": "uploads disabled"})
             return
         raw_length = self.headers.get("Content-Length")
@@ -264,18 +286,14 @@ class _ShareHandler(BaseHTTPRequestHandler):
         if not 0 <= length <= config.max_upload_bytes:
             # Drain a bounded slice of the body so the client can read the 413
             # instead of seeing a reset connection mid-upload.
-            remaining = min(length, 1 << 20)
-            while remaining > 0:
-                chunk = self.rfile.read(min(remaining, _CHUNK))
-                if not chunk:
-                    break
-                remaining -= len(chunk)
+            self._drain_body(length)
             self._send_json(413, {"error": "upload too large"})
             return
         name = self.headers.get(_NAME_HEADER, "")
         try:
             target = _resolve_name(config.root, name)
         except ValueError:
+            self._drain_body(length)
             self._send_json(400, {"error": "invalid file name"})
             return
 
