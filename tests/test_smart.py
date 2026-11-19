@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from nupm.cli import main
 from nupm.manifest import NoviumManifest
@@ -118,7 +119,8 @@ class TestTinyCommands(unittest.TestCase):
                 m = NoviumManifest(name="r-demo", version="1.0.0")
                 m.ecosystem = {"nupm": {"run": f"{_py()} -c \"print('tiny-r-ok')\""}}
                 m.save(p)
-                rc = main(["r", "--no-sync"])
+                with mock.patch.dict(os.environ, {"NOVIUM_TASK_POLICY": "always"}):
+                    rc = main(["r", "--no-sync"])
                 self.assertEqual(rc, 0)
             finally:
                 os.chdir(old)

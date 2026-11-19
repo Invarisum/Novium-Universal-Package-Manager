@@ -19,10 +19,13 @@ class _StopLoop(Exception):
 
 
 def _pop_from(items):
-    """Pop from a finite sequence; return None once exhausted (thread-safe)."""
+    """Pop from a finite sequence; only the main thread receives entries."""
     iterator = iter(items)
+    owner = threading.current_thread()
 
     def pop():
+        if threading.current_thread() is not owner:
+            return None
         try:
             return next(iterator)
         except StopIteration:

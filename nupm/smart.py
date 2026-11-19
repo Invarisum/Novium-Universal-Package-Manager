@@ -356,6 +356,24 @@ def _run_shell(cmd: str, cwd: Path, env: dict[str, str] | None = None) -> int:
     if len(cmd) > 4096:
         print(f"nupm: command too long ({len(cmd)} > 4096)", file=sys.stderr)
         return 2
+    # Trust gate: declared/auto-detected commands come from the project, so the
+    # user must explicitly trust them once (policy: ask|always|never).
+    try:
+        from . import ux
+        from .tasktrust import TaskDenied, check_task
+
+        if ux.in_session():
+            check_task(
+                cmd, cwd,
+                assume_yes=ux.flag("yes"),
+                non_interactive=ux.flag("non_interactive"),
+            )
+    except TaskDenied as exc:
+        print(f"nupm: task not trusted: {exc}", file=sys.stderr)
+        return 2
+    except Exception as exc:
+        print(f"nupm: task trust check failed: {exc}", file=sys.stderr)
+        return 2
     try:
         timeout = int(os.environ.get("NOVIUM_CMD_TIMEOUT", "600"))
     except ValueError:

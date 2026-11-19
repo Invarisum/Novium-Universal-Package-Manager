@@ -76,6 +76,27 @@ claim to download a verified artifact: reinstalling the local checkout requires
 behaviour (silently `pip install -e` from whatever directory happened to be
 present) is gone.
 
+## Task trust
+
+Commands declared in `novium.json` or auto-detected from project files run with
+`shell=True`. NUPM asks once per distinct command and remembers the decision in
+`.novium/task-trust.json` (SHA-256 of the normalized command). Configure with
+`task_policy` or `NOVIUM_TASK_POLICY`:
+
+- `ask` (default) — prompt on first use, then remember allow/deny.
+- `always` — run any task (for automation).
+- `never` — deny all tasks.
+
+`--yes` accepts a pending task; non-interactive contexts decline safely. Manage
+the store with `nupm task trust|list|allow|deny|clear`.
+
+## External managers
+
+`--via pip|uv|cargo|go|apt` builds argv lists directly (never `shell=True`),
+caps output, applies timeouts, and never automates `apt` without `--yes`.
+Usage is recorded in the global ledger, so `nupm software list` shows which
+external managers a machine uses.
+
 ## Residual risks
 
 - The bootstrap installers use TLS with default certificate validation but do

@@ -423,6 +423,22 @@ class NoviumManifest:
         if "version" not in data:
             raise ManifestError("Manifest must contain 'version'")
 
+        def _dict(key: str, default: dict[str, Any] | None = None) -> dict[str, Any]:
+            value = data.get(key, {} if default is None else default)
+            if value is None:
+                value = {} if default is None else default
+            if not isinstance(value, dict):
+                raise ManifestError(f"Manifest field '{key}' must be an object")
+            return dict(value)
+
+        def _list(key: str) -> list[Any]:
+            value = data.get(key, [])
+            if value is None:
+                return []
+            if not isinstance(value, (list, tuple)):
+                raise ManifestError(f"Manifest field '{key}' must be an array")
+            return list(value)
+
         manifest = cls(
             name=name,
             version=str(data.get("version", "0.1.0")),
@@ -430,21 +446,21 @@ class NoviumManifest:
             kind=str(data.get("kind", "lang")),
             description=str(data.get("description", "")),
             license=str(data.get("license", "MIT")),
-            authors=list(data.get("authors", [])),
+            authors=_list("authors"),
             repository=str(data.get("repository", "")),
-            dependencies=dict(data.get("dependencies", {})),
-            c_dependencies=list(data.get("c_dependencies", [])),
-            model_dependencies=list(data.get("model_dependencies", [])),
-            dataset_dependencies=list(data.get("dataset_dependencies", [])),
-            python_dependencies=dict(data.get("python_dependencies", {})),
-            crate_dependencies=dict(data.get("crate_dependencies", {})),
-            skill_dependencies=list(data.get("skill_dependencies", [])),
-            hardware_profiles=list(data.get("hardware_profiles", [])),
-            profile_dependencies=dict(data.get("profile_dependencies", {})),
-            profiles=dict(data.get("profiles", {})),
-            build=dict(data.get("build", {"target": "native", "profile": "debug"})),
-            exports=dict(data.get("exports", {})),
-            ecosystem=dict(data.get("ecosystem", {})),
+            dependencies=_dict("dependencies"),
+            c_dependencies=_list("c_dependencies"),
+            model_dependencies=_list("model_dependencies"),
+            dataset_dependencies=_list("dataset_dependencies"),
+            python_dependencies=_dict("python_dependencies"),
+            crate_dependencies=_dict("crate_dependencies"),
+            skill_dependencies=_list("skill_dependencies"),
+            hardware_profiles=_list("hardware_profiles"),
+            profile_dependencies=_dict("profile_dependencies"),
+            profiles=_dict("profiles"),
+            build=_dict("build", {"target": "native", "profile": "debug"}),
+            exports=_dict("exports"),
+            ecosystem=_dict("ecosystem"),
         )
         manifest.validate()
         return manifest

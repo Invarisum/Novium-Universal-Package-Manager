@@ -293,6 +293,37 @@ See `docs/UX.md` and `docs/JSON_SCHEMA.md`.
 
 Register once, then `nupm add <name>` depends on it. When the source changes, `nupm install` picks it up automatically, and `nupm register sync` propagates the change to all projects.
 
+### External package managers (unified facade)
+
+NUPM can drive the package managers you already use. Every operation is
+recorded in the software ledger, and `--via` never uses a shell:
+
+```bash
+nupm i requests --via pip                 # or uv, cargo, go, apt
+nupm remove requests --via pip
+nupm list --via cargo
+nupm search numpy --via pip --dry-run
+```
+
+`apt` requires explicit `--yes` and is never automated. See `docs/SOFTWARE.md`.
+
+### Task trust
+
+Declared or auto-detected build/run/test/lint commands execute with `shell=True`
+(like `npm run`). NUPM asks once per command and remembers the decision:
+
+```bash
+nupm t                                    # first use prompts
+nupm task allow "python -m pytest -q"     # remember an approval
+nupm task trust                           # show policy + counts
+NOVIUM_TASK_POLICY=always nupm t          # opt in for automation
+NOVIUM_TASK_POLICY=never nupm t           # deny all tasks
+```
+
+Trust data lives in `.novium/task-trust.json` and is keyed by a SHA-256 of the
+command. In non-interactive contexts tasks are denied unless `--yes` or an
+`always` policy is set.
+
 ### One-off execution
 
 | Command | Purpose |
@@ -510,7 +541,7 @@ Eight package domains are supported: `lang`, `cabi`, `model`, `dataset`, `crate`
 ## 9. Testing & CI
 
 ```bash
-python -m unittest discover -s tests -v        # 1,245 tests + 439 subtests
+python -m unittest discover -s tests -v        # 1,869 tests + 479 subtests
 python -m ruff check .                         # lint
 python -m mypy nupm                            # type check
 python novium-upm.py lock verify               # contentHash + checksums
@@ -526,13 +557,19 @@ CI runs on every push via `.github/workflows/ci.yml` (Python 3.10–3.13 on Linu
 Push a `v*` tag to create a release. The CI workflow builds the Windows EXEs on
 `windows-latest` and attaches:
 
-- `nupm-setup.exe` — self-installing Windows setup (recommended)
+- `nupm-<version>.msi` — per-user MSI installer (no admin needed)
+- `nupm-setup.exe` — self-installing Windows setup
 - `nupm.exe`, `novium.exe` — standalone Windows binaries
 - `scripts/install.sh` — POSIX one-liner
 - `scripts/install.ps1` — PowerShell one-liner
 
-Build the EXEs locally with `python scripts/build_windows_installer.py`
-(Windows + `pip install pyinstaller`). Artifacts land in `dist/windows/`.
+Build locally with `python scripts/build_windows_installer.py` (EXEs) and
+`python scripts/build_windows_msi.py` (MSI, after `powershell -File
+scripts/install_wix.ps1`). Artifacts land in `dist/windows/`.
+
+`nupm self-update` downloads the published artifact, verifies its SHA-256 and
+Ed25519 signature from the trust store, then installs it. `nupm self-update
+--check` only reports versions. See `docs/SECURITY.md`.
 Script installers download the release tarball (git-clone fallback), install
 under `~/.novium/nupm`, and put `nupm` on PATH. After install:
 

@@ -58,6 +58,11 @@ def flag(name: str) -> bool:
     return bool(_state.get(name, False))
 
 
+def in_session() -> bool:
+    """True while a top-level CLI invocation is active."""
+    return _depth > 0
+
+
 def note(message: str) -> None:
     """Print a friendly status line unless the user asked for quiet output."""
     if not flag("quiet"):
@@ -120,8 +125,8 @@ def seconds(started: float) -> str:
 
 def human_bytes(count: int | float) -> str:
     value = float(count)
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if value < 1024 or unit == "TB":
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1024:
             return f"{value:.0f}{unit}" if unit == "B" else f"{value:.1f}{unit}"
         value /= 1024
     return f"{value:.1f}TB"
@@ -141,7 +146,7 @@ class Progress:
         self.interval = interval
         self.min_bytes = min_bytes  # don't print a progress line for tiny files
         self._lock = threading.Lock()
-        self._last = 0.0
+        self._last = float("-inf")  # always emit the first update
         self._start = time.monotonic()
         self._done = 0
         self._total: int | None = None
@@ -192,4 +197,4 @@ class Progress:
 
 
 __all__ = ["Progress", "confirm", "detail", "duration", "flag", "hint",
-           "human_bytes", "note", "seconds", "session", "warn"]
+           "human_bytes", "in_session", "note", "seconds", "session", "warn"]

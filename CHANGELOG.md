@@ -23,8 +23,8 @@ files/packages across machines.
   `nupm cache share` bundles.
 
 ### Changed
-- Coverage floor raised from 78% to 92%; 16+ modules at 100%, install engine at
-  99% statements. Version metadata synchronized at 1.2.0.
+- Coverage raised to 99% overall (1,869 tests), with 50 of 58 modules at 100%;
+  coverage floor now 97%. Version metadata synchronized at 1.2.0.
 
 ---
 
@@ -40,6 +40,18 @@ files/packages across machines.
   commands. Declared tasks still take priority.
 
 ### Added
+- Unified backend facade: `nupm install/remove/list/search --via pip|uv|cargo|go|apt`
+  delegates to the right package manager (no shell=True), records usage in the
+  software ledger, and supports `--dry-run`/`--json`. apt never runs without
+  explicit `--yes`.
+- Task trust: `task_policy=ask|always|never` (`NOVIUM_TASK_POLICY`), per-project
+  `.novium/task-trust.json` allow/deny list with hashed commands, and
+  `nupm task trust|list|allow|deny|clear`.
+- Verified self-update: registry artifacts are downloaded, SHA-256 verified and
+  Ed25519 signature checked before installing (EXE/MSI/wheel/source tarball);
+  local-checkout reinstall requires an explicit flag.
+- MSI installer built with WiX (`scripts/install_wix.ps1`,
+  `scripts/build_windows_msi.py`) and attached to releases.
 - Windows release artifacts: `nupm-setup.exe` (self-installing, PATH-aware,
   idempotent) plus standalone `nupm.exe` / `novium.exe`, built by PyInstaller in
   CI and attached to every release. README install links now point at the real

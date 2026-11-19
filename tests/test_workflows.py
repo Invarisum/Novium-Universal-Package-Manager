@@ -7,6 +7,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from nupm.cli import main
 
@@ -16,7 +17,8 @@ def _run(argv, cwd: Path) -> tuple[int, str]:
     old = os.getcwd()
     os.chdir(cwd)
     try:
-        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf), \
+             mock.patch.dict(os.environ, {"NOVIUM_TASK_POLICY": "always"}):
             rc = main(argv)
     finally:
         os.chdir(old)

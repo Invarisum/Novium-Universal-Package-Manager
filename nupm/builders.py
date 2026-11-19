@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -100,7 +101,8 @@ class ProjectBuilder:
         artifacts: list[Path] = []
         if rc == 0:
             for ext in [".exe", ".dll", ".so", ".a", ".lib"]:
-                artifacts.extend(list(build_dir.glob(f"*{ext}")))
+                # Recursive: multi-config generators emit into build/<Config>/.
+                artifacts.extend(p for p in build_dir.rglob(f"*{ext}") if p.is_file())
 
         return BuildResult(rc == 0, rc, "cmake", combined_out, artifacts)
 
@@ -114,7 +116,8 @@ class ProjectBuilder:
         artifacts: list[Path] = []
         if rc == 0:
             target_sub = "release" if profile.lower() == "release" else "debug"
-            target_dir = cwd / "target" / target_sub
+            custom = os.environ.get("CARGO_TARGET_DIR", "").strip()
+            target_dir = (Path(custom) if custom else cwd / "target") / target_sub
             if target_dir.is_dir():
                 for ext in [".exe", ".dll", ".so", ".rlib"]:
                     artifacts.extend(list(target_dir.glob(f"*{ext}")))

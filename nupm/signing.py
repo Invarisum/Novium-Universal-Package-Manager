@@ -173,8 +173,12 @@ class TrustStore:
             return
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-        except Exception:
-            return
+        except Exception as exc:
+            # Fail closed: a corrupted trust store must never silently become
+            # an empty TOFU store that re-trusts whatever key is presented.
+            raise TrustError(f"could not read trust store {self.path}: {exc}") from exc
+        if not isinstance(data, dict):
+            raise TrustError(f"trust store {self.path} is not a JSON object")
         self._keys = dict(data.get("keys", {}))
         self._publishers = dict(data.get("publishers", {}))
         self._locked = bool(data.get("locked", False))

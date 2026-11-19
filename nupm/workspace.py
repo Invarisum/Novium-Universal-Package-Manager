@@ -76,7 +76,11 @@ class WorkspaceManager:
 
         # Discover declared members
         raw_members = self.config.get("members", {})
+        if not isinstance(raw_members, dict):
+            raw_members = {}
         for key, info in raw_members.items():
+            if not isinstance(info, dict):
+                continue  # tolerate malformed member entries
             rel_path = info.get("path", key)
             p = (self.root / rel_path).resolve()
             m_obj = None
@@ -142,8 +146,11 @@ class WorkspaceManager:
                 "mind": "NoviumMind",
             }
             raw_members = self.config.get("members", {})
+            if not isinstance(raw_members, dict):
+                raw_members = {}
             for m_key, r_label in key_map.items():
-                declared = raw_members.get(m_key, {}).get("version")
+                member_info = raw_members.get(m_key, {})
+                declared = member_info.get("version") if isinstance(member_info, dict) else None
                 stated = pinned.get(r_label)
                 if declared and stated and str(declared) != str(stated):
                     findings.append(AuditFinding(

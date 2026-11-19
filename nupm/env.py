@@ -134,8 +134,10 @@ class EnvironmentManager:
                     bins.append(str(p))
             # Fallback: some manifests declare kind="python" but packages live
             # under the legacy ".novium/packages/{name}/{version}" layout.
-            legacy = self.project_dir / ".novium" / "packages" / s["name"] / str(s["version"])
-            if not bins and legacy.is_dir():
+            legacy_name = str(s.get("key") or s["name"]).split(":", 1)[-1]
+            legacy = (self.project_dir / ".novium" / "packages"
+                      / legacy_name / str(s["version"]))
+            if legacy.is_dir():
                 for sub in ("bin", "Scripts"):
                     p = legacy / sub
                     if p.is_dir():

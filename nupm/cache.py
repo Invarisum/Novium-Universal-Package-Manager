@@ -207,7 +207,7 @@ class PackageCache:
             meta["name"] = name
             meta["version"] = str(version)
             meta["kind"] = kind
-            meta["checksum"] = checksum or hash_bytes(archive_data)
+            meta["checksum"] = checksum or meta.get("checksum") or hash_bytes(archive_data)
             meta["contentHash"] = digest
 
             meta_path = dest / ".novium-package.json"
@@ -254,7 +254,7 @@ class PackageCache:
             meta["name"] = name
             meta["version"] = str(version)
             meta["kind"] = kind
-            meta["checksum"] = checksum or hash_file(src)
+            meta["checksum"] = checksum or meta.get("checksum") or hash_file(src)
             meta["contentHash"] = digest
 
             meta_path = dest / ".novium-package.json"

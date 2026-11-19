@@ -281,6 +281,7 @@ class _ShareHandler(BaseHTTPRequestHandler):
         try:
             length = int(raw_length)
         except ValueError:
+            self._drain_body(1 << 20)
             self._send_json(400, {"error": "invalid content length"})
             return
         if not 0 <= length <= config.max_upload_bytes:

@@ -41,7 +41,10 @@ class SolverError(RuntimeError):
 
 
 def node_key(kind: str, name: str) -> str:
-    """Canonical kind-aware identity: ``<kind>:<name>`` (both lowercased)."""
+    """Canonical kind-aware identity: ``<lowercase-kind>:<name>``.
+
+    Names are kept verbatim: registries may treat case as significant.
+    """
     return f"{(kind or 'lang').lower()}:{name}"
 
 
@@ -306,7 +309,9 @@ def _topo_order(assignment: dict[str, SolvedPackage]) -> list[SolvedPackage]:
         for sub_name in node.dependencies:
             dep_kind, actual = _normalize_dep_ref(sub_name, node.kind)
             target = node_key(dep_kind, actual)
-            if target not in assignment:
+            # Only fall back to a name match when the dependency did not specify
+            # a kind; otherwise `cabi:b` could silently link to `lang:b`.
+            if target not in assignment and ":" not in sub_name:
                 for cand_key, cand in assignment.items():
                     if cand.name == actual:
                         target = cand_key

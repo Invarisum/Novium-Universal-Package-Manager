@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -118,7 +119,11 @@ def do_run(project_dir: Path, extra_args: list[str] | None = None,
                 print(res.output[-3000:], file=sys.stderr)
                 return res.returncode or 1
             build_root = (project_dir / "build").resolve()
-            exes = list(build_root.rglob("*.exe")) if build_root.is_dir() else []
+            if build_root.is_dir():
+                exes = [p for p in build_root.rglob("*")
+                        if p.is_file() and (p.suffix.lower() == ".exe" or os.access(p, os.X_OK))]
+            else:
+                exes = []
             # Confinement: only ever launch executables that resolve inside
             # build/ (blocks planted symlinks pointing outside the project).
             safe_exes = []

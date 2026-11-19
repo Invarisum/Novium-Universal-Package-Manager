@@ -122,6 +122,7 @@ class TestDoSelfUpdate(unittest.TestCase):
                 "novium_upm": {"9999.0.0": {"sha256": "z"}},
             })
             with mock.patch.dict(os.environ, {"NOVIUM_SELF_UPDATE_LOCAL": "1"}), \
+                 mock.patch.object(selfupdate, "_release_entry", return_value={}), \
                  mock.patch.object(selfupdate.subprocess, "run",
                                    return_value=mock.Mock(returncode=0)):
                 rc, out = _capture(
@@ -135,12 +136,41 @@ class TestDoSelfUpdate(unittest.TestCase):
                 "novium_upm": {"9999.0.0": {"sha256": "z"}},
             })
             with mock.patch.dict(os.environ, {"NOVIUM_SELF_UPDATE_LOCAL": "1"}), \
+                 mock.patch.object(selfupdate, "_release_entry", return_value={}), \
                  mock.patch.object(selfupdate.subprocess, "run",
                                    side_effect=RuntimeError("boom")):
                 rc, out = _capture(
                     lambda: selfupdate.do_self_update(reg.as_uri()))
         self.assertEqual(rc, 1)
         self.assertIn("reinstall failed", out)
+
+
+    def test_verified_artifact_update(self):
+        with tempfile.TemporaryDirectory() as td:
+            artifact = Path(td) / "novium_upm-2.0.0-py3-none-any.whl"
+            artifact.write_bytes(b"wheel")
+            entry = {"url": "https://example.invalid/x.whl", "sha256": "a" * 64}
+            with mock.patch.object(selfupdate, "check_self_update",
+                                   return_value=(True, "1.0.0", "2.0.0")), \
+                 mock.patch.object(selfupdate, "_release_entry", return_value=entry), \
+                 mock.patch.object(selfupdate, "_download_verified",
+                                   return_value=artifact), \
+                 mock.patch.object(selfupdate, "_install_artifact", return_value=0) as install:
+                rc, out = _capture(lambda: selfupdate.do_self_update("https://reg"))
+        self.assertEqual(rc, 0)
+        self.assertIn("self-update ok", out)
+        install.assert_called_once()
+
+    def test_verification_failure_aborts(self):
+        entry = {"url": "https://example.invalid/x.whl", "sha256": "a" * 64}
+        with mock.patch.object(selfupdate, "check_self_update",
+                               return_value=(True, "1.0.0", "2.0.0")), \
+             mock.patch.object(selfupdate, "_release_entry", return_value=entry), \
+             mock.patch.object(selfupdate, "_download_verified",
+                               side_effect=RuntimeError("bad signature")):
+            rc, out = _capture(lambda: selfupdate.do_self_update("https://reg"))
+        self.assertEqual(rc, 1)
+        self.assertIn("verification failed", out)
 
 
 if __name__ == "__main__":

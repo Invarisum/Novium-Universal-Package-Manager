@@ -230,5 +230,39 @@ class TestShareCLI(unittest.TestCase):
                 thread.join(timeout=5)
 
 
+class TestBackendAndTaskCLI(unittest.TestCase):
+    def test_install_via_backend_dry_run(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = cli.main(["i", "requests", "--via", "pip", "--dry-run"])
+        self.assertEqual(rc, 0)
+        self.assertIn("pip", out.getvalue())
+
+    def test_search_via_backend(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = cli.main(["search", "numpy", "--via", "pip", "--dry-run"])
+        self.assertEqual(rc, 0)
+        self.assertIn("pip", out.getvalue())
+
+    def test_task_trust_cli(self):
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td) / "proj"
+            proj.mkdir()
+            (proj / "novium.json").write_text(
+                json.dumps({"name": "demo", "version": "1.0.0", "kind": "lang"}),
+                encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = cli.main(["task", "trust", "--path", str(proj)])
+            self.assertEqual(rc, 0)
+            self.assertIn("Task policy", out.getvalue())
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = cli.main(["task", "allow", "python --version", "--path", str(proj)])
+            self.assertEqual(rc, 0)
+            self.assertIn("allowed", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

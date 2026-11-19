@@ -262,6 +262,8 @@ def cmd_add(args: argparse.Namespace) -> int:
 
 
 def cmd_remove(args: argparse.Namespace) -> int:
+    if getattr(args, "via", ""):
+        return _delegate_backend(args, "remove", [args.package])
     p_dir = Path.cwd()
     m = NoviumManifest.load(p_dir)
     name = args.package
@@ -928,6 +930,32 @@ def _pin_requirement(name: str, requirement: str, registry_url: str,
     return requirement
 
 
+def _delegate_backend(args: argparse.Namespace, action: str,
+                      packages: list[str]) -> int:
+    """Run an external package manager through the NUPM facade."""
+    import json as _json
+    from dataclasses import asdict
+
+    from . import backends, ux
+
+    backend = getattr(args, "via", "")
+    try:
+        result = backends.run_backend(
+            backend, action, packages, project_dir=Path.cwd(),
+            dry_run=bool(getattr(args, "dry_run", False)),
+            yes=bool(getattr(args, "yes", False) or ux.flag("yes")),
+        )
+    except backends.BackendError as exc:
+        print(f"nupm --via {backend}: {exc}", file=sys.stderr)
+        return 2
+    if getattr(args, "json", False) or ux.flag("json"):
+        print(_json.dumps(asdict(result), indent=2, sort_keys=True))
+    else:
+        print(backends.format_result(result))
+    backends.record_backend_usage(backend, action, packages, Path.cwd())
+    return 0 if result.ok else 1
+
+
 def _estimate_install(project_dir: Path, registry_url: str, json_out: bool) -> int:
     """Preview the resolution plan, sizes and a rough download time."""
     from . import ux
@@ -1019,6 +1047,11 @@ def cmd_install(args: argparse.Namespace) -> int:
     if getattr(args, "estimate", False):
         return _estimate_install(Path.cwd(), getattr(args, "registry", "") or "",
                                  bool(getattr(args, "json", False)))
+    if getattr(args, "via", ""):
+        spec = (getattr(args, "package", "") or "").strip()
+        packages = [spec] if spec else [
+            d.name for d in NoviumManifest.load(Path.cwd()).all_dependencies()]
+        return _delegate_backend(args, "install", packages)
     flags = _install_flags(args)
     from_file = flags.pop("from_file", "")
     background = bool(getattr(args, "background", False))
@@ -1188,6 +1221,9 @@ def _ver_sort_key(v: str) -> tuple[int, SemVer]:
 
 def cmd_search(args: argparse.Namespace) -> int:
     """Search registry indexes (name/description/tags) for matching packages."""
+    if getattr(args, "via", ""):
+        query = (getattr(args, "query", "") or "").strip()
+        return _delegate_backend(args, "search", [query] if query else [])
     query = (getattr(args, "query", "") or "").strip().lower()
     kind_filter = (getattr(args, "kind", "") or "").lower()
     registry = PackageRegistry(getattr(args, "registry", "") or "")
@@ -1256,6 +1292,8 @@ def cmd_search(args: argparse.Namespace) -> int:
 
 
 def cmd_list(args: argparse.Namespace) -> int:
+    if getattr(args, "via", ""):
+        return _delegate_backend(args, "list", [])
     p_dir = Path.cwd()
     lock = Lockfile.load(p_dir)
     if not lock or not lock.packages:
@@ -2345,8 +2383,6 @@ def cmd_fetch(args: argparse.Namespace) -> int:
             if not line:
                 continue
             parts = line.split()
-            if not parts:
-                continue
             url = parts[0]
             dest = ""
             checksum = ""
@@ -2368,8 +2404,8 @@ def cmd_fetch(args: argparse.Namespace) -> int:
     if args.sha256:
         algo = "sha256"
     if expected and len(urls) != 1:
-        print("nupm fetch: --checksum/--sha256 requires exactly one URL",
-              file=sys.stderr)
+        print("nupm fetch: --checksum/--sha256 requires exactly one URL "
+              "(use --from for per-file checksums)", file=sys.stderr)
         return 2
 
     if getattr(args, "background", False):
@@ -2431,11 +2467,6 @@ def cmd_fetch(args: argparse.Namespace) -> int:
         "timeout": args.timeout,
         "max_bytes": (args.max_bytes or None),
     }
-    if expected and len(urls) > 1 and not per_url:
-        print("nupm fetch: --checksum/--sha256 requires exactly one URL "
-              "(use --from for per-file checksums)", file=sys.stderr)
-        return 2
-
     progress: dict[str, ux.Progress] = {}
     started = time.monotonic()
 
@@ -3316,6 +3347,63 @@ def _resolve_workspace_member(software: str) -> Path | None:
         except OSError:
             continue
     return None
+
+
+def cmd_task(args: argparse.Namespace) -> int:
+    """Inspect and manage the per-project task trust store."""
+    import json as _json
+
+    from . import ux
+    from .tasktrust import (
+        allow_command,
+        clear_trust,
+        deny_command,
+        list_trusted,
+        load_trust,
+        policy_for,
+        trust_file,
+    )
+
+    project = Path(getattr(args, "path", ".")).resolve()
+    action = args.action
+    tokens = [str(t) for t in (getattr(args, "command", None) or [])]
+    while tokens and tokens[0] == "--":
+        tokens.pop(0)
+    command = " ".join(tokens).strip()
+
+    if action in ("allow", "deny") and not command:
+        print(f"nupm task {action}: a command is required", file=sys.stderr)
+        return 2
+    if action == "allow":
+        allow_command(project, command)
+        print("nupm: task allowed and remembered")
+        return 0
+    if action == "deny":
+        deny_command(project, command)
+        print("nupm: task denied and remembered")
+        return 0
+    if action == "clear":
+        clear_trust(project)
+        print(f"nupm: cleared task trust in {trust_file(project)}")
+        return 0
+
+    data = load_trust(project)
+    policy = policy_for(project)
+    allowed = list_trusted(project)
+    if action == "trust":
+        print(f"Task policy: {policy}")
+        print(f"Trust file:  {trust_file(project)}")
+        print(f"Allowed: {len(allowed)}, denied: {len(data.get('deny', []))}")
+        ux.hint("nupm task allow <command>")
+        return 0
+    if getattr(args, "json", False):
+        print(_json.dumps({"policy": policy, "trust": data}, indent=2, sort_keys=True))
+        return 0
+    for entry in allowed:
+        print(f"allow: {entry.get('command', '')}")
+    for entry in data.get("deny", []):
+        print(f"deny:  {entry.get('command', '')}")
+    return 0
 
 
 def cmd_share(args: argparse.Namespace) -> int:

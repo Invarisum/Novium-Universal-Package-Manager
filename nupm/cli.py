@@ -12,6 +12,7 @@ import sys
 
 from . import __version__ as _pkg_version
 from . import ux
+from .backends import BACKENDS
 from .commands import (
     _add_common_install_flags,
     _add_frozen_flag,
@@ -73,6 +74,7 @@ from .commands import (
     cmd_software,
     cmd_stress,
     cmd_t,
+    cmd_task,
     cmd_toolchain,
     cmd_tree,
     cmd_trust,
@@ -151,6 +153,7 @@ __all__ = [
     "cmd_software",
     "cmd_stress",
     "cmd_t",
+    "cmd_task",
     "cmd_toolchain",
     "cmd_tree",
     "cmd_trust",
@@ -247,6 +250,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     # remove
     p_remove = subparsers.add_parser("remove", help="Remove a dependency")
     p_remove.add_argument("package", help="Package name to remove")
+    p_remove.add_argument("--via", choices=sorted(BACKENDS), default="",
+                          help="Delegate removal to pip/uv/cargo/go/apt")
     p_remove.add_argument("--background", action="store_true",
                           help="Run removal in the background; returns a job id immediately")
     _add_common_install_flags(p_remove)
@@ -315,6 +320,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     _add_frozen_flag(p_install)
     p_install.add_argument("--estimate", action="store_true",
                            help="Preview packages, sizes and rough download time only")
+    p_install.add_argument("--via", choices=sorted(BACKENDS), default="",
+                           help="Delegate this operation to pip/uv/cargo/go/apt")
     p_install.set_defaults(func=cmd_install)
 
     p_sync = subparsers.add_parser("sync", help="Synchronize dependencies with lockfile")
@@ -355,6 +362,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_list = subparsers.add_parser("list", help="List installed packages")
     p_list.add_argument("--kind", help="Filter by package kind")
     p_list.add_argument("--profile", help="Filter by profile name (dev, usual, custom)")
+    p_list.add_argument("--via", choices=sorted(BACKENDS), default="",
+                        help="List packages from pip/uv/cargo/go/apt")
     p_list.add_argument("--json", action="store_true",
                         help="Emit machine-readable JSON")
     p_list.set_defaults(func=cmd_list)
@@ -363,6 +372,10 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_search = subparsers.add_parser("search", help="Search registries for packages")
     p_search.add_argument("query", nargs="?", default="", help="Name/description/tag substring")
     p_search.add_argument("--kind", help="Filter by package kind")
+    p_search.add_argument("--via", choices=sorted(BACKENDS), default="",
+                          help="Search pip/uv/cargo/go/apt instead of NUPM registries")
+    p_search.add_argument("--dry-run", action="store_true",
+                          help="For --via: print the command without executing")
     p_search.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
     p_search.set_defaults(func=cmd_search)
 
@@ -821,6 +834,17 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_share.add_argument("--json", action="store_true", help="Machine-readable output")
     p_share.set_defaults(func=cmd_share)
 
+    # task trust management
+    p_task = subparsers.add_parser(
+        "task", help="Manage trust for declared/auto-detected project tasks")
+    p_task.add_argument("action", choices=["trust", "list", "allow", "deny", "clear"],
+                        help="trust | list | allow <command> | deny <command> | clear")
+    p_task.add_argument("command", nargs=argparse.REMAINDER,
+                        help="Command to allow/deny")
+    p_task.add_argument("--path", default=".", help="Project directory (default: cwd)")
+    p_task.add_argument("--json", action="store_true", help="Machine-readable output")
+    p_task.set_defaults(func=cmd_task)
+
     # fix: diagnose and auto-repair common broken states
     p_fix = subparsers.add_parser("fix", help="Diagnose and auto-repair common project issues")
     p_fix.add_argument("--path", default=".", help="Project directory (default: .)")
@@ -872,6 +896,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     _add_frozen_flag(p_i)
     p_i.add_argument("--estimate", action="store_true",
                      help="Preview packages, sizes and rough download time only")
+    p_i.add_argument("--via", choices=sorted(BACKENDS), default="",
+                     help="Delegate this operation to pip/uv/cargo/go/apt")
     p_i.set_defaults(func=cmd_install)
 
     p_up = subparsers.add_parser("up", help="Alias for update (new compatible deps)")
