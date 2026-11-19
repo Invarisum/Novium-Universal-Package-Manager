@@ -9,6 +9,7 @@ import argparse
 import contextlib
 import json
 import os
+import re
 import shutil
 import sys
 import tarfile
@@ -927,6 +928,87 @@ def _pin_requirement(name: str, requirement: str, registry_url: str,
     return requirement
 
 
+def _estimate_install(project_dir: Path, registry_url: str, json_out: bool) -> int:
+    """Preview the resolution plan, sizes and a rough download time."""
+    from . import ux
+    from .install import _load_registry_index
+    from .manifest import NoviumManifest
+    from .registry import PackageRegistry
+    from .resolver import DependencyResolver
+
+    manifest = NoviumManifest.load(project_dir)
+    specs = manifest.all_dependencies()
+    if not specs:
+        print("No dependencies declared in manifest.")
+        return 0
+    index = _load_registry_index(PackageRegistry(registry_url))
+    try:
+        plan = DependencyResolver().resolve(specs, available_packages=index)
+    except Exception as exc:
+        print(f"nupm install --estimate: cannot resolve: {exc}", file=sys.stderr)
+        return 1
+
+    cache = PackageCache()
+    rows: list[dict[str, Any]] = []
+    total = 0
+    for node in plan.nodes:
+        entry: dict[str, Any] = {}
+        for bucket in (node.name, f"{node.kind}:{node.name}"):
+            versions = index.get(bucket) or {}
+            if isinstance(versions, dict):
+                entry = entry or (versions.get(str(node.version)) or {})
+        size = 0
+        for key in ("size", "downloadSize", "bytes", "archiveSize"):
+            if str(entry.get(key, "")).isdigit():
+                size = int(entry[key])
+                break
+        source = str(entry.get("source", "") or node.source)
+        if not size and source:
+            try:
+                import urllib.parse
+                import urllib.request
+
+                parsed = urllib.parse.urlparse(source)
+                if parsed.scheme == "file":
+                    size = Path(urllib.request.url2pathname(parsed.path)).stat().st_size
+                elif parsed.scheme in ("http", "https"):
+                    request = urllib.request.Request(source, method="HEAD")
+                    with urllib.request.urlopen(request, timeout=5) as response:
+                        declared = response.headers.get("Content-Length")
+                        if declared and declared.isdigit():
+                            size = int(declared)
+            except Exception:
+                pass  # best-effort estimate; unknown size is acceptable
+        cached = cache.has(node.name, node.version, node.kind)
+        if cached and not size:
+            pkg = cache.get(node.name, node.version, node.kind)
+            if pkg and pkg.path.is_dir():
+                size = _dir_size(pkg.path)
+        total += size
+        rows.append({"name": node.name, "version": str(node.version),
+                     "kind": node.kind, "bytes": size, "cached": cached})
+
+    raw_rate = os.environ.get("NOVIUM_ESTIMATE_RATE_MBPS", "20")
+    try:
+        rate = max(0.1, float(raw_rate)) * 1024 * 1024
+    except ValueError:
+        rate = 20 * 1024 * 1024
+    estimate = ux.duration(total / rate) if total else "unknown (no size metadata)"
+    payload = {"packages": rows, "total_bytes": total, "cached": sum(r["cached"] for r in rows),
+               "estimate": estimate, "rate_mbps": rate / (1024 * 1024)}
+    if json_out:
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    print(f"Install estimate for {project_dir} ({len(rows)} package(s)):")
+    for row in rows:
+        flag = "cached" if row["cached"] else (ux.human_bytes(row["bytes"]) if row["bytes"] else "size unknown")
+        print(f"  [{row['kind']}] {row['name']}@{row['version']}: {flag}")
+    print(f"  total: {ux.human_bytes(total)}  ~{estimate} at "
+          f"{rate / (1024 * 1024):.0f} MB/s (rough; actual speed varies)")
+    ux.hint("nupm i   (perform the install)")
+    return 0
+
+
 def cmd_install(args: argparse.Namespace) -> int:
     """Install and resolve all dependencies.
 
@@ -934,6 +1016,9 @@ def cmd_install(args: argparse.Namespace) -> int:
     --no-dev / --no-usual to remove profile packages, --pin to pin exact
     versions, and --platform to filter profile packages by host platform.
     """
+    if getattr(args, "estimate", False):
+        return _estimate_install(Path.cwd(), getattr(args, "registry", "") or "",
+                                 bool(getattr(args, "json", False)))
     flags = _install_flags(args)
     from_file = flags.pop("from_file", "")
     background = bool(getattr(args, "background", False))
@@ -1609,8 +1694,64 @@ def cmd_import(args: argparse.Namespace) -> int:
     return execute_install(p_dir, registry_url=getattr(args, "registry", "") or "")
 
 
+def _dir_size(path: Path) -> int:
+    """Sum file sizes under a directory (no symlink following)."""
+    if not path.is_dir():
+        return 0
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for name in files:
+            try:
+                total += (Path(root) / name).stat().st_size
+            except OSError:
+                continue
+    return total
+
+
 def cmd_cache(args: argparse.Namespace) -> int:
     cache = PackageCache()
+    if args.action == "du":
+        from . import ux
+
+        packages = cache.packages_dir
+        largest: list[dict[str, Any]] = []
+        if packages.is_dir():
+            for group in sorted(packages.iterdir()):
+                if not group.is_dir():
+                    continue
+                for pkg in sorted(group.iterdir()):
+                    if not pkg.is_dir():
+                        continue
+                    for ver in sorted(pkg.iterdir()):
+                        if ver.is_dir():
+                            largest.append({"name": pkg.name, "version": ver.name,
+                                            "kind": group.name, "bytes": _dir_size(ver)})
+        largest.sort(key=lambda item: item["bytes"], reverse=True)
+        reclaim = cache.gc(dry_run=True).get("bytes", 0)
+        data = {
+            "root": str(cache.root),
+            "total_bytes": _dir_size(cache.root),
+            "packages_bytes": _dir_size(packages),
+            "objects_bytes": _dir_size(cache.content.objects_dir),
+            "downloads_bytes": _dir_size(cache.downloads_dir),
+            "reclaimable_bytes": reclaim,
+            "largest": largest[:max(0, getattr(args, "top", 10))],
+        }
+        if getattr(args, "json", False):
+            print(json.dumps(data, indent=2, sort_keys=True))
+            return 0
+        print(f"Cache disk usage ({cache.root}):")
+        print(f"  total:     {ux.human_bytes(data['total_bytes'])}")
+        print(f"  packages:  {ux.human_bytes(data['packages_bytes'])}")
+        print(f"  objects:   {ux.human_bytes(data['objects_bytes'])} (hardlink-shared)")
+        print(f"  downloads: {ux.human_bytes(data['downloads_bytes'])}")
+        print(f"  reclaimable by `nupm cache gc`: {ux.human_bytes(reclaim)}")
+        if largest:
+            print("Largest packages:")
+            for item in data["largest"]:
+                print(f"  {ux.human_bytes(item['bytes']):>9}  "
+                      f"[{item['kind']}] {item['name']}@{item['version']}")
+        return 0
     if args.action == "list":
         pkgs = cache.list_packages(kind=args.kind)
         print(f"Novium Global Package Cache ({cache.root}):")
@@ -1715,8 +1856,40 @@ def _outdated_rows(p_dir: Path, registry_url: str) -> list[str]:
     return rows
 
 
+def _print_update_digest(title: str, rows: list[str]) -> None:
+    """Turn raw outdated rows into a small, actionable digest."""
+    import re as _re
+
+    updates: list[tuple[str, str]] = []
+    for row in rows:
+        match = _re.search(r"\[UPDATE AVAILABLE\] (\S+): .* newest matching (\S+)", row)
+        if match:
+            updates.append((match.group(1), match.group(2)))
+    print(f"{title}: {len(updates)} update(s) available")
+    if not updates:
+        print("  Everything is current.")
+        return
+    print("  Run these to upgrade:")
+    for spec, version in updates:
+        name = spec.split(":", 1)[-1]
+        print(f"    nupm add {name}@^{version}")
+
+
 def cmd_outdated(args: argparse.Namespace) -> int:
     """Compare lockfile pins against registry/cache: what could upgrade?"""
+    if getattr(args, "digest", False) and not getattr(args, "json", False):
+        registry_url = args.registry or ""
+        if getattr(args, "workspace", False):
+            ws = WorkspaceManager(Path.cwd())
+            all_rows: list[str] = []
+            for mem in sorted(ws.members.values(), key=lambda m: m.key):
+                if mem.path.is_dir():
+                    all_rows.extend(_outdated_rows(mem.path, registry_url))
+            _print_update_digest(f"Workspace ({len(ws.members)} member(s))", all_rows)
+        else:
+            manifest = NoviumManifest.load(Path.cwd())
+            _print_update_digest(manifest.name, _outdated_rows(Path.cwd(), registry_url))
+        return 0
     registry_url = args.registry or ""
     if getattr(args, "workspace", False):
         ws = WorkspaceManager(Path.cwd())
@@ -1842,6 +2015,18 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         print(f"  tool {tool}: {found or 'NOT ON PATH'}")
     ws = WorkspaceManager(Path.cwd())
     print(f"workspace: {ws.root} ({len(ws.members)} member(s))")
+
+    if getattr(args, "fix", False):
+        print("\nnupm doctor: applying safe fixes...")
+        return cmd_fix(argparse.Namespace(
+            path=getattr(args, "path", "."), yes=True,
+            registry=getattr(args, "registry", ""), jobs=getattr(args, "jobs", 8),
+            json=getattr(args, "json", False), dry_run=getattr(args, "dry_run", False),
+            offline=getattr(args, "offline", False), frozen=getattr(args, "frozen", False),
+            no_source=getattr(args, "no_source", True),
+            require_signature=getattr(args, "require_signature", False),
+            publisher_key=getattr(args, "publisher_key", ""),
+        ))
 
     if getattr(args, "repair", False):
         print("\nnupm doctor: running repair check...")
@@ -2089,11 +2274,39 @@ def _fetch_is_dir_target(out: str) -> bool:
 
 def cmd_fetch(args: argparse.Namespace) -> int:
     """Download files from URLs (``nupm fetch``): resumable, checksum-verified."""
-    from . import downloader
+    from . import downloader, ux
 
     urls: list[str] = list(getattr(args, "urls", []) or [])
+    per_url: dict[str, dict[str, str]] = {}
+
+    manifest = getattr(args, "from_file", "")
+    if manifest:
+        try:
+            lines = Path(manifest).read_text(encoding="utf-8").splitlines()
+        except OSError as exc:
+            print(f"nupm fetch: cannot read manifest {manifest}: {exc}", file=sys.stderr)
+            return 2
+        for _number, raw in enumerate(lines, 1):
+            line = raw.split("#", 1)[0].strip()
+            if not line:
+                continue
+            parts = line.split()
+            if not parts:
+                continue
+            url = parts[0]
+            dest = ""
+            checksum = ""
+            for token in parts[1:]:
+                if re.fullmatch(r"[0-9A-Fa-f]{32,128}", token):
+                    checksum = token
+                elif not dest:
+                    dest = token
+            per_url[url] = {"dest": dest, "checksum": checksum}
+            urls.append(url)
+
     if not urls:
-        print("nupm fetch: at least one URL is required", file=sys.stderr)
+        print("nupm fetch: at least one URL is required (or use --from FILE)",
+              file=sys.stderr)
         return 2
 
     algo = args.algo
@@ -2123,11 +2336,21 @@ def cmd_fetch(args: argparse.Namespace) -> int:
     out_arg = args.out or ""
 
     def _dest(url: str) -> Path:
+        entry = per_url.get(url, {})
+        if entry.get("dest"):
+            target = Path(entry["dest"])
+            if not target.is_absolute() and out_arg:
+                target = Path(out_arg) / target
+            target.parent.mkdir(parents=True, exist_ok=True)
+            return target
         if len(urls) == 1 and out_arg and not _fetch_is_dir_target(out_arg):
             return Path(out_arg)
         directory = Path(out_arg) if out_arg else Path.cwd()
         directory.mkdir(parents=True, exist_ok=True)
         return directory / downloader.guess_filename(url)
+
+    def _hash_for(url: str) -> str:
+        return per_url.get(url, {}).get("checksum") or expected
 
     kwargs: dict[str, Any] = {
         "expected_hash": expected,
@@ -2136,17 +2359,45 @@ def cmd_fetch(args: argparse.Namespace) -> int:
         "timeout": args.timeout,
         "max_bytes": (args.max_bytes or None),
     }
+    if expected and len(urls) > 1 and not per_url:
+        print("nupm fetch: --checksum/--sha256 requires exactly one URL "
+              "(use --from for per-file checksums)", file=sys.stderr)
+        return 2
+
+    progress: dict[str, ux.Progress] = {}
+    started = time.monotonic()
+
+    def _progress_for(url: str):
+        reporter = ux.Progress(downloader.guess_filename(url) or url[-24:])
+        progress[url] = reporter
+        return reporter
 
     targets = [(url, _dest(url)) for url in urls]
     if len(targets) > 1 and args.jobs > 1:
-        outcomes = downloader.download_many(targets, jobs=args.jobs, **kwargs)
+        outcomes = downloader.download_many(
+            targets, jobs=args.jobs,
+            progress_factory=None if args.json else _progress_for,
+            kwargs_for=lambda url: {"expected_hash": _hash_for(url)}, **kwargs)
     else:
         outcomes = {}
-        for url, dest in targets:
+        for url, target_path in targets:
+            local = dict(kwargs)
+            local["expected_hash"] = _hash_for(url)
+            if not args.json:
+                local["progress"] = _progress_for(url)
             try:
-                outcomes[url] = downloader.download(url, dest, **kwargs)
+                outcomes[url] = downloader.download(url, target_path, **local)
             except Exception as exc:
                 outcomes[url] = exc
+    for reporter in progress.values():
+        reporter.finish()
+
+    ok_count = sum(1 for o in outcomes.values() if not isinstance(o, Exception))
+    total_bytes = sum(o.size for o in outcomes.values()
+                      if not isinstance(o, Exception))
+    if not args.json:
+        ux.note(f"nupm fetch: {ok_count}/{len(outcomes)} file(s), "
+                f"{ux.human_bytes(total_bytes)} in {ux.seconds(started)}")
 
     if args.json:
         payload: list[dict[str, Any]] = []
@@ -2999,7 +3250,28 @@ def cmd_shell(args: argparse.Namespace) -> int:
     """Generate or install a shell init that controls Novium shims and env vars."""
     from .shell import default_profile, install, render, resolve_root
 
+    if args.action == "prompt":
+        from .runtime import get_active_runtime
+        from .smart import _load_manifest_dict, needs_sync
+        from .software import recommend
+
+        project = Path(getattr(args, "path", ".")).resolve()
+        manifest = _load_manifest_dict(project)
+        active = get_active_runtime()
+        stale, _reason = needs_sync(project)
+        recs = recommend(project, save=False)
+        parts = [str(manifest.get("name", project.name))]
+        parts.append(f"rt:{active.name}@{active.version}" if active else "rt:none")
+        parts.append("deps:stale" if stale else "deps:ok")
+        missing = len(recs["missing"])
+        parts.append(f"tools:{missing} missing" if missing else "tools:ok")
+        print(" | ".join(parts))
+        return 0
+
     shell = args.shell
+    if not shell:
+        print("nupm shell: a shell name is required for `init`", file=sys.stderr)
+        return 2
     if args.action != "init":
         print(f"nupm shell: unknown action '{args.action}'", file=sys.stderr)
         return 2

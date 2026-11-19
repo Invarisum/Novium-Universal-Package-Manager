@@ -14,6 +14,15 @@ All notable changes to the Novium Universal Package Manager are documented here.
   commands. Declared tasks still take priority.
 
 ### Added
+- Multi-file fetch manifests: `nupm fetch --from urls.txt` (url, optional dest
+  and per-file sha256), per-File ETA progress and an aggregate size/time summary.
+- `nupm i --estimate` previews the resolution plan, archive sizes (probed from
+  registry metadata, `file://` or HTTP HEAD) and a rough download time.
+- `nupm cache du [--json] [--top N]` reports cache disk usage, largest packages
+  and reclaimable bytes.
+- `nupm doctor --fix` applies safe one-shot project fixes; `nupm shell prompt`
+  prints a compact one-line status for shell prompts; `nupm outdated --digest`
+  groups upgrades with exact commands.
 - Timing feedback: one-line install/build elapsed summaries and throttled
   download progress with a real ETA (from byte progress + `Content-Length`),
   suppressed for tiny files and in `--quiet`/`--json` mode.

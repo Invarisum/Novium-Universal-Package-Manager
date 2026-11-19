@@ -664,12 +664,16 @@ def download_many(
     items: Iterable[tuple[str, os.PathLike[str] | str]],
     *,
     jobs: int = 8,
+    progress_factory: Callable[[str], Any] | None = None,
+    kwargs_for: Callable[[str], dict[str, Any]] | None = None,
     **kwargs: Any,
 ) -> dict[str, Any]:
     """Download many ``(url, dest)`` pairs concurrently.
 
-    Returns a mapping ``url -> DownloadResult | DownloadError`` so partial
-    failures are visible rather than aborting the whole batch.
+    ``progress_factory`` creates a per-URL progress callback and ``kwargs_for``
+    supplies per-URL overrides (e.g. individual checksums). Returns a mapping
+    ``url -> DownloadResult | DownloadError`` so partial failures are visible
+    rather than aborting the whole batch.
     """
     from concurrent.futures import ThreadPoolExecutor
 
@@ -681,8 +685,13 @@ def download_many(
 
     def _one(item: tuple[str, str]) -> tuple[str, Any]:
         url, dest = item
+        local = dict(kwargs)
+        if kwargs_for:
+            local.update(kwargs_for(url))
+        if progress_factory:
+            local["progress"] = progress_factory(url)
         try:
-            return url, download(url, dest, **kwargs)
+            return url, download(url, dest, **local)
         except Exception as exc:  # surfaced, not raised
             return url, exc
 

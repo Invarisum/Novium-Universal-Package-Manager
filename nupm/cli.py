@@ -309,6 +309,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                                 "default: host platform)")
     _add_common_install_flags(p_install)
     _add_frozen_flag(p_install)
+    p_install.add_argument("--estimate", action="store_true",
+                           help="Preview packages, sizes and rough download time only")
     p_install.set_defaults(func=cmd_install)
 
     p_sync = subparsers.add_parser("sync", help="Synchronize dependencies with lockfile")
@@ -383,6 +385,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_out.add_argument("--workspace", action="store_true",
                        help="Check every workspace member")
     p_out.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
+    p_out.add_argument("--digest", action="store_true",
+                       help="Print a tidy grouped summary with exact upgrade commands")
     p_out.set_defaults(func=cmd_outdated)
 
     # audit
@@ -399,6 +403,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_doc = subparsers.add_parser("doctor", help="Check cache, registry, toolchains, workspace")
     p_doc.add_argument("--repair", action="store_true",
                        help="Repair missing/corrupt packages after the diagnostic check")
+    p_doc.add_argument("--fix", action="store_true",
+                       help="Apply safe one-shot project fixes after the check")
     p_doc.add_argument("--yes", "-y", action="store_true",
                        help="Apply repairs without prompting (with --repair)")
     p_doc.add_argument("--no-verify", action="store_true",
@@ -540,7 +546,10 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     # cache
     p_cache = subparsers.add_parser("cache", help="Manage global package cache")
     p_cache.add_argument("action",
-                         choices=["list", "clean", "verify", "objects", "gc", "export", "import"])
+                         choices=["list", "clean", "verify", "objects", "gc", "du",
+                                  "export", "import"])
+    p_cache.add_argument("--json", action="store_true", help="For `du`: machine-readable output")
+    p_cache.add_argument("--top", type=int, default=10, help="For `du`: number of largest entries")
     p_cache.add_argument("--kind", help="Filter by kind")
     p_cache.add_argument("--dry-run", action="store_true", help="For `gc`/`clean`: report without deleting")
     p_cache.add_argument("--all", action="store_true", help="For `clean`: also remove downloaded archives and content objects")
@@ -605,11 +614,13 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_shell = subparsers.add_parser(
         "shell", help="Generate/install a shell init for Novium shims and env vars",
     )
-    p_shell.add_argument("action", choices=["init"], help="init")
-    p_shell.add_argument("shell", choices=SHELLS,
-                         help="powershell | pwsh | bash | zsh")
+    p_shell.add_argument("action", choices=["init", "prompt"],
+                         help="init | prompt")
+    p_shell.add_argument("shell", nargs="?", choices=SHELLS,
+                         help="powershell | pwsh | bash | zsh (for `init`)")
     p_shell.add_argument("--root", default="", metavar="DIR",
                          help="Source checkout to route shims to (default: discover)")
+    p_shell.add_argument("--path", default=".", help="Project directory for `prompt`")
     p_shell.add_argument("--python", default="python", metavar="EXE",
                          help="Python interpreter used by checkout shims (default: python)")
     p_shell.add_argument("--env", action="append", default=[], metavar="NAME=VALUE",
@@ -755,7 +766,9 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     for _name, _hint in (("fetch", "Download files from URLs (resumable, checksum-verified)"),
                          ("download", "Alias for `fetch`")):
         p_fetch = subparsers.add_parser(_name, help=_hint)
-        p_fetch.add_argument("urls", nargs="+", help="One or more http/https/file URLs")
+        p_fetch.add_argument("urls", nargs="*", help="One or more http/https/file URLs")
+        p_fetch.add_argument("--from", dest="from_file", default="", metavar="FILE",
+                             help="Read url [dest] [sha256] entries from FILE")
         p_fetch.add_argument("-o", "--out", default="",
                              help="Output file (single URL) or target directory")
         p_fetch.add_argument("--checksum", default="", help="Expected hex digest")
@@ -823,6 +836,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_i.add_argument("--jobs", type=int, default=8, help="Parallel fetch workers")
     _add_common_install_flags(p_i)
     _add_frozen_flag(p_i)
+    p_i.add_argument("--estimate", action="store_true",
+                     help="Preview packages, sizes and rough download time only")
     p_i.set_defaults(func=cmd_install)
 
     p_up = subparsers.add_parser("up", help="Alias for update (new compatible deps)")

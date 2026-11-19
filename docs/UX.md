@@ -27,6 +27,21 @@ These flags are scoped to one command; nested dispatch (the family CLI and
 standalone `novium`) inherits them. See `docs/JSON_SCHEMA.md` for the exit-code
 and JSON contract.
 
+## More small helpers
+
+```bash
+nupm fetch --from urls.txt -o downloads   # url [dest] [sha256] per line
+nupm i --estimate                          # sizes + rough time, no changes
+nupm cache du --top 5                      # disk usage and reclaimable bytes
+nupm doctor --fix                          # check + safe fixes in one command
+nupm shell prompt                          # compact status for your prompt
+nupm outdated --digest                     # grouped upgrades with exact commands
+```
+
+`fetch` downloads multiple files concurrently with per-file ETA and verifies
+each file's checksum when provided in the manifest. `--estimate` never modifies
+anything. `doctor --fix` only applies safe, non-destructive repairs.
+
 ## Timing feedback
 
 Installs and builds end with one calm summary line, e.g.:
