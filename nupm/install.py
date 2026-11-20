@@ -1349,6 +1349,30 @@ def _execute_install_inner(
         # on each subsequent run.
         registry_hash = hash_json(reg_index)
 
+        # Workspace members resolve to each other locally (like npm/cargo
+        # workspaces): inject them as pinned, path-backed registry candidates.
+        try:
+            from .workspace import WorkspaceManager
+
+            ws = WorkspaceManager(project_dir)
+            for member in ws.members.values():
+                member_manifest = member.manifest
+                if member_manifest is None:
+                    continue
+                name = str(getattr(member_manifest, "name", "") or member.key)
+                version = str(getattr(member_manifest, "version", "0.0.0") or "0.0.0")
+                kind = str(getattr(member_manifest, "kind", "lang") or "lang")
+                local_entry = {
+                    "name": name, "version": version, "kind": kind,
+                    "source": str(member.path), "checksum": "workspace-local",
+                    "dependencies": dict(getattr(member_manifest, "dependencies", {}) or {}),
+                    "workspace": True,
+                }
+                reg_index.setdefault(name, {})[version] = local_entry
+                reg_index.setdefault(f"{kind}:{name}", {})[version] = dict(local_entry)
+        except Exception:
+            pass  # workspace linking is best-effort
+
         # Augment registry index with packages currently in local cache
         for cached_pkg in cache.list_packages():
             reg_index.setdefault(cached_pkg.name, {})[str(cached_pkg.version)] = {

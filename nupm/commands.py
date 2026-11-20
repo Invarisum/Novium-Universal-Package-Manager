@@ -2260,6 +2260,21 @@ def _newest_report(workspace_root: Path) -> str:
 
 def cmd_workspace(args: argparse.Namespace) -> int:
     ws = WorkspaceManager(args.path)
+    if args.action == "link":
+        linked: list[str] = []
+        for member in sorted(ws.members.values(), key=lambda m: m.key):
+            manifest = member.manifest
+            if manifest is None or not member.path.is_dir():
+                continue
+            linked.append(f"{manifest.name}@{manifest.version} -> {member.path}")
+        if not linked:
+            print("No workspace members with manifests to link.")
+            return 1
+        print("Workspace local links (used during dependency resolution):")
+        for line in linked:
+            print(f"  {line}")
+        print("Tip: run `nupm workspace install` to materialize them.")
+        return 0
     if args.action == "status":
         print(f"Novium Workspace: {ws.root}")
         print(f"Registered members ({len(ws.members)}):")
@@ -3347,6 +3362,92 @@ def _resolve_workspace_member(software: str) -> Path | None:
         except OSError:
             continue
     return None
+
+
+def cmd_plugin(args: argparse.Namespace) -> int:
+    """List, enable, disable and inspect third-party plugins."""
+    import json as _json
+
+    from .plugins import (
+        disable_plugin,
+        discover_plugins,
+        enable_plugin,
+        format_plugin_list,
+        load_settings,
+    )
+
+    plugins = discover_plugins()
+    settings = load_settings()
+    action = args.action
+    target = getattr(args, "target", "")
+
+    if action in ("enable", "disable"):
+        if not target:
+            print(f"nupm plugin {action}: a plugin name is required", file=sys.stderr)
+            return 2
+        if target not in plugins:
+            print(f"nupm plugin: unknown plugin '{target}'", file=sys.stderr)
+            return 2
+        if action == "enable":
+            enable_plugin(target)
+            print(f"nupm: enabled plugin {target}")
+        else:
+            disable_plugin(target)
+            print(f"nupm: disabled plugin {target}")
+        return 0
+
+    if action == "info":
+        info = plugins.get(target or "")
+        if info is None:
+            print(f"nupm plugin: unknown plugin '{target or ''}'", file=sys.stderr)
+            return 2
+        if getattr(args, "json", False):
+            print(_json.dumps(info.__dict__, indent=2, sort_keys=True))
+        else:
+            print(f"{info.name}  ({info.source})")
+            print(f"  location: {info.location}")
+            print(f"  module:   {info.module_name}")
+            print(f"  about:    {info.description}")
+        return 0
+
+    if getattr(args, "json", False):
+        print(_json.dumps({
+            "plugins": {name: info.__dict__ for name, info in plugins.items()},
+            "settings": settings,
+        }, indent=2, sort_keys=True))
+    else:
+        print(format_plugin_list(plugins, settings))
+    return 0
+
+
+def cmd_new(args: argparse.Namespace) -> int:
+    """Scaffold a project from a built-in template."""
+    import json as _json
+
+    from .templates import TemplateError, create_project, describe_template, list_templates
+
+    template = args.template
+    if template == "list":
+        for name in list_templates():
+            print(f"{name:12} {describe_template(name)}")
+        return 0
+    parent = Path(getattr(args, "path", ".")).resolve()
+    try:
+        written = create_project(template, args.name, parent / args.name,
+                                 force=bool(getattr(args, "force", False)))
+    except TemplateError as exc:
+        print(f"nupm new: {exc}", file=sys.stderr)
+        return 2
+    except OSError as exc:
+        print(f"nupm new: {exc}", file=sys.stderr)
+        return 1
+    if getattr(args, "json", False):
+        print(_json.dumps({"template": template, "name": args.name,
+                           "files": [str(p) for p in written]}, indent=2))
+    else:
+        print(f"nupm: created {template} project '{args.name}' "
+              f"({len(written)} files) in {parent / args.name}")
+    return 0
 
 
 def cmd_task(args: argparse.Namespace) -> int:

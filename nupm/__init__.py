@@ -18,7 +18,7 @@ try:
     # Single source of truth: the installed distribution metadata (pyproject).
     __version__: str = _pkg_version("novium-upm")
 except PackageNotFoundError:  # running from an unpackaged source checkout
-    __version__ = "1.2.0"
+    __version__ = "1.3.0"
 
 __author__ = "Novium Core Engineering"
 __all__ = [
@@ -38,9 +38,31 @@ class PackageError(Exception):
     """Base error for all Novium Universal Package Manager operations."""
     pass
 
-from .cache import PackageCache
-from .lockfile import LockEntry, Lockfile
-from .manifest import DependencySpec, NoviumManifest
-from .registry import PackageRegistry
-from .resolver import DependencyResolver
-from .workspace import WorkspaceManager
+#: Heavy submodules are loaded on first attribute access, not at import time.
+#: This keeps `nupm --version` fast (the CLI imports this package before any
+# command module). Public names stay identical thanks to PEP 562.
+_LAZY = {
+    "PackageCache": (".cache", "PackageCache"),
+    "LockEntry": (".lockfile", "LockEntry"),
+    "Lockfile": (".lockfile", "Lockfile"),
+    "DependencySpec": (".manifest", "DependencySpec"),
+    "NoviumManifest": (".manifest", "NoviumManifest"),
+    "PackageRegistry": (".registry", "PackageRegistry"),
+    "DependencyResolver": (".resolver", "DependencyResolver"),
+    "WorkspaceManager": (".workspace", "WorkspaceManager"),
+}
+
+
+def __getattr__(name: str):
+    target = _LAZY.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from importlib import import_module
+
+    value = getattr(import_module(target[0], __name__), target[1])
+    globals()[name] = value
+    return value
+
+
+def __dir__():
+    return sorted(set(globals()) | set(_LAZY))

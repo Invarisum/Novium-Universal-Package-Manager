@@ -2,6 +2,13 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
+## [1.3.0] — General-purpose, extensible, portable
+
+Plugins, scaffolding, workspace local linking, a composite GitHub Action and
+portable Linux/macOS artifacts. Coverage remains at 99% with 1,933 tests.
+
+---
+
 ## [1.2.0] — Calm, observable, shareable
 
 A productivity and trust release. NUPM now knows what software is installed,
@@ -39,7 +46,16 @@ files/packages across machines.
   `package.json` scripts, Makefile targets and conventional Cargo/Go/CMake/Python
   commands. Declared tasks still take priority.
 
-### Added
+### Unreleased (v1.3 work)
+- Plugin system: entry-point + local plugin discovery, enable/disable settings,
+  `nupm plugin list|enable|disable|info`, command and hook registration.
+- Project scaffolding: `nupm new <lang|python|cabi|rust|workspace> <name>`
+  and `nupm new list`.
+- Workspace local linking: members resolve to each other during dependency
+  resolution; `nupm workspace link` shows local links.
+- Startup fast path for `--version` and lazy module/command imports.
+- Composite GitHub Action `setup-nupm` and portable Linux/macOS artifacts
+  (deterministic tarball, Homebrew formula, PKGBUILD, RPM spec, optional .deb).
 - Unified backend facade: `nupm install/remove/list/search --via pip|uv|cargo|go|apt`
   delegates to the right package manager (no shell=True), records usage in the
   software ledger, and supports `--dry-run`/`--json`. apt never runs without

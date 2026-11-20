@@ -264,5 +264,47 @@ class TestBackendAndTaskCLI(unittest.TestCase):
             self.assertIn("allowed", out.getvalue())
 
 
+class TestV13Commands(unittest.TestCase):
+    def test_new_scaffolds_project(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = cli.main(["new", "python", "demo", "--path", td])
+            self.assertEqual(rc, 0)
+            self.assertTrue((Path(td) / "demo" / "novium.json").is_file())
+
+    def test_new_list_templates(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = cli.main(["new", "list"])
+        self.assertEqual(rc, 0)
+        self.assertIn("workspace", out.getvalue())
+
+    def test_plugin_list_json(self):
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch.dict(os.environ, {"NOVIUM_HOME": td}):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    rc = cli.main(["plugin", "list", "--json"])
+            self.assertEqual(rc, 0)
+            self.assertIn("plugins", json.loads(out.getvalue()))
+
+    def test_workspace_link(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "novium.workspace.json").write_text(json.dumps({
+                "workspace": "test", "members": {"a": {"path": "a"}},
+            }), encoding="utf-8")
+            member = root / "a"
+            member.mkdir()
+            (member / "novium.json").write_text(json.dumps({
+                "name": "a", "version": "1.0.0", "kind": "lang"}), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = cli.main(["workspace", "link", "--path", str(root)])
+            self.assertEqual(rc, 0)
+            self.assertIn("a@1.0.0", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

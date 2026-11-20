@@ -47,7 +47,7 @@ class TestWorkflowContents(unittest.TestCase):
         for required in ("cancel-in-progress: true", "timeout-minutes: 30",
                          'pip install -e ".[dev,signing]"',
                          "pre-commit validate-config", "shell: bash",
-                         "--fail-under=92", "Bundled offline registry",
+                         "--fail-under=97", "Bundled offline registry",
                          "Smoke-test installed launchers"):
             self.assertIn(required, text)
         self.assertNotIn('pip install -e ".[signing]"', text)

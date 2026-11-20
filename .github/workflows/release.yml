@@ -39,8 +39,25 @@ jobs:
             dist/windows/*.msi
           if-no-files-found: error
 
+  build-unix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build portable Unix packages
+        run: python scripts/build_linux_packages.py
+      - name: Upload Unix artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: unix-packages
+          path: dist/unix/*
+          if-no-files-found: error
+
   release:
-    needs: build-windows
+    needs: [build-windows, build-unix]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -72,6 +89,12 @@ jobs:
           name: windows-installers
           path: dist/windows
 
+      - name: Download Unix packages
+        uses: actions/download-artifact@v4
+        with:
+          name: unix-packages
+          path: dist/unix
+
       # One release action with all assets: repeated invocations used to
       # overwrite the generated release notes/body.
       - name: Create GitHub release and upload installers
@@ -89,3 +112,4 @@ jobs:
             dist/windows/novium.exe
             dist/windows/nupm-setup.exe
             dist/windows/nupm-*.msi
+            dist/unix/*

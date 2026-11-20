@@ -48,9 +48,11 @@ from .commands import (
     cmd_list,
     cmd_lock,
     cmd_manifest,
+    cmd_new,
     cmd_novium,
     cmd_outdated,
     cmd_pack,
+    cmd_plugin,
     cmd_profile,
     cmd_prune,
     cmd_publish,
@@ -127,9 +129,11 @@ __all__ = [
     "cmd_list",
     "cmd_lock",
     "cmd_manifest",
+    "cmd_new",
     "cmd_novium",
     "cmd_outdated",
     "cmd_pack",
+    "cmd_plugin",
     "cmd_profile",
     "cmd_prune",
     "cmd_publish",
@@ -586,7 +590,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
 
     # workspace
     p_ws = subparsers.add_parser("workspace", help="Multi-project workspace operations")
-    p_ws.add_argument("action", choices=["status", "audit", "sync", "install", "build", "graph"])
+    p_ws.add_argument("action", choices=["status", "audit", "sync", "install", "build",
+                                         "graph", "link"])
     p_ws.add_argument("member", nargs="?", help="Member to build (with `build`)")
     p_ws.add_argument("--path", default=".")
     p_ws.add_argument("--profile", default="release")
@@ -834,6 +839,25 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_share.add_argument("--json", action="store_true", help="Machine-readable output")
     p_share.set_defaults(func=cmd_share)
 
+    # plugin management
+    p_plugin = subparsers.add_parser(
+        "plugin", help="Manage third-party NUPM plugins",
+    )
+    p_plugin.add_argument("action", choices=["list", "enable", "disable", "info"],
+                          help="list | enable | disable | info")
+    p_plugin.add_argument("target", nargs="?", help="Plugin name")
+    p_plugin.add_argument("--json", action="store_true", help="Machine-readable output")
+    p_plugin.set_defaults(func=cmd_plugin)
+
+    # project scaffolding
+    p_new = subparsers.add_parser("new", help="Scaffold a new project from a template")
+    p_new.add_argument("template", help="lang | python | cabi | rust | workspace")
+    p_new.add_argument("name", nargs="?", help="Project name (omit with `list`)")
+    p_new.add_argument("--path", default=".", help="Parent directory (default: cwd)")
+    p_new.add_argument("--force", action="store_true", help="Overwrite existing files")
+    p_new.add_argument("--json", action="store_true", help="Machine-readable output")
+    p_new.set_defaults(func=cmd_new)
+
     # task trust management
     p_task = subparsers.add_parser(
         "task", help="Manage trust for declared/auto-detected project tasks")
@@ -1038,6 +1062,12 @@ def _error_hint(exc: Exception, command: str) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Fast path: `--version` needs no handlers, so skip building the full
+    # parser (and importing every command module) entirely.
+    fast_argv = list(argv if argv is not None else sys.argv[1:])
+    if fast_argv in (["--version"], ["-V"]):
+        print(f"nupm {_pkg_version}")
+        raise SystemExit(0)
     parser = build_parser()
     try:
         args = parser.parse_args(argv)

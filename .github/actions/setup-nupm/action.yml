@@ -1,0 +1,51 @@
+name: setup-nupm
+description: Install NUPM (Novium Universal Package Manager) and verify it
+branding:
+  icon: package
+  color: purple
+
+inputs:
+  version:
+    description: "Release tag to install (empty = latest)"
+    required: false
+    default: ""
+  token:
+    description: "GitHub token for release downloads (avoids rate limits)"
+    required: false
+    default: ""
+
+outputs:
+  version:
+    description: "Installed nupm version"
+    value: ${{ steps.verify.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - name: Download and run installer
+      shell: bash
+      env:
+        NUPM_VERSION: ${{ inputs.version }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        if [ -n "${NUPM_VERSION}" ]; then
+          URL="https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/${NUPM_VERSION}/install.sh"
+        else
+          URL="https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.sh"
+        fi
+        if [ -n "${GH_TOKEN}" ]; then
+          curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" "$URL" -o nupm-install.sh
+        else
+          curl -fsSL "$URL" -o nupm-install.sh
+        fi
+        bash nupm-install.sh
+        echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+
+    - name: Verify installation
+      id: verify
+      shell: bash
+      run: |
+        set -euo pipefail
+        nupm --version
+        echo "version=$(nupm --version | awk '{print $2}')" >> "${GITHUB_OUTPUT}"

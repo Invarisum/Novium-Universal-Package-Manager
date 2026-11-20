@@ -1,8 +1,8 @@
-# Novium Universal Package Manager (NUPM) v1.2
+# Novium Universal Package Manager (NUPM) v1.3
 
 > **The unified package, dependency, and asset manager engineered for everything in the Novium Software Stack.**
 >
-> **Release:** NUPM **v1.2** (`novium_upm` 1.2.0 / edition 2024)
+> **Release:** NUPM **v1.3** (`novium_upm` 1.3.0 / edition 2024)
 > **Install once, use everywhere:** one-line installers on GitHub releases, then `nupm --version` works on any machine.
 
 ```
@@ -323,6 +323,21 @@ NOVIUM_TASK_POLICY=never nupm t           # deny all tasks
 Trust data lives in `.novium/task-trust.json` and is keyed by a SHA-256 of the
 command. In non-interactive contexts tasks are denied unless `--yes` or an
 `always` policy is set.
+
+### Plugins & scaffolding
+
+```bash
+nupm plugin list                       # discover installed plugins
+nupm plugin enable <name>              # third-party commands/hooks
+nupm new list                          # built-in templates
+nupm new python my-app                 # scaffold a project
+```
+
+Workspace members resolve to each other locally during install; use
+`nupm workspace link` to inspect the local links. See `docs/SOFTWARE.md`.
+
+A composite GitHub Action is available at `.github/actions/setup-nupm` and
+portable Linux/macOS artifacts are built by `scripts/build_linux_packages.py`.
 
 ### One-off execution
 
