@@ -72,16 +72,35 @@ jobs:
 
       - name: Validate release version against pyproject
         id: version
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          TAG=${GITHUB_REF#refs/tags/}
-          VERSION=${TAG#v}
           PY_VERSION=$(python -c "import tomllib, pathlib; print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version'])")
-          if [ "$VERSION" != "$PY_VERSION" ]; then
-            echo "::error::tag $TAG does not match pyproject version $PY_VERSION"
-            exit 1
-          fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          python - "$PY_VERSION" <<'PY'
+          import os
+          import re
+          import sys
+
+          tag = os.environ["TAG"]
+          py_version = sys.argv[1]
+
+          def canonical(value: str) -> str:
+              value = value.lstrip("v")
+              match = re.fullmatch(
+                  r"(\d+)\.(\d+)(?:\.(\d+))?(?:[-_.]?(rc|a|b)(\d+))?", value)
+              if not match:
+                  raise SystemExit(f"::error::cannot parse version from tag {tag!r}")
+              major, minor, patch, pre, number = match.groups()
+              return f"{major}.{minor}.{patch or '0'}" + (f"{pre}{number}" if pre else "")
+
+          if canonical(tag) != canonical(py_version):
+              raise SystemExit(
+                  f"::error::tag {tag} does not match pyproject version {py_version}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"tag={tag}\n")
+              out.write(f"version={py_version}\n")
+          PY
 
       - name: Download Windows installers
         uses: actions/download-artifact@v4
@@ -104,7 +123,7 @@ jobs:
           name: NUPM ${{ steps.version.outputs.tag }}
           generate_release_notes: true
           draft: false
-          prerelease: false
+          prerelease: ${{ contains(steps.version.outputs.version, 'rc') }}
           files: |
             scripts/install.sh
             scripts/install.ps1

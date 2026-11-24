@@ -63,6 +63,16 @@ class TestGithubActionsContexts(unittest.TestCase):
         self.assertIn('>> "$GITHUB_ENV"', text)
 
 
+class TestReleaseWorkflow(unittest.TestCase):
+    def test_release_tag_validation_normalizes_pep440(self):
+        path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml"
+        text = path.read_text(encoding="utf-8")
+        self.assertIn("def canonical(", text)
+        self.assertIn("pyproject.toml", text)
+        self.assertNotIn("VERSION=${TAG#v}", text)
+        self.assertIn("prerelease: ${{ contains(steps.version.outputs.version, 'rc') }}", text)
+
+
 class TestCiGate(unittest.TestCase):
     def test_ci_passes_and_reports_stages(self):
         with tempfile.TemporaryDirectory() as td:
