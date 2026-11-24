@@ -231,13 +231,18 @@ def provision_python(install_dir: Path, quiet: bool) -> str:
 
 
 def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
-            scope: str = "user") -> int:
+            scope: str = "user", force: bool = False) -> int:
     root = bundle_root()
     payload = root / "payload"
     if not payload.is_dir():
         print("nupm setup: bundled payload is missing", file=sys.stderr)
         return 1
 
+    if force:
+        for directory in (install_dir, bin_dir):
+            if directory.exists():
+                print(f"nupm setup: force: removing previous installation at {directory}")
+                shutil.rmtree(directory, ignore_errors=True)
     install_dir.mkdir(parents=True, exist_ok=True)
     python_exe = provision_python(install_dir, quiet)
     shutil.copytree(payload, install_dir, dirs_exist_ok=True)
@@ -353,6 +358,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="Install machine-wide (requires elevation)")
     parser.add_argument("--uninstall", action="store_true", help="Remove NUPM")
     parser.add_argument("--quiet", action="store_true")
+    parser.add_argument("--force", action="store_true",
+                        help="Overwrite/remove a previous installation without asking")
+    parser.add_argument("/force", dest="legacy_force", action="store_true",
+                        help=argparse.SUPPRESS)
     # nupm self-update historically invoked the setup EXE with Windows-style
     # switches. Accept them so both entry points stay interchangeable.
     parser.add_argument("/install", dest="legacy_install", action="store_true",
@@ -372,10 +381,13 @@ def main(argv: list[str] | None = None) -> int:
     install_dir = Path(args.dir).resolve() if args.dir else default_install_dir()
     bin_dir = Path(args.bin_dir).resolve() if args.bin_dir else default_bin_dir()
     quiet = bool(args.quiet or args.legacy_quiet)
+    force = bool(args.force or args.legacy_force
+                 or os.environ.get("NOVIUM_FORCE", "").strip().lower()
+                 in ("1", "true", "yes", "on"))
     if args.uninstall:
         return uninstall(install_dir, bin_dir, quiet)
     return install(install_dir, bin_dir, not args.no_path, quiet,
-                   scope="global" if args.global_scope else "user")
+                   scope="global" if args.global_scope else "user", force=force)
 
 
 if __name__ == "__main__":

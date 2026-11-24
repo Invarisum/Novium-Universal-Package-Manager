@@ -15,6 +15,26 @@ class TestTheme(unittest.TestCase):
         # fallback assertions are deterministic.
         theme._glyphs = theme._Glyphs(False)
 
+    def test_windows_without_vt_suppresses_ansi(self):
+        from nupm import ux
+
+        with (mock.patch.object(ux.sys, "platform", "win32"),
+              mock.patch.object(ux, "_vt_ready", False),
+              mock.patch.dict(os.environ, {}, clear=True),
+              mock.patch.object(ux.sys.stderr, "isatty", lambda: True)):
+            self.assertFalse(ux.color_enabled())
+            self.assertEqual(ux.red("boom"), "boom")
+
+    def test_windows_with_vt_allows_ansi(self):
+        from nupm import ux
+
+        with (mock.patch.object(ux.sys, "platform", "win32"),
+              mock.patch.object(ux, "_vt_ready", True),
+              mock.patch.dict(os.environ, {}, clear=True),
+              mock.patch.object(ux.sys.stderr, "isatty", lambda: True)):
+            self.assertTrue(ux.color_enabled())
+            self.assertIn("\x1b[31m", ux.red("boom"))
+
     def test_paint_without_color(self):
         with mock.patch.dict(os.environ, {"NO_COLOR": "1"}, clear=False):
             self.assertEqual(theme.paint("x", "red", bold=True), "x")

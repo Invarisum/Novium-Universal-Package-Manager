@@ -28,6 +28,44 @@ _CODES = {"reset": "0", "bold": "1", "dim": "2", "red": "31",
           "green": "32", "yellow": "33", "blue": "34", "cyan": "36"}
 
 
+_vt_ready: bool | None = None
+
+
+def _windows_vt_ready() -> bool:
+    """Enable (and verify) Windows console virtual-terminal processing.
+
+    PowerShell 5.1's conhost prints ANSI escapes literally unless
+    ENABLE_VIRTUAL_TERMINAL_PROCESSING is set. Without this check NUPM emits
+    raw ``\\x1b[31m`` sequences that look broken.
+    """
+    global _vt_ready
+    if _vt_ready is not None:
+        return _vt_ready
+    if sys.platform != "win32":
+        _vt_ready = True
+        return _vt_ready
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        enable_vt = 0x0004
+        for handle_id in (-12, -11):  # STD_ERROR_HANDLE, STD_OUTPUT_HANDLE
+            handle = kernel32.GetStdHandle(handle_id)
+            mode = ctypes.c_uint32()
+            if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+                continue
+            if not mode.value & enable_vt:
+                kernel32.SetConsoleMode(handle, mode.value | enable_vt)
+            kernel32.GetConsoleMode(handle, ctypes.byref(mode))
+            if mode.value & enable_vt:
+                _vt_ready = True
+                return True
+    except Exception:
+        pass
+    _vt_ready = False
+    return False
+
+
 def color_enabled() -> bool:
     """Whether styled terminal output is appropriate right now."""
     if flag("json"):
@@ -40,8 +78,11 @@ def color_enabled() -> bool:
         return False
     force = os.environ.get("FORCE_COLOR", "").strip().lower()
     if force not in ("", "0", "false", "no"):
+        _windows_vt_ready()  # best effort; an explicit request still wins
         return True
     if os.environ.get("TERM", "").lower() == "dumb":
+        return False
+    if not _windows_vt_ready():
         return False
     stream = sys.stderr
     return bool(getattr(stream, "isatty", lambda: False)())

@@ -97,6 +97,16 @@ def test_setup_exe_fallback_calls_bundled_exe(tmp_path, monkeypatch):
     assert (bin_dir / "nupm.ps1").is_file()
 
 
+def test_installers_support_force_overwrite():
+    ps1 = (REPO / "scripts" / "install.ps1").read_text(encoding="utf-8")
+    sh = (REPO / "scripts" / "install.sh").read_text(encoding="utf-8")
+    exe = (REPO / "scripts" / "windows_installer.py").read_text(encoding="utf-8")
+    assert "[switch]$Force" in ps1 and "Remove-Item -LiteralPath $target -Recurse -Force" in ps1
+    assert "NOVIUM_FORCE" in ps1 and "--force|--reinstall" in sh
+    assert "rm -rf \"${INSTALL_DIR}\" \"${BIN_DIR}\"" in sh
+    assert '"--force"' in exe and "shutil.rmtree(directory, ignore_errors=True)" in exe
+
+
 def test_build_can_embed_python_runtime():
     text = (REPO / "scripts" / "build_windows_installer.py").read_text(encoding="utf-8")
     assert "NOVIUM_PYTHON_DIR" in text

@@ -4,6 +4,15 @@ All notable changes to the Novium Universal Package Manager are documented here.
 
 ## [1.4.0rc2] — v1.4-rc2 — Pure compatibility, fast startup, clear errors
 
+### Output and force-overwrite fixes (latest pass)
+- Windows console: NUPM now enables (and verifies) virtual-terminal processing
+  before emitting colour. PowerShell 5.1 without VT support gets plain text
+  instead of raw `\\x1b[31m` escapes. `FORCE_COLOR` still overrides explicitly.
+- All installers accept a mandatory force/overwrite mode: `-Force` (install.ps1),
+  `--force`/`--reinstall` (install.sh) and `--force` (nupm-setup.exe), plus the
+  `NOVIUM_FORCE=1` environment override. Previous install directories are
+  removed and rebuilt; approval prompts are skipped.
+
 ### Bundled Python runtime (latest pass)
 - Installers now provision Python themselves: `nupm-setup.exe` embeds an
   optional `payload/python` runtime when built with `NOVIUM_PYTHON_DIR`, and at

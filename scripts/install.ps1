@@ -18,9 +18,11 @@ param(
     [switch]$Global,
     [switch]$Yes,      # approve the all-in-one dependency setup without prompting
     [switch]$NoSetup,  # skip the final scan/install step entirely
-    [switch]$NoPause   # do not wait for Enter before closing (for automation)
+    [switch]$NoPause,  # do not wait for Enter before closing (for automation)
+    [switch]$Force     # overwrite/remove a previous installation without asking
 )
 $ErrorActionPreference = "Stop"
+$force = $Force -or ([Environment]::GetEnvironmentVariable("NOVIUM_FORCE") -in @('1','true','yes','on'))
 
 # Older .NET Framework defaults to TLS 1.0/1.1, which the GitHub API rejects.
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
@@ -133,7 +135,7 @@ function Find-Python {
 # downloaded: install Python with winget, after one approval prompt.
 function Install-Python {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return $false }
-    $approve = $Yes
+    $approve = $Yes -or $force
     if (-not $approve -and [Environment]::UserInteractive -and $Host.Name -eq "ConsoleHost") {
         $answer = Read-Host "nupm: Python 3.10+ is missing. Install it with winget now? [Y/n]"
         $approve = [string]::IsNullOrWhiteSpace($answer) -or $answer -match '^(y|yes)$'
@@ -478,7 +480,7 @@ function Complete-Setup {
     $launcher = Join-Path $binDir "nupm.cmd"
     if ($NoSetup -or -not (Test-Path -LiteralPath $launcher)) { return }
 
-    $approve = $Yes
+    $approve = $Yes -or $force
     if (-not $approve -and [Environment]::UserInteractive -and $Host.Name -eq "ConsoleHost") {
         Write-Host ""
         $answer = Read-Host "nupm: scan this PC and install missing tools now? [Y/n]"
@@ -494,6 +496,15 @@ function Complete-Setup {
 }
 
 # --- Main -------------------------------------------------------------------
+if ($force) {
+    foreach ($target in @($installDir, $binDir)) {
+        if (Test-Path -LiteralPath $target) {
+            Write-Host "nupm: force: removing previous installation at $target"
+            Remove-Item -LiteralPath $target -Recurse -Force
+        }
+    }
+}
+
 if (-not $py) {
     # No interpreter: prefer self-contained release binaries; if those are not
     # published yet, offer to install Python with winget and install from source.

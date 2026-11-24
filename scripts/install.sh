@@ -16,11 +16,14 @@ REPO_URL="${NOVIUM_REPO_URL:-https://github.com/${REPO}.git}"
 SCOPE="${NOVIUM_SCOPE:-user}"
 ASSUME_YES=0
 DO_SETUP=1
+FORCE=0
+case "${NOVIUM_FORCE:-0}" in 1|true|yes|on) FORCE=1 ;; esac
 for arg in "$@"; do
     case "$arg" in
         --global) SCOPE="global" ;;
         --yes|-y) ASSUME_YES=1 ;;
         --no-setup) DO_SETUP=0 ;;
+        --force|--reinstall) FORCE=1 ;;
     esac
 done
 if [ "$SCOPE" = "global" ]; then
@@ -248,6 +251,10 @@ finish_setup() {
 
 # --- Main -------------------------------------------------------------------
 main() {
+    if [ "${FORCE}" -eq 1 ]; then
+        echo "nupm: force: removing previous installations"
+        rm -rf "${INSTALL_DIR}" "${BIN_DIR}"
+    fi
     if ! fetch_release && ! fetch_git; then
         echo "nupm: error: could not download or clone NUPM." >&2
         exit 1
