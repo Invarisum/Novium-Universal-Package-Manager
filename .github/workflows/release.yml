@@ -16,8 +16,12 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Install PyInstaller
-        run: python -m pip install --upgrade pip pyinstaller
+      - name: Install PyInstaller and package metadata
+        # PyInstaller's --copy-metadata novium-upm needs the distribution
+        # installed; without it the build exits 1.
+        run: |
+          python -m pip install --upgrade pip pyinstaller
+          python -m pip install -e . --no-deps
 
       - name: Build Windows EXEs
         run: python scripts/build_windows_installer.py

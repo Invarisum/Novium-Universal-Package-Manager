@@ -72,6 +72,14 @@ class TestReleaseWorkflow(unittest.TestCase):
         self.assertNotIn("VERSION=${TAG#v}", text)
         self.assertIn("prerelease: ${{ contains(steps.version.outputs.version, 'rc') }}", text)
 
+    def test_windows_build_installs_package_metadata(self):
+        path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml"
+        text = path.read_text(encoding="utf-8")
+        self.assertIn("python -m pip install -e . --no-deps", text)
+        build = (Path(__file__).resolve().parent.parent / "scripts" /
+                 "build_windows_installer.py").read_text(encoding="utf-8")
+        self.assertIn('"--copy-metadata", "novium-upm"', build)
+
 
 class TestCiGate(unittest.TestCase):
     def test_ci_passes_and_reports_stages(self):
