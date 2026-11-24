@@ -71,7 +71,7 @@ jobs:
         run: bash -n scripts/install.sh
 
       - name: Validate PowerShell installer syntax
-        shell: pwsh
+        shell: powershell
         run: |
           $tokens = $null
           $errors = $null

@@ -71,6 +71,7 @@ class TestRunnerSelection(unittest.TestCase):
             self.assertIn("runs-on: self-hosted", text)
             self.assertNotIn("runs-on: windows-latest", text)
             self.assertNotIn("runs-on: ubuntu-latest", text)
+            self.assertNotIn("shell: pwsh", text)
 
 
 class TestReleaseWorkflow(unittest.TestCase):

@@ -24,25 +24,25 @@ jobs:
           python -m pip install -e . --no-deps
 
       - name: Fetch embeddable Python for bundling
-        shell: pwsh
+        shell: powershell
         run: |
           $version = if ($env:NOVIUM_PYTHON_VERSION) { $env:NOVIUM_PYTHON_VERSION } else { '3.12.9' }
           $url = "https://www.python.org/ftp/python/$version/python-$version-embed-amd64.zip"
           $zip = Join-Path $env:RUNNER_TEMP 'python-embed.zip'
           Invoke-WebRequest -Uri $url -OutFile $zip -TimeoutSec 300
           $dir = Join-Path $env:RUNNER_TEMP 'python-runtime'
-          Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
           "NOVIUM_PYTHON_DIR=$dir" >> $env:GITHUB_ENV
 
       - name: Build Windows EXEs
         run: python scripts/build_windows_installer.py
 
       - name: Install WiX Toolset (per-user, no SDK/admin)
-        shell: pwsh
+        shell: powershell
         run: ./scripts/install_wix.ps1
 
       - name: Build Windows MSI
-        shell: pwsh
+        shell: powershell
         run: python scripts/build_windows_msi.py
 
       - name: Upload Windows artifacts
