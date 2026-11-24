@@ -124,6 +124,7 @@ jobs:
           generate_release_notes: true
           draft: false
           prerelease: ${{ contains(steps.version.outputs.version, 'rc') }}
+          fail_on_unmatched_files: true
           files: |
             scripts/install.sh
             scripts/install.ps1
