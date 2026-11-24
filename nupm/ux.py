@@ -14,10 +14,90 @@ import time
 from collections.abc import Iterator
 from typing import Any
 
+from . import theme
+
 _DEFAULTS = {"quiet": False, "json": False, "yes": False,
              "non_interactive": False, "verbose": False, "explain": False}
 _state: dict[str, bool] = dict(_DEFAULTS)
 _depth = 0
+
+#: ANSI palette reused from ``nupm.shell.render_prompt`` so the CLI stays
+#: dependency-free on a fresh PC. NO_COLOR (any value) always wins, matching
+#: the existing shell-prompt convention.
+_CODES = {"reset": "0", "bold": "1", "dim": "2", "red": "31",
+          "green": "32", "yellow": "33", "blue": "34", "cyan": "36"}
+
+
+def color_enabled() -> bool:
+    """Whether styled terminal output is appropriate right now."""
+    if flag("json"):
+        return False
+    # argparse errors happen before ux.session() is entered; honour --json
+    # there too so machine-readable runs never contain ANSI escapes.
+    if not in_session() and "--json" in sys.argv[1:]:
+        return False
+    if os.environ.get("NO_COLOR") is not None:
+        return False
+    force = os.environ.get("FORCE_COLOR", "").strip().lower()
+    if force not in ("", "0", "false", "no"):
+        return True
+    if os.environ.get("TERM", "").lower() == "dumb":
+        return False
+    stream = sys.stderr
+    return bool(getattr(stream, "isatty", lambda: False)())
+
+
+def paint(text: object, *styles: str) -> str:
+    """Wrap ``text`` in ANSI styles when color is enabled."""
+    value = str(text)
+    if not value or not color_enabled():
+        return value
+    prefix = "".join(f"\033[{_CODES[style]}m" for style in styles if style in _CODES)
+    return f"{prefix}{value}\033[0m" if prefix else value
+
+
+def red(text: object) -> str:
+    return paint(text, "red")
+
+
+def green(text: object) -> str:
+    return paint(text, "green")
+
+
+def yellow(text: object) -> str:
+    return paint(text, "yellow")
+
+
+def cyan(text: object) -> str:
+    return paint(text, "cyan")
+
+
+def bold(text: object) -> str:
+    return paint(text, "bold")
+
+
+def mark(text: str, token: str, *styles: str) -> str:
+    """Highlight the first case-sensitive occurrence of ``token`` in ``text``.
+
+    Without color the original string is returned byte-for-byte, so existing
+    substring assertions in scripts and tests keep working.
+    """
+    if not token or token not in text or not color_enabled():
+        return text
+    before, after = text.split(token, 1)
+    return before + paint(token, *styles) + after
+
+
+def error(message: object, *, hint: str = "") -> str:
+    """Print a styled one-line error to stderr and return the plain text.
+
+    The ``nupm: error: <message>`` substring is kept contiguous at all times.
+    """
+    plain = f"nupm: error: {message}"
+    print(f"{theme.paint(theme.g().cross, 'red')} {red(plain)}", file=sys.stderr)
+    if hint:
+        print(f"  {cyan('Try:')} {hint}", file=sys.stderr)
+    return plain
 
 
 def _env_flag(name: str) -> bool:
@@ -196,5 +276,7 @@ class Progress:
         sys.stderr.flush()
 
 
-__all__ = ["Progress", "confirm", "detail", "duration", "flag", "hint",
-           "human_bytes", "in_session", "note", "seconds", "session", "warn"]
+__all__ = ["Progress", "bold", "color_enabled", "confirm", "cyan", "detail",
+           "duration", "error", "flag", "green", "hint", "human_bytes",
+           "in_session", "mark", "note", "paint", "red", "seconds", "session",
+           "warn", "yellow"]

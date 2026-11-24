@@ -8,91 +8,103 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import os
 import sys
+from typing import NoReturn
 
 from . import __version__ as _pkg_version
-from . import ux
-from .backends import BACKENDS
-from .commands import (
-    _add_common_install_flags,
-    _add_frozen_flag,
-    cmd_add,
-    cmd_audit,
-    cmd_b,
-    cmd_bundle,
-    cmd_cache,
-    cmd_ci,
-    cmd_clean,
-    cmd_completion,
-    cmd_config,
-    cmd_doctor,
-    cmd_env,
-    cmd_explain,
-    cmd_export,
-    cmd_export_cdeps,
-    cmd_fetch,
-    cmd_fix,
-    cmd_git,
-    cmd_harden,
-    cmd_help,
-    cmd_import,
-    cmd_index,
-    cmd_info,
-    cmd_init,
-    cmd_install,
-    cmd_job,
-    cmd_joke,
-    cmd_keygen,
-    cmd_licenses,
-    cmd_lint,
-    cmd_list,
-    cmd_lock,
-    cmd_manifest,
-    cmd_new,
-    cmd_novium,
-    cmd_outdated,
-    cmd_pack,
-    cmd_plugin,
-    cmd_profile,
-    cmd_prune,
-    cmd_publish,
-    cmd_quickstart,
-    cmd_r,
-    cmd_register,
-    cmd_register_cloud,
-    cmd_register_local,
-    cmd_reinstall,
-    cmd_remove,
-    cmd_repair,
-    cmd_rollback,
-    cmd_runtime,
-    cmd_sbom,
-    cmd_search,
-    cmd_self_update,
-    cmd_serve,
-    cmd_share,
-    cmd_shell,
-    cmd_sign_index,
-    cmd_software,
-    cmd_stress,
-    cmd_t,
-    cmd_task,
-    cmd_toolchain,
-    cmd_tree,
-    cmd_trust,
-    cmd_uninstall,
-    cmd_update,
-    cmd_vendor,
-    cmd_verify,
-    cmd_why,
-    cmd_why_not,
-    cmd_workspace,
-    cmd_x,
-)
-from .downloader import DEFAULT_TIMEOUT
-from .install import check_for_updates, execute_install, parse_package_spec
-from .shell import SHELLS
-from .troll import joke_command, random_joke, trollify
+from . import theme, ux
+
+# Importing every command module up front made even ``nupm --version`` load
+# ~40 NUPM modules / 240 stdlib modules. Resolve the public CLI names on first
+# use instead; ``build_parser`` still sees exactly the same callables.
+_LAZY_IMPORTS: dict[str, tuple[str, str]] = {
+    "BACKENDS": (".backends", "BACKENDS"),
+    "DEFAULT_TIMEOUT": (".downloader", "DEFAULT_TIMEOUT"),
+    "SHELLS": (".shell", "SHELLS"),
+    "check_for_updates": (".install", "check_for_updates"),
+    "execute_install": (".install", "execute_install"),
+    "parse_package_spec": (".install", "parse_package_spec"),
+    "joke_command": (".troll", "joke_command"),
+    "random_joke": (".troll", "random_joke"),
+    "trollify": (".troll", "trollify"),
+}
+for _cmd in (
+    "_add_common_install_flags", "_add_frozen_flag",
+    "cmd_add", "cmd_audit", "cmd_b", "cmd_bundle", "cmd_cache", "cmd_ci",
+    "cmd_clean", "cmd_completion", "cmd_config", "cmd_doctor", "cmd_env",
+    "cmd_explain", "cmd_export", "cmd_export_cdeps", "cmd_fetch", "cmd_fix",
+    "cmd_git", "cmd_harden", "cmd_help", "cmd_import", "cmd_index", "cmd_info",
+    "cmd_init", "cmd_install", "cmd_job", "cmd_joke", "cmd_keygen",
+    "cmd_licenses", "cmd_lint", "cmd_list", "cmd_lock", "cmd_manifest",
+    "cmd_new", "cmd_novium", "cmd_outdated", "cmd_pack", "cmd_plugin",
+    "cmd_profile", "cmd_prune", "cmd_publish", "cmd_quickstart", "cmd_r",
+    "cmd_register", "cmd_register_cloud", "cmd_register_local", "cmd_reinstall",
+    "cmd_remove", "cmd_repair", "cmd_rollback", "cmd_runtime", "cmd_sbom",
+    "cmd_search", "cmd_self_update", "cmd_serve", "cmd_share", "cmd_shell",
+    "cmd_sign_index", "cmd_software", "cmd_stress", "cmd_t", "cmd_task",
+    "cmd_toolchain", "cmd_tree", "cmd_trust", "cmd_uninstall", "cmd_update",
+    "cmd_vendor", "cmd_verify", "cmd_why", "cmd_why_not", "cmd_workspace",
+    "cmd_x", "cmd_setup", "cmd_benchmark", "cmd_fun",
+):
+    _LAZY_IMPORTS[_cmd] = (".commands", _cmd)
+
+
+def __getattr__(name: str):
+    target = _LAZY_IMPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from importlib import import_module
+
+    value = getattr(import_module(target[0], __name__.rpartition(".")[0]), target[1])
+    globals()[name] = value
+    return value
+
+
+def __dir__():
+    return sorted(set(globals()) | set(_LAZY_IMPORTS))
+
+
+#: Set by _HighlightParser.error() so main() does not also print its legacy
+#: (and frequently wrong) "unknown command" fallback for subparser errors.
+_PARSER_ERROR_HANDLED = False
+#: Raw argv shared with subparsers (which do not inherit root attributes).
+_PARSER_ARGV: list[str] = []
+#: Deferred typo correction + joke, used by the interactive "run it?" prompt.
+_PARSER_CORRECTION: tuple[str, list[str]] | None = None
+_PARSER_JOKE: str = ""
+
+
+def _interactive() -> bool:
+    """True only for a real human terminal (argparse errors predate ux.session)."""
+    if not sys.stdin.isatty():
+        return False
+    argv = list(_PARSER_ARGV) or sys.argv[1:]
+    if any(flag in argv for flag in ("--non-interactive", "--json", "--quiet")):
+        return False
+    return not (os.environ.get("NOVIUM_AGENT") or os.environ.get("NOVIUM_NON_INTERACTIVE")
+                or os.environ.get("NOVIUM_QUIET") or os.environ.get("NOVIUM_JSON"))
+
+
+def _bind_parser_names() -> None:
+    """Bind the handlers the parser references into module globals.
+
+    Bare name lookups inside a function do not go through PEP 562, so the
+    parser's ``cmd_*`` references need real globals. The commands module is
+    cheap to import now; the other three are tiny leaf modules.
+    """
+    if "cmd_help" not in globals():
+        from importlib import import_module
+
+        commands = import_module(".commands", "nupm")
+        for name, (module, attr) in _LAZY_IMPORTS.items():
+            if module == ".commands":
+                # setdefault preserves any monkeypatch applied before the first
+                # parser build (e.g. tests patching joke_command).
+                globals().setdefault(name, getattr(commands, attr))
+        for name in ("BACKENDS", "DEFAULT_TIMEOUT", "SHELLS", "joke_command", "trollify"):
+            module, attr = _LAZY_IMPORTS[name]
+            globals().setdefault(name, getattr(import_module(module, "nupm"), attr))
 
 __all__ = [
     "build_parser",
@@ -100,6 +112,7 @@ __all__ = [
     "cmd_add",
     "cmd_audit",
     "cmd_b",
+    "cmd_benchmark",
     "cmd_bundle",
     "cmd_cache",
     "cmd_ci",
@@ -113,6 +126,7 @@ __all__ = [
     "cmd_export_cdeps",
     "cmd_fetch",
     "cmd_fix",
+    "cmd_fun",
     "cmd_git",
     "cmd_harden",
     "cmd_help",
@@ -151,6 +165,7 @@ __all__ = [
     "cmd_search",
     "cmd_self_update",
     "cmd_serve",
+    "cmd_setup",
     "cmd_share",
     "cmd_shell",
     "cmd_sign_index",
@@ -188,14 +203,16 @@ class _FamilyHelpAction(argparse.Action):
 
 #: Commands shown in the default help. Everything else is one `nupm help all` away.
 EVERYDAY_COMMANDS: frozenset[str] = frozenset({
-    "init", "add", "i", "install", "remove", "list",
+    "init", "add", "i", "install", "remove", "list", "setup",
     "b", "build", "r", "run", "t", "test",
 })
 
 
 def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    _bind_parser_names()
+    parser = _HighlightParser(
         prog="nupm",
+        formatter_class=_ThemeHelpFormatter,
         description="Novium Universal Package Manager (NUPM) — Unified package and asset manager for the Novium stack.",
     )
     parser.add_argument("--registry", default="", help="Registry URL or local path override")
@@ -210,7 +227,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     parser.add_argument("--verbose", action="store_true", help="Show extra context")
     parser.add_argument("--explain", action="store_true",
                         help="Show security/policy context for decisions and failures")
-    subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers = parser.add_subparsers(dest="command", required=True,
+                                       action=_ThemeSubParsersAction)
 
     # discovery / calm UX
     p_help = subparsers.add_parser("help", help="Show every command (default help shows the everyday ones)")
@@ -220,6 +238,55 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_quick = subparsers.add_parser("quickstart", help="Friendly first-run check")
     p_quick.add_argument("--path", default=".", help="Project directory (default: cwd)")
     p_quick.set_defaults(func=cmd_quickstart)
+
+    # Fresh-PC onboarding: scan dependencies, install with approval, register.
+    p_setup = subparsers.add_parser(
+        "setup", aliases=["onboard", "bootstrap"],
+        help="Scan a fresh PC, install missing tools with approval and register NUPM globally",
+    )
+    p_setup.add_argument("--global", dest="global_scope", action="store_true",
+                         help="Install/register machine-wide (needs elevation) instead of per-user")
+    p_setup.add_argument("--yes", "-y", dest="setup_yes", action="store_true",
+                         help="Approve all proposed installs and registration steps")
+    p_setup.add_argument("--dry-run", action="store_true",
+                         help="Show the plan without changing anything")
+    p_setup.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
+    p_setup.add_argument("--only", default="", metavar="A,B",
+                         help="Only scan these requirements "
+                              "(python,git,curl,pip,cmake,ninja,node,go,uv,cargo)")
+    p_setup.add_argument("--with-optional", action="store_true",
+                         help="Include optional build/language tools in the plan")
+    p_setup.add_argument("--shell", default="", metavar="A,B",
+                         help="Shells to register (default: powershell,pwsh on Windows; bash,zsh elsewhere)")
+    p_setup.add_argument("--no-register", action="store_true",
+                         help="Only scan/install; do not touch PATH or shell profiles")
+    p_setup.add_argument("--simulate-fresh", action="store_true",
+                         help="Verify the fresh-PC flow: pretend no tools exist (implies --dry-run)")
+    p_setup.set_defaults(func=cmd_setup)
+
+    # Performance benchmarks: startup, latency and install ETA.
+    p_bench = subparsers.add_parser(
+        "benchmark", help="Measure startup, command latency and install/verify ETA",
+    )
+    p_bench.add_argument("--runs", type=int, default=3,
+                         help="Median sample count for each micro-benchmark (default: 3)")
+    p_bench.add_argument("--size", type=int, default=150, metavar="MB",
+                         help="Installer size used for the ETA estimate (default: 150)")
+    p_bench.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
+    p_bench.set_defaults(func=cmd_benchmark)
+
+    # Boredom relief: easter eggs, trolls and tiny toys under one umbrella.
+    p_fun = subparsers.add_parser("fun", help="Fortunes, facts, roasts, timers and other distractions")
+    p_fun.add_argument("action", nargs="?", default="list",
+                       help="fortune | fact | quote | dadjoke | magic8ball | coinflip | ascii | "
+                            "roast | blame | excuse | timer | pomodoro | countdown | clock | list")
+    p_fun.add_argument("value", nargs="?", default="",
+                       help="Question for magic8ball, art name, or duration/target")
+    p_fun.add_argument("--target", default="", help="Roast/blame target")
+    p_fun.add_argument("--seconds", type=int, default=0, help="Seconds for timer/countdown")
+    p_fun.add_argument("--minutes", type=int, default=0, help="Minutes for pomodoro")
+    p_fun.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
+    p_fun.set_defaults(func=cmd_fun)
 
     p_explain = subparsers.add_parser("explain", help="Explain policy, audit history and tool recommendations")
     p_explain.add_argument("command", nargs=argparse.REMAINDER,
@@ -1061,6 +1128,154 @@ def _error_hint(exc: Exception, command: str) -> str:
     return "nupm help (full command reference)"
 
 
+class _ThemeHelpFormatter(argparse.RawDescriptionHelpFormatter):
+    """Claude Code-style help: dim rules over section titles."""
+
+    def start_section(self, heading: str | None) -> None:
+        super().start_section(theme.header((heading or "options").upper()))
+
+
+class _ThemeSubParsersAction(argparse._SubParsersAction):
+    """Give every subparser the themed formatter."""
+
+    def add_parser(self, name, **kwargs):
+        kwargs.setdefault("formatter_class", _ThemeHelpFormatter)
+        return super().add_parser(name, **kwargs)
+
+
+class _HighlightParser(argparse.ArgumentParser):
+    """Argparse parser with a compact, colour-highlighted error path.
+
+    The stock ``error()`` dumps a ``usage:`` block followed by a one-line error
+    that lists every subcommand when a command is mistyped. That is the "pure
+    white error screen" users hit on a typo. We replace it with a short line
+    that highlights the offending token and one actionable next step.
+    """
+
+    def error(self, message: str) -> NoReturn:
+        global _PARSER_ERROR_HANDLED, _PARSER_CORRECTION, _PARSER_JOKE
+        _PARSER_ERROR_HANDLED = True
+        argv = list(_PARSER_ARGV)
+        title, bad, notes, suggestion, joke = _classify_error(self, message, argv)
+        print(_render_error_line(self.prog, title, bad), file=sys.stderr)
+        if title.startswith("unknown command") and suggestion:
+            # One compact line instead of a stack of hints. An interactive
+            # shell gets an "Enter to run it" prompt in main()'s exit handler.
+            print("   " + "   ".join([*notes, f"{ux.cyan('Try:')} {suggestion}"]),
+                  file=sys.stderr)
+            corrected = suggestion.split()
+            if corrected and corrected[0] == "nupm":
+                corrected = corrected[1:]
+            _PARSER_CORRECTION = (corrected[0], corrected[1:]) if corrected else None
+            _PARSER_JOKE = joke
+        else:
+            for note in notes:
+                print(f"   {note}", file=sys.stderr)
+            if suggestion:
+                print(f"   {ux.cyan('Try:')} {suggestion}", file=sys.stderr)
+            if joke:
+                from . import troll
+
+                print(troll.line(joke), file=sys.stderr)
+        self.exit(2, "")
+
+    def format_help(self) -> str:
+        text = super().format_help()
+        if self.prog == "nupm" and ux.color_enabled():
+            text = (theme.banner(_pkg_version) + "\n\n" + text + "\n\n"
+                    + theme.tip("nupm setup repairs a fresh PC")
+                    + "\n" + theme.tip("nupm help all lists every command") + "\n")
+        return text
+
+
+def _render_error_line(prog: str, title: str, bad: str | None) -> str:
+    plain = f"{prog}: error: {title}"
+    if not bad or not ux.color_enabled():
+        body = ux.red(plain)
+    else:
+        quoted = f"'{bad}'"
+        before, sep, after = plain.partition(quoted)
+        if not sep:
+            before, sep, after = plain.partition(bad)
+        body = (ux.red(before) + ux.paint(sep, "bold", "red") + ux.red(after)
+                if sep else ux.red(plain))
+    # The ✗ / x mark echoes Claude Code's compact status glyph; the exact
+    # "nupm: error: ..." substring stays contiguous for scripts and tests.
+    return f"{theme.paint(theme.g().cross, 'red')} {body}"
+
+
+def _joke_for(bad: str = "", suggestion: str = "") -> str:
+    """Pick a joke for an error: a typo needle when we can name the culprit."""
+    from . import troll
+
+    if not troll.active():
+        return ""
+    if bad and suggestion:
+        return troll.typo_joke(bad, suggestion)
+    return troll.random_joke()
+
+
+def _classify_error(
+    parser: argparse.ArgumentParser, message: str, argv: list[str],
+) -> tuple[str, str | None, list[str], str, str]:
+    """Turn an argparse message into (title, bad token, notes, Try:, joke)."""
+    import re
+
+    match = re.search(r"invalid choice: '([^']*)'", message)
+    if match:
+        bad = match.group(1)
+        if "argument command:" in message or parser.prog == "nupm":
+            suggestion = _suggest_command(bad, parser)
+            notes = []
+            if suggestion:
+                notes.append(f"Did you mean {ux.yellow(repr(suggestion))}?")
+            # Drop global flags and the mistyped token; keep only real args
+            # that follow it (e.g. `nupm --quiet instl --path X`).
+            rest = " ".join(
+                arg for arg in argv[1:] if not arg.startswith("-") and arg != bad
+            )
+            return (f"unknown command '{bad}'", bad, notes,
+                    f"nupm {suggestion or 'help all'} {rest}".strip(),
+                    _joke_for(bad, suggestion or ""))
+        allowed = re.findall(r"'([^']*)'", message.split("(choose from", 1)[-1])
+        name = re.search(r"argument (--?[\w-]+):", message)
+        option = name.group(1) if name else "value"
+        notes = [f"Valid values: {ux.yellow(', '.join(allowed))}"] if allowed else []
+        return (f"invalid value '{bad}' for {option}", bad, notes,
+                f"{parser.prog} --help", _joke_for(bad))
+
+    match = re.search(r"unrecognized arguments: (\S+)", message)
+    if match:
+        bad = match.group(1)
+        options = [
+            opt for action in parser._actions for opt in getattr(action, "option_strings", [])
+            if opt.startswith("-")
+        ]
+        close = difflib.get_close_matches(bad, options, n=1, cutoff=0.6)
+        notes = []
+        if bad.startswith("-") and close:
+            notes.append(f"Did you mean {ux.yellow(repr(close[0]))}?")
+        return (f"unrecognized option '{bad}'" if bad.startswith("-")
+                else f"unexpected argument '{bad}'", bad, notes,
+                f"{parser.prog} --help", _joke_for(bad, close[0] if close else ""))
+
+    match = re.search(r"the following arguments are required: (\S+)", message)
+    if match:
+        bad = match.group(1)
+        return (f"missing required argument '{bad}'", bad, [],
+                f"{parser.prog} --help", _joke_for())
+
+    match = re.search(r"invalid \w+ value: '([^']*)'", message)
+    if match:
+        bad = match.group(1)
+        name = re.search(r"argument (--?[\w-]+):", message)
+        option = name.group(1) if name else "value"
+        return (f"invalid value '{bad}' for {option}", bad, [],
+                f"{parser.prog} --help", _joke_for(bad))
+
+    return (message, None, [], "nupm help all", _joke_for())
+
+
 def main(argv: list[str] | None = None) -> int:
     # Fast path: `--version` needs no handlers, so skip building the full
     # parser (and importing every command module) entirely.
@@ -1068,6 +1283,11 @@ def main(argv: list[str] | None = None) -> int:
     if fast_argv in (["--version"], ["-V"]):
         print(f"nupm {_pkg_version}")
         raise SystemExit(0)
+    global _PARSER_ERROR_HANDLED, _PARSER_ARGV, _PARSER_CORRECTION, _PARSER_JOKE
+    _PARSER_ERROR_HANDLED = False
+    _PARSER_ARGV = list(fast_argv)
+    _PARSER_CORRECTION = None
+    _PARSER_JOKE = ""
     parser = build_parser()
     try:
         args = parser.parse_args(argv)
@@ -1084,7 +1304,7 @@ def main(argv: list[str] | None = None) -> int:
         # argparse calls sys.exit(2) on an invalid subcommand; suggest a
         # correction before giving up. Code 0 (--help/--version) must
         # propagate so callers/tests see the original behaviour.
-        if exc.code == 2 and argv:
+        if exc.code == 2 and argv and not _PARSER_ERROR_HANDLED:
             suggestion = _suggest_command(argv[0], parser)
             if suggestion:
                 print(
@@ -1092,9 +1312,31 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 print(f"Try: nupm {suggestion} {' '.join(argv[1:])}", file=sys.stderr)
+        if exc.code == 2 and _PARSER_ERROR_HANDLED:
+            correction = _PARSER_CORRECTION
+            if correction and _interactive():
+                command, rest = correction
+                try:
+                    sys.stderr.write(theme.prompt(f"Run 'nupm {command}' instead?", default=True))
+                    sys.stderr.flush()
+                    line = sys.stdin.readline()
+                    answer = line.strip().lower() if line else "n"
+                except (EOFError, KeyboardInterrupt):
+                    answer = "n"
+                if answer in ("", "y", "yes"):
+                    _PARSER_CORRECTION = None
+                    return main([command, *rest])
+            joke = _PARSER_JOKE
+            if joke:
+                from . import troll
+
+                print(troll.line(joke), file=sys.stderr)
         raise
     with ux.session(args):
         try:
+            from . import commands as _commands
+
+            _commands._ensure_handler_globals(args.func)
             result = args.func(args)
             if ux.flag("explain"):
                 from .guard import audit_path, verify_audit
@@ -1106,9 +1348,13 @@ def main(argv: list[str] | None = None) -> int:
             print("\nnupm: interrupted", file=sys.stderr)
             return 130
         except Exception as e:
+            from . import troll
             from .guard import redact
 
-            print(f"nupm: error: {redact(trollify(str(e)))}", file=sys.stderr)
+            ux.error(redact(str(e)))
+            joke = troll.line()
+            if joke:
+                print(joke, file=sys.stderr)
             if ux.flag("verbose") or ux.flag("explain"):
                 import traceback
 

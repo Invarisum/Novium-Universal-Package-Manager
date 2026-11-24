@@ -1,8 +1,8 @@
-# Novium Universal Package Manager (NUPM) v1.3
+# Novium Universal Package Manager (NUPM) v1.4
 
 > **The unified package, dependency, and asset manager engineered for everything in the Novium Software Stack.**
 >
-> **Release:** NUPM **v1.3** (`novium_upm` 1.3.0 / edition 2024)
+> **Release:** NUPM **v1.4-rc1** (`novium_upm` 1.4.0rc1 / edition 2024)
 > **Install once, use everywhere:** one-line installers on GitHub releases, then `nupm --version` works on any machine.
 
 ```
@@ -39,6 +39,7 @@ Repo: `Invarisum/Novium-Universal-Package-Manager`. Every release attaches
 **Linux / macOS:**
 ```bash
 curl -fsSL https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.sh | bash
+# add --yes to auto-approve the final dependency scan, or --global for a system install
 ```
 
 **Windows — recommended: download and run `nupm-setup.exe` from the latest release.**
@@ -49,6 +50,7 @@ PATH, and verifies the install. No PowerShell execution-policy changes needed.
 **Windows (PowerShell script alternative):**
 ```powershell
 iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.ps1 | iex
+# the installer asks once to scan/install missing tools; add -Yes to approve, -Global for all users
 ```
 > If PowerShell's execution policy blocks the script, run this first:
 > ```powershell
@@ -62,9 +64,97 @@ git clone), installs NUPM under `~/.novium/nupm` (POSIX) or
 
 ```bash
 nupm --version
+nupm setup               # fresh-PC onboarding: scan tools, install with approval, register globally
 nupm quickstart          # friendly first-run check: manifest, tools, next steps
 nupm init my-app --kind lang
 ```
+
+### Fresh-PC onboarding (`nupm setup`)
+
+On a new machine — especially one with nothing preinstalled — `nupm setup` is
+the explicit command that makes the host usable:
+
+```powershell
+nupm setup               # scan + approve fixes + register (per-user)
+nupm setup --global      # machine-wide install (prompts for elevation)
+nupm setup --dry-run     # print the plan without changing anything
+nupm setup --only python,git --with-optional
+```
+
+It probes for Python 3.10+, git, curl, pip and optional build tools, shows each
+missing/outdated item with the exact command that would fix it, asks for
+approval before installing anything, then writes `nupm`/`novium` launchers,
+persists them on PATH, installs the PowerShell/shell profile snippet and
+verifies them. Nothing is installed without an explicit command or `--yes`.
+`nupm doctor` reports registration/PATH/PowerShell-policy health.
+
+Want to verify the blank-machine flow without changing anything?
+
+```bash
+nupm setup --simulate-fresh           # pretend no tools exist, print the plan
+nupm setup --simulate-fresh --json    # machine-readable plan
+```
+
+This is the exact logic used on a PC with no Python, git or curl; it never runs
+an install.
+
+### Boredom relief (`nupm fun`)
+
+When the installs are done: `nupm fun` lists the distractions.
+
+```bash
+nupm fun                       # list every action
+nupm fun fortune               # fortune cookie
+nupm fun fact                  # a real fact
+nupm fun quote                 # programmer quote
+nupm fun dadjoke               # groan-worthy
+nupm fun magic8ball "will it work?"
+nupm fun coinflip
+nupm fun ascii cat             # logo | cat | shrug | ship
+nupm fun roast --target "the build server"
+nupm fun blame --target "the compiler"
+nupm fun excuse
+nupm fun timer 10              # seconds
+nupm fun pomodoro 25           # minutes
+nupm fun countdown 5
+nupm fun clock
+```
+
+All output is themed and safe on legacy consoles; timed toys are Ctrl-C friendly
+and never prompt.
+
+### Benchmarks
+
+`nupm benchmark` prints the numbers that affect day-to-day use. It is fully
+local (no network), uses medians of repeated runs, and works on a fresh PC.
+
+```bash
+nupm benchmark                  # default: 3 runs, ETA for a 150 MB installer
+nupm benchmark --runs 5 --size 300
+nupm benchmark --json           # machine-readable results
+```
+
+Sample output (Windows, warm file cache; your numbers will differ):
+
+```
++─ Benchmarks  (median of runs) ───────────────────────────────────────+
+|   cold CLI startup                   289.9 ms                       |
+|   parser build                        18.3 ms  (55 ops/s)           |
+|   tool scan (3 tools)                149.2 ms                       |
+|   registry index (local)               0.6 ms                       |
+|   install verify/copy (150 MB)       245 MB/s  ->  ETA 0.6 s         |
++──────────────────────────────────────────────────────────────────────+
+```
+
+- **cold CLI startup** — a real subprocess imports the CLI and builds the
+  parser (v1.4's lazy imports removed ~40 eager module imports here).
+- **parser build / tool scan / registry** — in-process medians; tool detection
+  is disk-cached across processes (6 h TTL) so steady-state scans are cheaper
+  than the number shown, which forces a refresh.
+- **install verify/copy** — writes and SHA-256-verifies an 8 MiB disk-backed
+  sample, then extrapolates the measured throughput to `--size` MB. It is a
+  local-disk proxy for the install step, not a network download estimate;
+  downloads report their own real ETA during transfer.
 
 **Prerequisite:** Python 3.10+ for the script installers (located automatically).
 The Windows `nupm-setup.exe` bundles its own Python — no prerequisite.
@@ -280,6 +370,50 @@ See `docs/UX.md` and `docs/JSON_SCHEMA.md`.
 | `nupm reinstall` | Force re-download/re-install all locked packages, bypassing cache |
 | `nupm install --target NAME` | Select target-specific artifacts (e.g. `novium_n1`), falling back to universal ones; recorded in the lockfile |
 | `nupm i --estimate` / `nupm install --estimate` | Preview the resolution plan, archive sizes and a rough download time (changes nothing) |
+
+### Example: installing `uv`
+
+`uv` is an external Python tool, not a package in the bundled offline registry,
+so NUPM installs it via onboarding, a profile, or a backend. Pick one route:
+
+**1. Onboarding (works on a fresh PC, asks before installing)**
+
+```bash
+nupm setup --only uv --with-optional            # scan, show the plan, approve
+nupm setup --only uv --with-optional --yes      # non-interactive / scripts
+nupm setup --only uv --with-optional --global   # machine-wide (needs elevation)
+```
+
+Example plan (dry run, nothing changed):
+
+```
++─ System scan  (user) ─────────────────────────+
+|   x uv  missing                               |
++───────────────────────────────────────────────+
+
+ -- Proposed actions  (1) --
+  * install uv  winget install --id astral-sh.uv ... --scope user
+```
+
+**2. Developer profile (installs `uv` alongside python, rust, go, cmake, …)**
+
+```bash
+nupm i --dev                 # add the dev profile to the manifest and install it
+nupm i --dev --estimate      # preview packages, sizes and download ETA first
+```
+
+**3. Delegate to a package manager you already have**
+
+```bash
+nupm i uv --via pip          # pip install uv, recorded in the software ledger
+nupm i requests --via uv     # once uv exists, use it as NUPM's Python backend
+```
+
+Afterwards `nupm toolchain detect` lists it and `nupm software list` records its
+version and path. To pin it into a project manifest as a normal dependency,
+register your own source with `nupm register-local` / `nupm register-cloud`
+first — the bundled offline registry intentionally ships only NUPM sample
+packages.
 
 ### Local file & cloud source tracking (live sync)
 

@@ -64,6 +64,37 @@ class TestTroll(unittest.TestCase):
         self.assertIn("boom", err.getvalue())
         self.assertIn("\n  (", err.getvalue())
 
+    def test_typo_joke_uses_both_words(self):
+        for _ in range(20):
+            joke = troll.typo_joke("instl", "install")
+            self.assertIn("instl", joke)
+            self.assertIn("install", joke)
+
+    def test_active_opt_out_and_non_tty(self):
+        with mock.patch.dict(os.environ, {"NOVIUM_TROLL": "0"}):
+            self.assertFalse(troll.active())
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(troll.active())
+        with mock.patch.dict(os.environ, {"NOVIUM_TROLL": "1"}):
+            self.assertTrue(troll.active())
+
+    def test_line_only_when_active(self):
+        with mock.patch.dict(os.environ, {"NOVIUM_TROLL": "0"}):
+            self.assertEqual(troll.line("a joke"), "")
+        with mock.patch.dict(os.environ, {"NOVIUM_TROLL": "1"}):
+            self.assertIn("a joke", troll.line("a joke"))
+
+    def test_cli_typo_gets_typo_joke(self):
+        from nupm.cli import main
+        err = io.StringIO()
+        with (mock.patch.dict(os.environ, {"NOVIUM_TROLL": "1"}),
+              contextlib.redirect_stderr(err),
+              self.assertRaises(SystemExit)):
+            main(["instl"])
+        text = err.getvalue()
+        self.assertIn("Did you mean 'install'?", text)
+        self.assertIn("instl", text.split("(")[-1])
+
 
 if __name__ == "__main__":
     unittest.main()

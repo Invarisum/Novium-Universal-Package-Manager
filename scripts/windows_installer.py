@@ -75,6 +75,26 @@ def add_to_path(directory: Path) -> bool:
         return False
 
 
+def add_to_path_global(directory: Path) -> bool:
+    """Persist directory in the machine PATH (requires elevation)."""
+    target = str(directory)
+    try:
+        import winreg
+
+        key_path = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key_path,
+                            0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as key:
+            value, kind = winreg.QueryValueEx(key, "Path")
+            parts = [p for p in str(value).split(";") if p.strip()]
+            if any(p.rstrip("\\/").lower() == target.rstrip("\\/").lower() for p in parts):
+                return False
+            winreg.SetValueEx(key, "Path", 0, kind or winreg.REG_EXPAND_SZ,
+                              ";".join([*parts, target]))
+        return True
+    except Exception:
+        return False
+
+
 def remove_from_path(directory: Path) -> None:
     target = str(directory).rstrip("\\/").lower()
     remaining = [p for p in _path_entries() if p.rstrip("\\/").lower() != target]
@@ -89,7 +109,8 @@ def remove_from_path(directory: Path) -> None:
         pass
 
 
-def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool) -> int:
+def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
+            scope: str = "user") -> int:
     root = bundle_root()
     payload = root / "payload"
     if not payload.is_dir():
@@ -100,39 +121,83 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool) ->
     shutil.copytree(payload, install_dir, dirs_exist_ok=True)
     bin_dir.mkdir(parents=True, exist_ok=True)
 
-    for name in ("nupm", "novium"):
+    for name, entry in (("nupm", "novium-upm.py"), ("novium", "novium.py")):
         source = root / "bin" / f"{name}.exe"
+        exe = bin_dir / f"{name}.exe"
         if source.is_file():
-            shutil.copy2(source, bin_dir / f"{name}.exe")
-        # .cmd fallback works even when the EXE is blocked by policy.
-        (bin_dir / f"{name}.cmd").write_text(
-            "@echo off\r\n"
-            f'"{install_dir / ("novium-upm.py" if name == "nupm" else "novium.py")}" %*\r\n',
-            encoding="utf-8")
+            shutil.copy2(source, exe)
+        # The frozen EXE needs no Python. Only fall back to a source shim when
+        # the EXE is genuinely absent; that fallback probes py/python3/python
+        # instead of relying on a file association (a fresh PC has neither).
+        if exe.is_file():
+            cmd = f'@echo off\r\n"{exe}" %*\r\nexit /b %ERRORLEVEL%\r\n'
+            ps = f'& "{exe}" @args\r\nexit $LASTEXITCODE\r\n'
+        else:
+            script = install_dir / entry
+            cmd = (
+                "@echo off\r\n"
+                "set PY=\r\n"
+                "for %%P in (py python3 python) do if \"%PY%\"==\"\" (where %%P >nul 2>&1 && set PY=%%P)\r\n"
+                'if "%PY%"=="" goto nopy\r\n'
+                'if /I "%PY%"=="py" goto usepy\r\n'
+                f'"%PY%" "{script}" %*\r\nexit /b %ERRORLEVEL%\r\n'
+                ":usepy\r\n"
+                f'py -3 "{script}" %*\r\nexit /b %ERRORLEVEL%\r\n'
+                ":nopy\r\n"
+                "echo nupm: Python 3.10+ not found\r\nexit /b 127\r\n"
+            )
+            ps = (
+                "$py = $null\r\n"
+                "foreach ($c in @('py','python3','python')) { "
+                "if (Get-Command $c -ErrorAction SilentlyContinue) { $py = $c; break } }\r\n"
+                "if (-not $py) { Write-Error 'nupm: Python 3.10+ not found'; exit 127 }\r\n"
+                f'& $py "{script}" @args\r\nexit $LASTEXITCODE\r\n'
+            )
+        (bin_dir / f"{name}.cmd").write_text(cmd, encoding="utf-8")
+        (bin_dir / f"{name}.ps1").write_text(ps, encoding="utf-8")
 
     if manage_path:
-        if add_to_path(bin_dir):
-            print(f"nupm setup: added {bin_dir} to your user PATH")
+        added = add_to_path_global(bin_dir) if scope == "global" else add_to_path(bin_dir)
+        if added:
+            print(f"nupm setup: added {bin_dir} to your {'machine' if scope == 'global' else 'user'} PATH")
         else:
             print("nupm setup: PATH already configured")
 
-    launcher = bin_dir / "nupm.exe"
+    # Always verify: a broken install must never be reported as successful.
+    launcher = bin_dir / "nupm.cmd"
+    if not launcher.is_file():
+        print("nupm setup: launcher was not created", file=sys.stderr)
+        return 1
+    try:
+        result = subprocess.run([str(launcher), "--version"],
+                                capture_output=True, text=True, timeout=30)
+        if result.returncode != 0:
+            print("nupm setup: smoke test failed", file=sys.stderr)
+            return 1
+        if not quiet:
+            print(f"nupm setup: {result.stdout.strip()}")
+    except Exception as exc:
+        print(f"nupm setup: smoke test failed: {exc}", file=sys.stderr)
+        return 1
+
+    # PowerShell registration: install the managed profile snippet so `nupm`
+    # resolves inside PowerShell even when execution policy blocks .ps1 files.
+    launcher = bin_dir / "nupm.cmd"
     if launcher.is_file():
         try:
-            result = subprocess.run([str(launcher), "--version"],
-                                    capture_output=True, text=True, timeout=30)
-            if result.returncode != 0:
-                print("nupm setup: smoke test failed", file=sys.stderr)
-                return 1
-            if not quiet:
-                print(f"nupm setup: {result.stdout.strip()}")
-        except Exception as exc:
-            print(f"nupm setup: smoke test failed: {exc}", file=sys.stderr)
-            return 1
+            subprocess.run([str(launcher), "shell", "init", "powershell", "--install",
+                            "--root", str(install_dir), "--python", "python"],
+                           capture_output=True, text=True, timeout=30, check=False)
+            subprocess.run([str(launcher), "shell", "init", "pwsh", "--install",
+                            "--root", str(install_dir), "--python", "python"],
+                           capture_output=True, text=True, timeout=30, check=False)
+        except Exception:
+            pass
 
     if not quiet:
         print(f"nupm setup: installed to {install_dir}")
         print("Open a new terminal, then run: nupm --version ; novium --version")
+        print("Run `nupm setup` any time to scan and repair missing tools.")
     return 0
 
 
@@ -147,19 +212,38 @@ def uninstall(install_dir: Path, bin_dir: Path, quiet: bool) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Install NUPM on Windows")
+    parser = argparse.ArgumentParser(description="Install NUPM on Windows",
+                                     prefix_chars="-/")
     parser.add_argument("--dir", default="", help="Installation directory")
     parser.add_argument("--bin-dir", default="", help="Launcher directory")
     parser.add_argument("--no-path", action="store_true", help="Do not modify PATH")
+    parser.add_argument("--global", dest="global_scope", action="store_true",
+                        help="Install machine-wide (requires elevation)")
     parser.add_argument("--uninstall", action="store_true", help="Remove NUPM")
     parser.add_argument("--quiet", action="store_true")
+    # nupm self-update historically invoked the setup EXE with Windows-style
+    # switches. Accept them so both entry points stay interchangeable.
+    parser.add_argument("/install", dest="legacy_install", action="store_true",
+                        help=argparse.SUPPRESS)
+    parser.add_argument("/quiet", dest="legacy_quiet", action="store_true",
+                        help=argparse.SUPPRESS)
+    parser.add_argument("/norestart", dest="legacy_restart", action="store_true",
+                        help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
+    if args.global_scope:
+        program_data = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData"))
+        if not args.dir and not os.environ.get("NOVIUM_INSTALL_DIR"):
+            args.dir = str(program_data / "Novium" / "NUPM")
+        if not args.bin_dir and not os.environ.get("NOVIUM_BIN_DIR"):
+            args.bin_dir = str(program_data / "Novium" / "bin")
     install_dir = Path(args.dir).resolve() if args.dir else default_install_dir()
     bin_dir = Path(args.bin_dir).resolve() if args.bin_dir else default_bin_dir()
+    quiet = bool(args.quiet or args.legacy_quiet)
     if args.uninstall:
-        return uninstall(install_dir, bin_dir, args.quiet)
-    return install(install_dir, bin_dir, not args.no_path, args.quiet)
+        return uninstall(install_dir, bin_dir, quiet)
+    return install(install_dir, bin_dir, not args.no_path, quiet,
+                   scope="global" if args.global_scope else "user")
 
 
 if __name__ == "__main__":

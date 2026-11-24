@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "novium-upm"
-version = "1.3.0"
-description = "Novium Universal Package Manager v1.3 for the entire Novium software stack"
+version = "1.4.0rc1"
+description = "Novium Universal Package Manager v1.4 (wip.1) for the entire Novium software stack"
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "Novium Core Engineering", email = "core@novium.org" }]
@@ -46,6 +46,10 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "nupm/__init__.py" = ["E402"]  # re-exports intentionally follow PackageError
+# v1.4 lazy command/importer maps: names are resolved through module __getattr__
+# at runtime, so the static analyser cannot see the bare globals in handlers.
+"nupm/cli.py" = ["F821", "F822"]
+"nupm/commands.py" = ["F821"]
 "tests/*" = ["E402", "RUF059", "F841", "RUF100"]
 
 [tool.mypy]
@@ -54,6 +58,12 @@ files = ["nupm"]
 ignore_missing_imports = true
 warn_redundant_casts = true
 warn_unused_configs = true
+
+# v1.4 fine-grained lazy imports: the handler names are resolved at runtime via
+# module __getattr__, which mypy cannot see in bare function-global lookups.
+[[tool.mypy.overrides]]
+module = ["nupm.cli", "nupm.commands"]
+disable_error_code = ["name-defined"]
 
 [tool.coverage.run]
 source = ["nupm"]

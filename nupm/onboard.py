@@ -1,0 +1,794 @@
+"""Fresh-PC onboarding: scan, install (with approval) and register NUPM.
+
+``nupm setup`` is the explicit command that makes a bare machine usable:
+
+1. :func:`scan` probes the host for the tools NUPM relies on (a real Python
+   3.10+, git, curl, pip, plus optional build/language tools).
+2. :func:`build_plan` turns gaps into a short, readable list of actions. Every
+   action carries the exact command that would fix it; nothing is executed
+   without approval.
+3. :func:`apply_plan` runs the approved steps (never with ``shell=True``),
+   attempting elevation for ``--global`` only when it is actually available.
+4. :func:`register` installs the ``nupm``/``novium`` launchers, persists them on
+   PATH, installs the shell snippets (including PowerShell) and verifies them.
+
+Everything here is stdlib-only so it works from the frozen ``nupm.exe`` on a PC
+that has nothing else installed.
+"""
+from __future__ import annotations
+
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+_VERSION_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
+_PROBE_CACHE: dict[tuple[str, ...], str] = {}
+
+
+# ---------------------------------------------------------------------------
+# Data model
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class InstallStep:
+    """One executable fix. An empty command means a manual instruction."""
+
+    command: tuple[str, ...]
+    note: str = ""
+    requires_admin: bool = False
+
+    @property
+    def display(self) -> str:
+        return shlex.join(self.command) if self.command else self.note
+
+
+@dataclass(frozen=True)
+class Requirement:
+    key: str
+    label: str
+    exe: str
+    kind: str = "tool"
+    why: str = ""
+    required: bool = False
+    min_version: tuple[int, ...] = (3, 10)
+    version_args: tuple[str, ...] = ("--version",)
+    candidates: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    installers: dict[str, dict[str, tuple[InstallStep, ...]]] = field(default_factory=dict)
+
+    def steps_for(self, platform: str, scope: str) -> tuple[InstallStep, ...]:
+        by_scope = self.installers.get(platform, {})
+        return by_scope.get(scope) or by_scope.get("user", ())
+
+
+@dataclass(frozen=True)
+class Action:
+    key: str
+    label: str
+    kind: str  # "install" | "upgrade" | "register" | "manual"
+    current: str
+    wanted: str
+    reason: str
+    steps: tuple[InstallStep, ...] = ()
+    required: bool = False
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def is_frozen() -> bool:
+    """True when running from a PyInstaller-style self-contained executable."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def platform_key() -> str:
+    if sys.platform.startswith("win"):
+        return "windows"
+    if sys.platform == "darwin":
+        return "darwin"
+    return "linux"
+
+
+def parse_version(text: str) -> tuple[int, ...]:
+    match = _VERSION_RE.search(str(text or ""))
+    if not match:
+        return ()
+    return tuple(int(part or 0) for part in match.groups())
+
+
+def version_text(version: tuple[int, ...]) -> str:
+    return ".".join(str(part) for part in version)
+
+
+def _run(argv: Iterable[str], *, timeout: float = 8.0) -> str:
+    key = tuple(argv)
+    if key in _PROBE_CACHE:
+        return _PROBE_CACHE[key]
+    try:
+        proc = subprocess.run(
+            list(argv), capture_output=True, text=True, timeout=timeout, check=False,
+        )
+        text = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    except (OSError, subprocess.SubprocessError):
+        text = ""
+    _PROBE_CACHE[key] = text
+    return text
+
+
+def _which(candidate: tuple[str, tuple[str, ...]]) -> tuple[str, tuple[str, ...]] | None:
+    exe, prefix = candidate
+    if not shutil.which(exe):
+        return None
+    return exe, prefix
+
+
+def _winget(product: str, scope: str) -> InstallStep:
+    return InstallStep((
+        "winget", "install", "--id", product, "--silent",
+        "--accept-package-agreements", "--accept-source-agreements",
+        "--scope", "user" if scope == "user" else "machine",
+    ), requires_admin=scope != "user")
+
+
+def _choco(product: str) -> InstallStep:
+    return InstallStep(("choco", "install", product, "-y"),
+                       note=f"choco install {product} -y", requires_admin=True)
+
+
+def _apt(package: str) -> InstallStep:
+    return InstallStep(("apt-get", "install", "-y", package),
+                       note=f"apt-get install -y {package}", requires_admin=True)
+
+
+def _brew(package: str) -> InstallStep:
+    return InstallStep(("brew", "install", package),
+                       note=f"brew install {package}")
+
+
+def _manual(note: str) -> InstallStep:
+    return InstallStep((), note=note)
+
+
+# ---------------------------------------------------------------------------
+# Requirement catalogue
+# ---------------------------------------------------------------------------
+
+def requirements() -> dict[str, Requirement]:
+    py = Requirement(
+        key="python", label="Python 3.10+", exe="python", kind="runtime",
+        why="NUPM itself runs on Python 3.10 or newer", required=True,
+        min_version=(3, 10),
+        version_args=("-c", "import sys;print('.'.join(map(str,sys.version_info[:3])))"),
+        candidates=(("python3", ()), ("python", ()), ("py", ("-3",))),
+        installers={
+            "windows": {
+                "user": (_winget("Python.Python.3.12", "user"),),
+                "global": (_winget("Python.Python.3.12", "global"),
+                           _choco("python")),
+            },
+            "linux": {
+                "user": (_manual("Install Python 3.10+ with your distro package "
+                                 "manager or pyenv, then re-run `nupm setup`."),),
+                "global": (_apt("python3"),),
+            },
+            "darwin": {
+                "user": (_brew("python@3.12"),),
+                "global": (_brew("python@3.12"),),
+            },
+        },
+    )
+
+    git = Requirement(
+        key="git", label="git", exe="git", kind="vcs",
+        why="needed for the source-install fallback and project workflows",
+        candidates=(("git", ()),),
+        installers={
+            "windows": {"user": (_winget("Git.Git", "user"),),
+                        "global": (_winget("Git.Git", "global"), _choco("git"))},
+            "linux": {"user": (_manual("Install git with your distro package manager."),),
+                      "global": (_apt("git"),)},
+            "darwin": {"user": (_brew("git"),), "global": (_brew("git"),)},
+        },
+    )
+    curl = Requirement(
+        key="curl", label="curl", exe="curl", kind="network",
+        why="used by the POSIX installer and by nupm fetch",
+        candidates=(("curl", ()),),
+        installers={
+            "windows": {"user": (_winget("cURL.cURL", "user"),),
+                        "global": (_winget("cURL.cURL", "global"),)},
+            "linux": {"user": (_manual("Install curl with your distro package manager."),),
+                      "global": (_apt("curl"),)},
+            "darwin": {"user": (), "global": ()},  # curl ships with macOS
+        },
+    )
+    pip = Requirement(
+        key="pip", label="pip", exe="pip", kind="python",
+        why="lets NUPM install Python packages into isolated environments",
+        candidates=(("pip", ()), ("pip3", ())),
+        installers={
+            "windows": {"user": (InstallStep(("python", "-m", "ensurepip", "--upgrade")),),
+                        "global": (InstallStep(("python", "-m", "ensurepip", "--upgrade")),)},
+            "linux": {"user": (InstallStep(("python3", "-m", "ensurepip", "--upgrade", "--user")),),
+                      "global": (InstallStep(("python3", "-m", "ensurepip", "--upgrade")),)},
+            "darwin": {"user": (InstallStep(("python3", "-m", "ensurepip", "--upgrade", "--user")),),
+                       "global": (InstallStep(("python3", "-m", "ensurepip", "--upgrade")),)},
+        },
+    )
+    cmake = Requirement(
+        key="cmake", label="cmake", exe="cmake", kind="build",
+        why="builds the native Novium C ABI libraries",
+        candidates=(("cmake", ()),),
+        installers={
+            "windows": {"user": (_winget("Kitware.CMake", "user"),),
+                        "global": (_winget("Kitware.CMake", "global"),)},
+            "linux": {"user": (InstallStep(("python3", "-m", "pip", "install", "--user", "cmake")),),
+                      "global": (_apt("cmake"),)},
+            "darwin": {"user": (_brew("cmake"),), "global": (_brew("cmake"),)},
+        },
+    )
+    ninja = Requirement(
+        key="ninja", label="ninja", exe="ninja", kind="build",
+        why="fast build backend for C/C++ projects",
+        candidates=(("ninja", ()),),
+        installers={
+            "windows": {"user": (_winget("Ninja-build.Ninja", "user"),),
+                        "global": (_winget("Ninja-build.Ninja", "global"),)},
+            "linux": {"user": (InstallStep(("python3", "-m", "pip", "install", "--user", "ninja")),),
+                      "global": (_apt("ninja-build"),)},
+            "darwin": {"user": (_brew("ninja"),), "global": (_brew("ninja"),)},
+        },
+    )
+    node = Requirement(
+        key="node", label="node", exe="node", kind="runtime",
+        why="needed for JS/TS projects and some skill tooling",
+        candidates=(("node", ()),),
+        installers={
+            "windows": {"user": (_winget("OpenJS.NodeJS", "user"),),
+                        "global": (_winget("OpenJS.NodeJS", "global"),)},
+            "linux": {"user": (_manual("Install node with nvm or your distro package manager."),),
+                      "global": (_apt("nodejs"),)},
+            "darwin": {"user": (_brew("node"),), "global": (_brew("node"),)},
+        },
+    )
+    go = Requirement(
+        key="go", label="go", exe="go", kind="runtime",
+        why="Go modules and the Go toolchain", version_args=("version",),
+        candidates=(("go", ()),),
+        installers={
+            "windows": {"user": (_winget("GoLang.Go", "user"),),
+                        "global": (_winget("GoLang.Go", "global"),)},
+            "linux": {"user": (_manual("Install Go from https://go.dev/dl/."),),
+                      "global": (_apt("golang-go"),)},
+            "darwin": {"user": (_brew("go"),), "global": (_brew("go"),)},
+        },
+    )
+    uv = Requirement(
+        key="uv", label="uv", exe="uv", kind="python",
+        why="fast Python package installer/resolver used by the --dev profile",
+        candidates=(("uv", ()),),
+        installers={
+            "windows": {"user": (_winget("astral-sh.uv", "user"),),
+                        "global": (_winget("astral-sh.uv", "global"),)},
+            "linux": {"user": (InstallStep(("python3", "-m", "pip", "install", "--user", "uv")),),
+                      "global": (InstallStep(("python3", "-m", "pip", "install", "uv")),)},
+            "darwin": {"user": (_brew("uv"),), "global": (_brew("uv"),)},
+        },
+    )
+    cargo = Requirement(
+        key="cargo", label="cargo", exe="cargo", kind="runtime",
+        why="Rust crates and the Rust toolchain",
+        candidates=(("cargo", ()),),
+        installers={
+            "windows": {"user": (_manual("Install rustup from https://rustup.rs."),),
+                        "global": (_manual("Install rustup from https://rustup.rs."),)},
+            "linux": {"user": (_manual("Install rustup from https://rustup.rs."),),
+                      "global": (_apt("cargo"),)},
+            "darwin": {"user": (_manual("Install rustup from https://rustup.rs."),),
+                       "global": (_brew("rust"),)},
+        },
+    )
+    out = {req.key: req for req in (py, git, curl, pip, cmake, ninja, node, go, uv, cargo)}
+    return out
+
+
+#: Tools scanned by default. Optional ones are reported but not auto-installed
+#: unless the user asks for them explicitly (or selects them interactively).
+CORE = ("python", "git", "curl", "pip")
+OPTIONAL = ("cmake", "ninja", "node", "go", "uv", "cargo")
+
+
+# ---------------------------------------------------------------------------
+# Scan & plan
+# ---------------------------------------------------------------------------
+
+def detect(req: Requirement, *, simulate_fresh: bool = False) -> dict[str, Any]:
+    """Detect one requirement. A frozen nupm.exe never counts as Python."""
+    found: tuple[str, tuple[str, ...]] | None = None
+    if simulate_fresh:
+        found = None
+    for candidate in req.candidates if not simulate_fresh else ():
+        found = _which(candidate)
+        if found:
+            break
+    info: dict[str, Any] = {
+        "key": req.key, "label": req.label, "kind": req.kind,
+        "installed": found is not None, "path": found[0] if found else "",
+        "prefix": list(found[1]) if found else [], "version": "", "ok": False,
+        "required": req.required, "why": req.why,
+    }
+    if found:
+        exe, prefix = found
+        text = _run((exe, *prefix, *req.version_args))
+        version = parse_version(text)
+        info["version"] = version_text(version) if version else ""
+        need = req.min_version if req.key == "python" else ()
+        info["ok"] = not need or (bool(version) and version >= need)
+    elif req.key == "python" and is_frozen():
+        # A frozen executable embeds Python, but it is not a usable interpreter.
+        info["note"] = ("nupm is running from a bundled executable; no standalone "
+                        "Python 3.10+ was found on PATH")
+    return info
+
+
+def scan(only: Iterable[str] | None = None, *, include_optional: bool = True,
+         simulate_fresh: bool = False) -> dict[str, dict[str, Any]]:
+    """Probe the host. ``simulate_fresh`` pretends every tool is missing."""
+    catalog = requirements()
+    keys = list(only) if only is not None else (list(CORE) + (list(OPTIONAL) if include_optional else []))
+    result: dict[str, dict[str, Any]] = {}
+    for key in keys:
+        req = catalog.get(key.strip())
+        if req is not None:
+            result[key] = detect(req, simulate_fresh=simulate_fresh)
+    return result
+
+
+def build_plan(
+    found: dict[str, dict[str, Any]], *, scope: str = "user",
+    platform: str | None = None, include_optional: bool = False,
+) -> list[Action]:
+    """Turn a scan result into an ordered, executable-free action list."""
+    catalog = requirements()
+    plat = platform or platform_key()
+    actions: list[Action] = []
+    for key, info in found.items():
+        req = catalog.get(key)
+        if req is None:
+            continue
+        if not info.get("installed"):
+            steps = req.steps_for(plat, scope)
+            actions.append(Action(
+                key=key, label=req.label, kind="install", current="missing",
+                wanted="present", reason=req.why, steps=steps,
+                required=req.required,
+            ))
+            continue
+        if not info.get("ok"):
+            steps = req.steps_for(plat, scope)
+            actions.append(Action(
+                key=key, label=req.label, kind="upgrade",
+                current=info.get("version") or "unknown",
+                wanted=f">={version_text(req.min_version)}" if req.min_version else "current",
+                reason=req.why, steps=steps, required=req.required,
+            ))
+        elif include_optional and not req.required:
+            actions.append(Action(
+                key=key, label=req.label, kind="optional",
+                current=info.get("version") or "present", wanted="present",
+                reason=req.why, steps=(), required=False,
+            ))
+    actions.sort(key=lambda a: (not a.required, a.kind != "upgrade", a.label))
+    return actions
+
+
+# ---------------------------------------------------------------------------
+# Applying fixes
+# ---------------------------------------------------------------------------
+
+def is_admin() -> bool:
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except Exception:
+            return False
+    return hasattr(os, "geteuid") and os.geteuid() == 0
+
+
+def _prepare(step: InstallStep, scope: str) -> tuple[tuple[str, ...], bool]:
+    """Return (argv, needs_elevation) for a step under the given scope."""
+    if not step.command:
+        return (), False
+    elevated = step.requires_admin or scope == "global"
+    argv = step.command
+    if elevated and not is_admin():
+        if shutil.which("sudo"):
+            argv = ("sudo", *argv)
+        else:
+            return argv, True
+    return argv, False
+
+
+def apply_plan(
+    actions: Iterable[Action], *, yes: bool = False, scope: str = "user",
+    dry_run: bool = False, confirm: Any = None,
+) -> dict[str, Any]:
+    """Apply a plan. ``confirm`` defaults to :func:`nupm.ux.confirm`."""
+    from . import ux  # imported lazily so onboarding works from a frozen exe
+
+    ask = confirm or ux.confirm
+    result: dict[str, Any] = {"applied": [], "skipped": [], "failed": [], "scope": scope}
+    for action in actions:
+        if action.kind == "optional" or not action.steps:
+            continue
+        detail = f"{action.kind} {action.label}"
+        if action.current != "missing":
+            detail += f" ({action.current} -> {action.wanted})"
+        if dry_run:
+            result["applied"].append({"key": action.key, "dry_run": True})
+            continue
+        if not yes and not ask(f"{detail}?"):
+            result["skipped"].append(action.key)
+            continue
+        for step in action.steps:
+            if not step.command:
+                ux.note(f"  manual: {step.note}")
+                result["skipped"].append(action.key)
+                continue
+            argv, needs_admin = _prepare(step, scope)
+            if needs_admin:
+                ux.warn(f"elevation required for {action.label}; run as admin: {step.display}")
+                result["skipped"].append(action.key)
+                continue
+            ux.note(f"  -> {shlex.join(argv)}")
+            try:
+                proc = subprocess.run(list(argv), check=False)
+            except OSError as exc:
+                result["failed"].append({"key": action.key, "error": str(exc)})
+                ux.warn(f"could not {detail}: {exc}")
+                break
+            if proc.returncode != 0:
+                result["failed"].append({"key": action.key, "code": proc.returncode})
+                ux.warn(f"command failed with exit code {proc.returncode}: {step.display}")
+                break
+            result["applied"].append(action.key)
+            refresh_path()
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Global registration
+# ---------------------------------------------------------------------------
+
+def bin_dir(scope: str = "user") -> Path:
+    if sys.platform.startswith("win"):
+        root = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) if scope == "global" \
+            else Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
+        return root / "Novium" / "bin"
+    if scope == "global":
+        return Path("/usr/local/bin")
+    return Path.home() / ".local" / "bin"
+
+
+def install_dir(scope: str = "user") -> Path:
+    if sys.platform.startswith("win"):
+        root = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) if scope == "global" \
+            else Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
+        return root / "Novium" / "NUPM"
+    if scope == "global":
+        return Path("/usr/local/lib/novium")
+    return Path.home() / ".novium" / "nupm"
+
+
+def path_entries() -> list[str]:
+    return [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
+
+
+def is_on_path(directory: Path) -> bool:
+    target = str(directory).lower() if sys.platform.startswith("win") else str(directory)
+    for entry in path_entries():
+        current = entry.strip('"').lower() if sys.platform.startswith("win") else entry.strip('"')
+        if os.path.normpath(current) == os.path.normpath(target):
+            return True
+    return False
+
+
+def _windows_add_path(directory: Path, scope: str) -> bool:
+    try:
+        import winreg
+    except ImportError:
+        return False
+    try:
+        if scope == "global":
+            root = winreg.HKEY_LOCAL_MACHINE
+            sub = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
+        else:
+            root = winreg.HKEY_CURRENT_USER
+            sub = "Environment"
+        with winreg.OpenKey(root, sub, 0, winreg.KEY_READ | winreg.KEY_WRITE) as key:
+            try:
+                current, kind = winreg.QueryValueEx(key, "Path")
+            except FileNotFoundError:
+                current, kind = "", winreg.REG_EXPAND_SZ
+            parts = [p for p in str(current).split(";") if p.strip()]
+            target = str(directory)
+            if any(p.strip('"').lower() == target.lower() for p in parts):
+                return True
+            parts.append(target)
+            winreg.SetValueEx(key, "Path", 0, kind or winreg.REG_EXPAND_SZ, ";".join(parts))
+        _broadcast_setting_change()
+        return True
+    except OSError:
+        return False
+
+
+def _broadcast_setting_change() -> None:
+    """Tell already-open Windows shells to re-read the PATH environment."""
+    if not sys.platform.startswith("win"):
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        send = ctypes.windll.user32.SendMessageTimeoutW
+        send.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM,
+                         wintypes.LPCWSTR, wintypes.UINT, wintypes.UINT,
+                         ctypes.POINTER(wintypes.DWORD)]
+        send.restype = wintypes.LPARAM
+        result = wintypes.DWORD()
+        send(0xFFFF, 0x001A, 0, "Environment", 2, 2000, ctypes.byref(result))
+    except Exception:
+        pass
+
+
+def _posix_add_path(directory: Path, scope: str) -> bool:
+    if scope == "global":
+        target = Path("/etc/profile.d/novium.sh")
+        line = f'export PATH="{directory}:$PATH"\n'
+    else:
+        target = Path.home() / ".profile"
+        line = f'export PATH="{directory}:$PATH"\n'
+    try:
+        existing = target.read_text(encoding="utf-8") if target.is_file() else ""
+        if str(directory) in existing:
+            return True
+        if scope == "global" and not is_admin():
+            if shutil.which("sudo"):
+                subprocess.run(("sudo", "sh", "-c",
+                                f"printf '%s' '{line}' > {target}"), check=False)
+                return True
+            return False
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("a", encoding="utf-8") as handle:
+            handle.write(f"\n# Added by nupm setup\n{line}")
+        return True
+    except OSError:
+        return False
+
+
+def add_to_path(directory: Path, scope: str = "user") -> bool:
+    if sys.platform.startswith("win"):
+        return _windows_add_path(directory, scope)
+    return _posix_add_path(directory, scope)
+
+
+def refresh_path() -> None:
+    """Re-read the persisted PATH after an install so later steps see new tools.
+
+    On a fresh PC the first fix is often Python; the next step (`pip`, `uv`,
+    `cmake`) would otherwise still fail because the current process has the old
+    PATH. Windows reads the registry again; POSIX prepends common locations.
+    """
+    if sys.platform.startswith("win"):
+        try:
+            import winreg
+
+            root = winreg.HKEY_LOCAL_MACHINE if is_admin() else winreg.HKEY_CURRENT_USER
+            sub = (r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
+                   if root == winreg.HKEY_LOCAL_MACHINE else "Environment")
+            with winreg.OpenKey(root, sub) as key:
+                value, _ = winreg.QueryValueEx(key, "Path")
+            current = os.environ.get("PATH", "")
+            for part in reversed(str(value).split(";")):
+                if part and part.lower() not in current.lower():
+                    current = part + os.pathsep + current
+            os.environ["PATH"] = current
+        except (OSError, ImportError):
+            pass
+    else:
+        current = os.environ.get("PATH", "")
+        for candidate in (Path.home() / ".local" / "bin", Path("/usr/local/bin")):
+            if candidate.is_dir() and str(candidate) not in current.split(os.pathsep):
+                current = os.pathsep.join([str(candidate), current])
+        os.environ["PATH"] = current
+
+
+def powershell_execution_policy() -> str:
+    if not sys.platform.startswith("win"):
+        return "n/a"
+    exe = shutil.which("powershell") or shutil.which("pwsh") or "powershell"
+    text = _run((exe, "-NoProfile", "-Command", "Get-ExecutionPolicy"))
+    return text.strip().splitlines()[0].strip() if text.strip() else "unknown"
+
+
+def _set_powershell_policy() -> bool:
+    exe = shutil.which("powershell") or shutil.which("pwsh") or "powershell"
+    try:
+        proc = subprocess.run(
+            (exe, "-NoProfile", "-Command",
+             "Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force"),
+            check=False, capture_output=True, text=True,
+        )
+        return proc.returncode == 0
+    except OSError:
+        return False
+
+
+def _python_command() -> tuple[str, tuple[str, ...]]:
+    for candidate in (("python3", ()), ("python", ()), ("py", ("-3",))):
+        if _which(candidate):
+            return candidate
+    return ("python", ())
+
+
+def _entrypoints() -> tuple[Path | None, Path | None]:
+    """Return (nupm entry, novium entry) — EXEs when frozen, source otherwise."""
+    here = Path(sys.executable).resolve()
+    if is_frozen():
+        nupm_exe = here
+        novium_exe = here.with_name("novium.exe" if sys.platform.startswith("win") else "novium")
+        return (nupm_exe if nupm_exe.is_file() else None,
+                novium_exe if novium_exe.is_file() else None)
+    root = Path(__file__).resolve().parent.parent
+    return (root / "novium-upm.py", root / "novium.py")
+
+
+def write_launchers(directory: Path, scope: str = "user") -> list[Path]:
+    """Create nupm/novium launchers that work without relying on a bare name."""
+    directory.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+    nupm_entry, novium_entry = _entrypoints()
+    windows = sys.platform.startswith("win")
+    pairs = (("nupm", nupm_entry, "novium-upm.py"),
+             ("novium", novium_entry, "novium.py"),
+             ("novium-upm", nupm_entry, "novium-upm.py"))
+    if windows:
+        for name, entry, _script in pairs:
+            if entry is None:
+                continue
+            if entry.suffix.lower() == ".exe":
+                target = directory / f"{name}.exe"
+                if entry.resolve() != target.resolve():
+                    shutil.copy2(entry, target)
+                written.append(target)
+                for suffix, body in (
+                    (".cmd", f'@echo off\r\n"{target}" %*\r\nexit /b %ERRORLEVEL%\r\n'),
+                    (".ps1", f'& "{target}" @args\r\nexit $LASTEXITCODE\r\n'),
+                ):
+                    path = directory / f"{name}{suffix}"
+                    path.write_text(body, encoding="utf-8")
+                    written.append(path)
+            else:
+                exe, prefix = _python_command()
+                prefix_text = (prefix[0] + " ") if prefix else ""
+                for suffix, body in (
+                    (".cmd", f'@echo off\r\n{prefix_text}"{exe}" "{entry}" %*\r\nexit /b %ERRORLEVEL%\r\n'),
+                    (".ps1", f'& {prefix_text}"{exe}" "{entry}" @args\r\nexit $LASTEXITCODE\r\n'),
+                ):
+                    path = directory / f"{name}{suffix}"
+                    path.write_text(body, encoding="utf-8")
+                    written.append(path)
+    else:
+        exe, prefix = _python_command()
+        prefix_text = " ".join(prefix) + " " if prefix else ""
+        for name, entry, _script in pairs:
+            if entry is None:
+                continue
+            path = directory / name
+            path.write_text(
+                f"#!/usr/bin/env bash\nexec {prefix_text}{exe} {shlex.quote(str(entry))} \"$@\"\n",
+                encoding="utf-8",
+            )
+            path.chmod(0o755)
+            written.append(path)
+    return written
+
+
+def install_shell_profiles(shells: Iterable[str], *, scope: str = "user") -> list[Path]:
+    """Install the managed nupm shell snippets into the requested profiles."""
+    from . import shell
+
+    written: list[Path] = []
+    for name in shells:
+        name = name.strip().lower()
+        if name not in shell.SHELLS:
+            continue
+        try:
+            snippet = shell.render(name, root=None)
+            target = shell.default_profile(name)
+            written.append(shell.install(snippet, target))
+        except OSError:
+            continue
+    return written
+
+
+def default_shells() -> tuple[str, ...]:
+    if sys.platform.startswith("win"):
+        return ("powershell", "pwsh")
+    return ("bash", "zsh")
+
+
+def register(
+    *, scope: str = "user", shells: Iterable[str] | None = None,
+    yes: bool = False, dry_run: bool = False, confirm: Any = None,
+) -> dict[str, Any]:
+    """Install launchers, persist PATH, fix PowerShell policy and verify."""
+    from . import ux
+
+    ask = confirm or ux.confirm
+    chosen = tuple(shells) if shells is not None else default_shells()
+    info: dict[str, Any] = {
+        "scope": scope, "bin_dir": str(bin_dir(scope)),
+        "launchers": [], "profiles": [], "path": False,
+        "policy": "", "verified": False,
+    }
+    if dry_run:
+        return info
+    if not yes and not ask(f"register nupm globally ({scope})?"):
+        return info
+
+    info["launchers"] = [str(p) for p in write_launchers(bin_dir(scope), scope)]
+    info["path"] = add_to_path(bin_dir(scope), scope)
+    os.environ["PATH"] = os.pathsep.join([str(bin_dir(scope)), *path_entries()])
+
+    policy = powershell_execution_policy()
+    info["policy"] = policy
+    if (sys.platform.startswith("win")
+            and ("powershell" in chosen or "pwsh" in chosen)
+            and policy.lower() in ("restricted", "all signed")
+            and (yes or ask("allow local PowerShell scripts (RemoteSigned for this user)?"))):
+        info["policy"] = "remotesigned" if _set_powershell_policy() else policy
+    info["profiles"] = [str(p) for p in install_shell_profiles(chosen, scope=scope)]
+
+    launcher = bin_dir(scope) / ("nupm.cmd" if sys.platform.startswith("win") else "nupm")
+    if launcher.is_file():
+        try:
+            proc = subprocess.run((str(launcher), "--version"), check=False,
+                                  capture_output=True, text=True, timeout=20)
+            info["verified"] = proc.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return info
+
+
+# ---------------------------------------------------------------------------
+# One-shot orchestration used by `nupm setup`
+# ---------------------------------------------------------------------------
+
+def run_setup(
+    *, scope: str = "user", only: Iterable[str] | None = None,
+    include_optional: bool = False, yes: bool = False, dry_run: bool = False,
+    no_register: bool = False, shells: Iterable[str] | None = None,
+    simulate_fresh: bool = False,
+) -> dict[str, Any]:
+    found = scan(only=only, include_optional=include_optional,
+                 simulate_fresh=simulate_fresh)
+    plan = build_plan(found, scope=scope, include_optional=include_optional)
+    applied = apply_plan(plan, yes=yes, scope=scope, dry_run=dry_run)
+    registered: dict[str, Any] = {}
+    if not no_register:
+        registered = register(scope=scope, shells=shells, yes=yes, dry_run=dry_run)
+    serializable_plan = [
+        {**action.__dict__, "steps": [step.display for step in action.steps]}
+        for action in plan
+    ]
+    return {"scan": found, "plan": serializable_plan,
+            "applied": applied, "registered": registered}

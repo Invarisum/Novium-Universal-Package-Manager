@@ -1,17 +1,35 @@
 #!/usr/bin/env bash
 # install.sh — Bootstrap installer for Novium Universal Package Manager (NUPM).
 #
-#   curl -fsSL https://github.com/novium/nupm/releases/latest/download/install.sh | bash
+#   curl -fsSL https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.sh | bash
 #
 # Downloads the latest NUPM release from GitHub (falls back to a shallow git clone),
 # installs it under ~/.novium/nupm, drops nupm/novium/novium-upm shims on ~/.local/bin,
 # and persists that bin directory on PATH through the user's shell profile.
 set -euo pipefail
 
-REPO="${NOVIUM_REPO:-novium/nupm}"
+REPO="${NOVIUM_REPO:-Invarisum/Novium-Universal-Package-Manager}"
 REPO_URL="${NOVIUM_REPO_URL:-https://github.com/${REPO}.git}"
-INSTALL_DIR="${NOVIUM_INSTALL_DIR:-$HOME/.novium/nupm}"
-BIN_DIR="${NOVIUM_BIN_DIR:-$HOME/.local/bin}"
+
+# Per-user by default; --global (or NOVIUM_SCOPE=global) installs system-wide
+# and needs sudo. Both scopes are registered on PATH and in shell profiles.
+SCOPE="${NOVIUM_SCOPE:-user}"
+ASSUME_YES=0
+DO_SETUP=1
+for arg in "$@"; do
+    case "$arg" in
+        --global) SCOPE="global" ;;
+        --yes|-y) ASSUME_YES=1 ;;
+        --no-setup) DO_SETUP=0 ;;
+    esac
+done
+if [ "$SCOPE" = "global" ]; then
+    INSTALL_DIR="${NOVIUM_INSTALL_DIR:-/usr/local/lib/novium}"
+    BIN_DIR="${NOVIUM_BIN_DIR:-/usr/local/bin}"
+else
+    INSTALL_DIR="${NOVIUM_INSTALL_DIR:-$HOME/.novium/nupm}"
+    BIN_DIR="${NOVIUM_BIN_DIR:-$HOME/.local/bin}"
+fi
 
 # Resolve overrides to absolute paths so the shims and profile snippet are unambiguous.
 mkdir -p "${BIN_DIR}"
@@ -41,6 +59,8 @@ for candidate in python3 python; do
 done
 if [ -z "${PY}" ]; then
     echo "nupm: error: Python 3.10+ not found on PATH (tried python3, python)." >&2
+    echo "nupm: install it with your package manager, e.g. 'apt install python3' or 'brew install python'," >&2
+    echo "nupm: then re-run this installer, followed by 'nupm setup' to scan and repair the toolchain." >&2
     exit 127
 fi
 PY_PATH="$(command -v "${PY}")"
@@ -199,6 +219,33 @@ persist_path() {
     echo "nupm: added ${BIN_DIR} to PATH in ${profile}."
 }
 
+# --- One approved step finishes the whole machine setup ---------------------
+finish_setup() {
+    [ "${DO_SETUP}" -eq 1 ] || return 0
+    local launcher="${BIN_DIR}/nupm"
+    [ -x "${launcher}" ] || return 0
+    local answer=""
+    if [ "${ASSUME_YES}" -eq 1 ]; then
+        answer="y"
+    elif [ -t 0 ]; then
+        printf 'nupm: scan this PC and install missing tools now? [Y/n] '
+        read -r answer || answer=""
+    else
+        echo "nupm: run 'nupm setup' to scan and install missing tools."
+        return 0
+    fi
+    case "${answer}" in
+        ""|[yY]|[yY][eE][sS])
+            echo "nupm: scanning and installing missing tools..."
+            "${launcher}" setup --yes --no-register
+            echo "nupm: setup complete. Run 'nupm doctor' any time."
+            ;;
+        *)
+            echo "nupm: skipped dependency setup. Run 'nupm setup' whenever you're ready."
+            ;;
+    esac
+}
+
 # --- Main -------------------------------------------------------------------
 main() {
     if ! fetch_release && ! fetch_git; then
@@ -208,6 +255,12 @@ main() {
     create_shim
     persist_path
 
+    # Register the managed shell snippets (functions beat PATH executables in
+    # zsh/bash too). Failures are non-fatal: the shims still work on PATH.
+    for sh in bash zsh; do
+        "${BIN_DIR}/nupm" shell init "$sh" --install >/dev/null 2>&1 || true
+    done
+
     # Verify the installed shims actually run before declaring success.
     local launcher
     for launcher in nupm novium; do
@@ -216,6 +269,8 @@ main() {
             exit 1
         fi
     done
+
+    finish_setup
 
     echo
     echo "nupm: installed successfully."

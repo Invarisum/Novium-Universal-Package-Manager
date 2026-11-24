@@ -18,33 +18,95 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .cache import PackageCache
-from .env import EnvironmentManager
-from .handlers import get_handler
-from .install import (
-    _apply_dependency,
-    _load_registry_index,
-    _materialize_environment,
-    execute_install,
-    parse_package_spec,
-)
-from .jobs import cancel_job, get_job, list_jobs
-from .lockfile import LockEntry, Lockfile
-from .manifest import NoviumManifest, SemVer
-from .profiles import (
-    BUILTIN_PROFILES,
-    filter_for_platform,
-    format_profile_table,
-    get_host_platform,
-    get_profile,
-    profile_names,
-)
-from .register import list_sources, register_source, remove_source, sync_sources
-from .registry import PackageRegistry, RegistrySignatureError
-from .resolver import ResolvedNode
-from .security import safe_join
-from .troll import random_joke, trollify
-from .workspace import WorkspaceManager
+# Heavy collaborators are resolved on first use (PEP 562) instead of at import
+# time. There is no runtime module-level use of any of these names (the only
+# annotation, ``tuple[int, SemVer]``, is postponed), so every command now pays
+# only for the modules it actually touches.
+_LAZY_IMPORTS: dict[str, tuple[str, str]] = {
+    "PackageCache": (".cache", "PackageCache"),
+    "EnvironmentManager": (".env", "EnvironmentManager"),
+    "get_handler": (".handlers", "get_handler"),
+    "_apply_dependency": (".install", "_apply_dependency"),
+    "_load_registry_index": (".install", "_load_registry_index"),
+    "_materialize_environment": (".install", "_materialize_environment"),
+    "execute_install": (".install", "execute_install"),
+    "parse_package_spec": (".install", "parse_package_spec"),
+    "cancel_job": (".jobs", "cancel_job"),
+    "get_job": (".jobs", "get_job"),
+    "list_jobs": (".jobs", "list_jobs"),
+    "LockEntry": (".lockfile", "LockEntry"),
+    "Lockfile": (".lockfile", "Lockfile"),
+    "NoviumManifest": (".manifest", "NoviumManifest"),
+    "SemVer": (".manifest", "SemVer"),
+    "BUILTIN_PROFILES": (".profiles", "BUILTIN_PROFILES"),
+    "filter_for_platform": (".profiles", "filter_for_platform"),
+    "format_profile_table": (".profiles", "format_profile_table"),
+    "get_host_platform": (".profiles", "get_host_platform"),
+    "get_profile": (".profiles", "get_profile"),
+    "profile_names": (".profiles", "profile_names"),
+    "list_sources": (".register", "list_sources"),
+    "register_source": (".register", "register_source"),
+    "remove_source": (".register", "remove_source"),
+    "sync_sources": (".register", "sync_sources"),
+    "PackageRegistry": (".registry", "PackageRegistry"),
+    "RegistrySignatureError": (".registry", "RegistrySignatureError"),
+    "ResolvedNode": (".resolver", "ResolvedNode"),
+    "safe_join": (".security", "safe_join"),
+    "random_joke": (".troll", "random_joke"),
+    "trollify": (".troll", "trollify"),
+    "WorkspaceManager": (".workspace", "WorkspaceManager"),
+}
+
+
+def __getattr__(name: str):
+    target = _LAZY_IMPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from importlib import import_module
+
+    value = getattr(import_module(target[0], __name__.rpartition(".")[0]), target[1])
+    globals()[name] = value
+    return value
+
+
+def _ensure_globals(names) -> None:
+    """Resolve only the lazy names a handler actually references."""
+    if not names:
+        return
+    from importlib import import_module
+
+    for name in names:
+        if name in _LAZY_IMPORTS and name not in globals():
+            module, attr = _LAZY_IMPORTS[name]
+            globals()[name] = getattr(import_module(module, "nupm"), attr)
+
+
+def _ensure_handler_globals(func) -> None:
+    """Bind lazy globals for ``func`` and module-level helpers it calls.
+
+    Bare name lookups inside functions bypass PEP 562. Walking ``co_names``
+    keeps the import fine-grained: a `list` command never loads the install
+    engine, while `install` loads only what its call graph touches.
+    """
+    import types
+
+    seen: set[int] = set()
+
+    def visit(fn) -> None:
+        code = getattr(fn, "__code__", None)
+        if code is None or id(code) in seen:
+            return
+        seen.add(id(code))
+        _ensure_globals(code.co_names)
+        for name in code.co_names:
+            value = globals().get(name)
+            if isinstance(value, types.FunctionType) and value.__module__ == __name__:
+                visit(value)
+        wrapped = getattr(fn, "__wrapped__", None)
+        if wrapped is not None:
+            visit(wrapped)
+
+    visit(func)
 
 
 def cmd_joke(args: argparse.Namespace) -> int:
@@ -2090,6 +2152,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     """
     import shutil as _shutil
 
+    from . import theme, ux
+
+    if theme.enabled() and not ux.flag("quiet"):
+        print(theme.header("NUPM doctor"))
     cache = PackageCache()
     print(f"cache root: {cache.root} ({'exists' if cache.root.is_dir() else 'MISSING'})")
     print(f"packages: {len(cache.list_packages())} cached")
@@ -2105,6 +2171,20 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     for tool in ("cmake", "ninja", "go", "cargo", "node", "python"):
         found = _shutil.which(tool)
         print(f"  tool {tool}: {found or 'NOT ON PATH'}")
+
+    # v1.4: a healthy install is more than a cache — check global registration.
+    from . import onboard
+
+    scope = "global" if getattr(args, "global", False) else "user"
+    launcher_dir = onboard.bin_dir(scope)
+    state = "on PATH" if onboard.is_on_path(launcher_dir) else "NOT ON PATH"
+    print(f"launchers: {launcher_dir} ({state})")
+    policy = onboard.powershell_execution_policy()
+    if policy and policy != "n/a":
+        print(f"PowerShell policy: {policy}")
+    if state == "NOT ON PATH" or policy.lower() in ("restricted", "all signed"):
+        ux.hint("nupm setup --yes (scan, install and register missing tools)")
+
     ws = WorkspaceManager(Path.cwd())
     print(f"workspace: {ws.root} ({len(ws.members)} member(s))")
 
@@ -3730,12 +3810,179 @@ def cmd_explain(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_fun(args: argparse.Namespace) -> int:
+    """Boredom relief: easter eggs, playful jabs and tiny toys."""
+    import json as _json
+
+    from . import fun, theme, ux
+
+    action = (getattr(args, "action", "") or "list").strip().lower()
+    if action not in fun.ACTIONS:
+        ux.warn(f"unknown fun action '{action}'")
+        ux.hint("nupm fun list")
+        return 2
+    value = (getattr(args, "value", "") or "").strip()
+    target = (getattr(args, "target", "") or value).strip()
+    json_out = bool(getattr(args, "json", False))
+
+    if action == "list":
+        text = fun.list_actions()
+        if json_out:
+            print(_json.dumps({"actions": list(fun.ACTIONS)}, indent=2, sort_keys=True))
+        else:
+            print(theme.header("nupm fun"))
+            print(text)
+        return 0
+
+    if action in ("timer", "pomodoro", "countdown"):
+        if action == "timer":
+            seconds = int(getattr(args, "seconds", 0) or (value or 10))
+            rc = fun.timer(seconds)
+        elif action == "pomodoro":
+            minutes = int(getattr(args, "minutes", 0) or (value or 25))
+            rc = fun.pomodoro(minutes)
+        else:
+            seconds = int(getattr(args, "seconds", 0) or (value or 5))
+            rc = fun.countdown(seconds)
+        if json_out:
+            print(_json.dumps({"action": action, "ok": rc == 0}))
+        return rc
+
+    results = {
+        "fortune": fun.fortune,
+        "fact": fun.fact,
+        "quote": fun.quote,
+        "dadjoke": fun.dadjoke,
+        "magic8ball": lambda: fun.eight_ball(value),
+        "coinflip": fun.coinflip,
+        "ascii": lambda: fun.ascii_art(value or "logo"),
+        "roast": lambda: fun.roast(target),
+        "blame": lambda: fun.blame(target),
+        "excuse": fun.excuse,
+        "clock": fun.clock,
+    }
+    text = results[action]()
+    if json_out:
+        print(_json.dumps({"action": action, "result": text}, indent=2))
+        return 0
+    if action == "ascii":
+        print(text)
+    else:
+        import textwrap
+
+        lines: list[str] = []
+        for raw in text.strip().splitlines():
+            lines.extend(textwrap.wrap(raw, width=66) or [""])
+        print(theme.panel(f"nupm fun - {action}", lines, width=72))
+    return 0
+
+
+def cmd_benchmark(args: argparse.Namespace) -> int:
+    """Measure CLI speed, command latency and install/verify ETA."""
+    import json as _json
+
+    from . import benchmark, theme, ux
+
+    runs = max(1, int(getattr(args, "runs", 3) or 3))
+    size_mb = max(1, int(getattr(args, "size", 150) or 150))
+    with theme.Spinner("Benchmarking this machine"):
+        data = benchmark.measure(runs=runs, size_mb=size_mb)
+    if getattr(args, "json", False):
+        print(_json.dumps(data, indent=2, sort_keys=True))
+        return 0
+    if theme.enabled() and not ux.flag("quiet"):
+        print(theme.header("Performance"))
+    print(benchmark.format_report(data))
+    ux.note(theme.tip("Lower latency = faster commands; ETA assumes local-disk verify speed."))
+    return 0
+
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    """Fresh-PC onboarding: scan dependencies, install with approval, register."""
+    import json as _json
+
+    from . import __version__ as _version
+    from . import onboard, theme, ux
+
+    scope = "global" if getattr(args, "global_scope", False) else "user"
+    only_raw = (getattr(args, "only", "") or "").strip()
+    only = [part.strip() for part in only_raw.split(",") if part.strip()] or None
+    shell_raw = (getattr(args, "shell", "") or "").strip()
+    shells = [part.strip() for part in shell_raw.split(",") if part.strip()] or None
+    yes = bool(getattr(args, "setup_yes", False) or getattr(args, "global_yes", False))
+    simulate_fresh = bool(getattr(args, "simulate_fresh", False))
+    dry_run = bool(getattr(args, "dry_run", False)) or simulate_fresh
+    json_out = bool(getattr(args, "json", False))
+    include_optional = bool(getattr(args, "with_optional", False))
+
+    spinner = theme.Spinner("Scanning this machine")
+    with (contextlib.nullcontext() if (json_out or dry_run) else spinner):
+        result = onboard.run_setup(
+            scope=scope, only=only, include_optional=include_optional,
+            yes=yes, dry_run=dry_run, no_register=bool(getattr(args, "no_register", False)),
+            shells=shells, simulate_fresh=simulate_fresh,
+        )
+    if json_out:
+        print(_json.dumps(result, indent=2, sort_keys=True))
+        return 0
+
+    if theme.enabled() and not ux.flag("quiet"):
+        print(theme.banner(f"v{_version}", subtitle="Fresh-PC onboarding"))
+        print()
+
+    found = result["scan"]
+    rows: list[str] = []
+    for _key, info in sorted(found.items()):
+        version = f" {info['version']}" if info.get("version") else ""
+        if info.get("ok"):
+            rows.append(theme.status("ok", f"{info['label']}{version}", "ready"))
+        elif info.get("installed"):
+            rows.append(theme.status("warn", f"{info['label']}{version}", "needs upgrade"))
+        else:
+            rows.append(theme.status("error", info["label"], "missing"))
+    print(theme.panel(f"System scan  ({scope})", rows, width=74))
+
+    plan = result["plan"]
+    if not plan:
+        print("\n" + theme.status("ok", "Everything is present."))
+    else:
+        print("\n" + theme.header(f"Proposed actions  ({len(plan)})"))
+        for action in plan:
+            steps = [step.display for step in action["steps"]]
+            detail = steps[0] if steps else ""
+            print(theme.status("info", f"{action['kind']} {action['label']}", detail))
+    if dry_run:
+        if simulate_fresh:
+            ux.note(theme.tip("Fresh-PC simulation: nothing was changed."))
+        else:
+            ux.note(theme.tip("Dry run: nothing was changed."))
+        return 0
+
+    applied = result["applied"]
+    registry = result["registered"]
+    if applied["failed"] or applied["skipped"]:
+        print(theme.status("warn", "Install", f"{len(applied['applied'])} applied, "
+              f"{len(applied['skipped'])} skipped, {len(applied['failed'])} failed"))
+    else:
+        print(theme.status("ok", "Install", f"{len(applied['applied'])} applied"))
+    if registry:
+        verified = "verified" if registry.get("verified") else "unverified"
+        print(theme.status("ok" if registry.get("verified") else "warn",
+                           "Registration", f"{registry.get('bin_dir')} ({verified})"))
+        if registry.get("policy"):
+            print(theme.status("info", "PowerShell policy", registry["policy"]))
+    ux.hint("nupm doctor")
+    return 1 if applied["failed"] else 0
+
+
 def cmd_quickstart(args: argparse.Namespace) -> int:
     """Friendly first-run check: manifest, toolchain and next steps."""
-    from . import ux
+    from . import theme, ux
     from .smart import _load_manifest_dict
     from .software import recommend, scan
 
+    if theme.enabled() and not ux.flag("quiet"):
+        print(theme.header("Quickstart"))
     project = Path(getattr(args, "path", ".")).resolve()
     manifest = _load_manifest_dict(project)
     if not manifest:
@@ -3750,7 +3997,7 @@ def cmd_quickstart(args: argparse.Namespace) -> int:
         print("Your toolchain could be happier:")
         for item in recs["missing"][:5]:
             print(f"  - {item['name']}: {item['reason']}")
-        ux.hint(recs["missing"][0]["hint"])
+        ux.hint("nupm setup (scan, install with approval and register globally)")
     print("All set. Everyday commands:")
     print("  nupm i <package>   add and install a dependency")
     print("  nupm b             build this project")

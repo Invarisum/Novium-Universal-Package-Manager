@@ -1,0 +1,103 @@
+"""Tests for the Claude Code-inspired terminal theme (v1.4)."""
+from __future__ import annotations
+
+import io
+import os
+import unittest
+from unittest import mock
+
+from nupm import theme
+
+
+class TestTheme(unittest.TestCase):
+    def setUp(self):
+        # pytest captures with a UTF-8 stream; force ASCII glyphs so the
+        # fallback assertions are deterministic.
+        theme._glyphs = theme._Glyphs(False)
+
+    def test_paint_without_color(self):
+        with mock.patch.dict(os.environ, {"NO_COLOR": "1"}, clear=False):
+            self.assertEqual(theme.paint("x", "red", bold=True), "x")
+            self.assertEqual(theme.brand("x"), "x")
+            self.assertEqual(theme.dim("x"), "x")
+            self.assertEqual(theme.code("x"), "x")
+
+    def test_paint_with_color(self):
+        with (mock.patch.dict(os.environ, {"NO_COLOR": ""}, clear=False),
+              mock.patch.dict(os.environ)):
+            os.environ.pop("NO_COLOR", None)
+            os.environ["FORCE_COLOR"] = "1"
+            self.assertIn("\x1b[31m", theme.paint("x", "red"))
+            self.assertIn("\x1b[1m", theme.paint("x", bold=True))
+            self.assertIn("\x1b[2m", theme.dim("x"))
+            self.assertIn("\x1b[1;91m", theme.brand())
+
+    def test_unicode_detection_prefers_stream_encoding(self):
+        stream = mock.Mock(encoding="cp1252")
+        stream.isatty.return_value = False
+        with mock.patch.object(theme.sys, "stdout", stream):
+            self.assertFalse(theme.unicode_ok())
+        stream.encoding = "utf-8"
+        with mock.patch.object(theme.sys, "stdout", stream):
+            self.assertTrue(theme.unicode_ok())
+
+    def test_glyph_fallbacks(self):
+        ascii_glyphs = theme._Glyphs(False)
+        self.assertEqual(ascii_glyphs.star, "*")
+        self.assertEqual(ascii_glyphs.check, "v")
+        self.assertEqual(ascii_glyphs.tl, "+")
+        uni_glyphs = theme._Glyphs(True)
+        self.assertEqual(uni_glyphs.star, "✻")
+        self.assertEqual(uni_glyphs.check, "✓")
+
+    def test_header_and_status(self):
+        with mock.patch.dict(os.environ, {"NO_COLOR": "1"}, clear=False):
+            self.assertIn("Section", theme.header("Section"))
+            self.assertIn("v", theme.status("ok", "Python", "3.13"))
+            self.assertIn("x", theme.status("error", "git"))
+            self.assertIn("!", theme.status("warn", "node"))
+            self.assertIn("*", theme.status("info", "tip"))
+            self.assertIn("-", theme.status("unknown", "other"))
+
+    def test_tree_and_panel(self):
+        with mock.patch.dict(os.environ, {"NO_COLOR": "1"}, clear=False):
+            rows = theme.tree([("python", "3.13"), ("git", "missing")])
+            self.assertEqual(len(rows), 2)
+            self.assertIn("python", rows[0])
+            panel = theme.panel("Title", ["hello", "world"], width=30)
+            self.assertIn("Title", panel)
+            self.assertIn("hello", panel)
+            self.assertIn("+", panel)
+            self.assertIn("|", panel)
+
+    def test_banner_tip_prompt(self):
+        with mock.patch.dict(os.environ, {"NO_COLOR": "1"}, clear=False):
+            banner = theme.banner("1.4", subtitle="wip")
+            self.assertIn("Welcome to NUPM", banner)
+            self.assertIn("1.4", banner)
+            self.assertIn("wip", banner)
+            self.assertIn("Tip:", theme.tip("run setup"))
+            self.assertIn("[y/N]", theme.prompt("Continue?"))
+            self.assertIn("[Y/n]", theme.prompt("Continue?", default=True))
+
+    def test_spinner_is_silent_without_tty(self):
+        err = io.StringIO()
+        with mock.patch.object(theme.sys, "stderr", err):
+            spinner = theme.Spinner("working")
+            with spinner:
+                pass
+            spinner.finish("done")
+        self.assertEqual(err.getvalue(), "")
+
+    def test_panel_ignores_ansi_width(self):
+        with (mock.patch.dict(os.environ, {"NO_COLOR": ""}, clear=False),
+              mock.patch.dict(os.environ)):
+            os.environ.pop("NO_COLOR", None)
+            os.environ["FORCE_COLOR"] = "1"
+            panel = theme.panel("T", [theme.paint("coloured", "red")], width=24)
+            self.assertEqual(len(panel.splitlines()), 3)
+            self.assertIn("coloured", panel)
+
+
+if __name__ == "__main__":
+    unittest.main()

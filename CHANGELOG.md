@@ -2,6 +2,81 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
+## [1.4.0rc1] — v1.4-rc1 — Pure compatibility, fast startup, clear errors
+
+### Fresh-PC verification (latest pass)
+- Fixed a fresh-PC blocker: the one-line installers defaulted to the wrong
+  GitHub repo (`novium/nupm`) instead of the actual release repo
+  (`Invarisum/Novium-Universal-Package-Manager`).
+- `nupm setup --simulate-fresh` verifies the blank-machine flow without touching
+  the host (implies `--dry-run`); `--json` emits the full plan. Tested with an
+  empty PATH in a subprocess.
+- After each approved install, PATH is re-read so later steps (Python → pip →
+  uv) see tools installed earlier in the same run.
+- Added `tests/test_fresh_pc.py`: installer repo/guard checks, frozen-exe
+  launcher generation, PATH refresh, and an empty-PATH CLI simulation.
+
+### Performance & install updates
+- Startup: source checkouts read the version from the adjacent `pyproject.toml`
+  instead of importing `importlib.metadata` (and its editable-install finders).
+  `import nupm.cli` drops from ~125 ms to ~30 ms; `nupm --version` runs in
+  ~120-150 ms on this machine.
+- One-line installers now finish the job: after installing the shims and shell
+  profile they ask **once** whether to scan/install missing tools, then run
+  `nupm setup --yes --no-register`. `-Yes`/`--yes` auto-approves,
+  `-NoSetup`/`--no-setup` skips, `-Global`/`--global` keeps the machine-wide path.
+
+### Added
+- **`nupm setup`** (aliases `onboard`, `bootstrap`): the explicit first-run
+  command for a bare PC. It scans for Python 3.10+, git, curl, pip and optional
+  build/language tools, prints a compact plan, and installs/upgrades only what
+  the user approves. `--global` switches from per-user to machine-wide (with
+  elevation); `--dry-run`, `--only`, `--with-optional`, `--shell`, `--no-register`
+  and `--json` are supported. Registration creates launchers, persists PATH,
+  installs PowerShell/shell profiles and smoke-tests the result. `doctor` and
+  `quickstart` now point at it.
+- **Fresh-PC installers:** `install.ps1` falls back to the self-contained
+  release EXEs when no Python exists, embeds absolute interpreter paths in its
+  shims, registers the PowerShell profile (and repairs a Restricted execution
+  policy), and supports `-Global`. `nupm-setup.exe` now writes working `.cmd`
+  and `.ps1` shims, always smoke-tests, accepts the legacy self-update switches
+  and supports `--global`.
+- **Highlighted CLI errors:** a custom argparse parser replaces the old
+  "white screen" (a usage dump plus all ~90 subcommands) with a short,
+  colour-highlighted message that marks the offending token and prints one
+  actionable `Try:` line. Honours `NO_COLOR`, `FORCE_COLOR`, `--json`, `--quiet`
+  and non-TTY output.
+- **Terminal theme:** a stdlib-only, agentic-CLI-style layer (`nupm/theme.py`)
+  with `✻` branding, box panels, status glyphs, dim detail and a braille
+  spinner, wired into help, errors, `setup`, `doctor` and `quickstart`. Degrades
+  to plain ASCII on legacy consoles; Windows interactive sessions opt into UTF-8.
+- **`nupm fun`:** a standard-library-only boredom-relief umbrella with 15
+  actions across easter eggs (`fortune`, `fact`, `quote`, `dadjoke`,
+  `magic8ball`, `coinflip`, `ascii`), playful jabs (`roast`, `blame`, `excuse`)
+  and tiny toys (`timer`, `pomodoro`, `countdown`, `clock`, `list`). ASCII-safe
+  on legacy consoles, `--json` friendly, Ctrl-C friendly. The pools now hold
+  78 troll lines, 18 typo needles, 20 fortunes/facts/dad jokes and 17 excuses.
+- **Compact command correction:** unknown commands now show two lines instead
+  of a hint stack, and interactive terminals get a `Run 'nupm <fixed>' instead?`
+  prompt that actually dispatches the corrected command on Enter.
+- **`nupm benchmark`:** a local, reproducible benchmark panel reporting cold
+  CLI startup, parser build, tool-scan and local-registry latency (medians),
+  plus install verify/copy throughput extrapolated to a download-free ETA for a
+  configurable `--size` (default 150 MB). `--json` emits machine-readable data.
+- **Trolls on errors and typos:** a dim, typo-aware joke line now accompanies
+  failed commands ("'instl' would be a great command if commands were made of
+  typos"). Enabled in interactive sessions by default; `NOVIUM_TROLL=0` opts out,
+  `NOVIUM_TROLL=1` forces it on. Always suppressed for `--json`, `--quiet`,
+  agents and non-TTY output.
+
+### Changed
+- **Startup:** command modules are imported on first use instead of all at
+  once; tool detection is cached on disk (6h TTL) so `b`/`r`/`quickstart` no
+  longer spawn 9–14 version probes per invocation, and unchanged software
+  ledgers are no longer rewritten. Warm `import nupm.cli` dropped ~3x.
+
+---
+
 ## [1.3.0] — General-purpose, extensible, portable
 
 Plugins, scaffolding, workspace local linking, a composite GitHub Action and

@@ -11,14 +11,43 @@ A unified, multi-domain package manager engineered for the entire Novium softwar
 - Novium Emulator hardware profiles & AI-ISA images
 """
 
-from importlib.metadata import PackageNotFoundError
-from importlib.metadata import version as _pkg_version
+import os
 
-try:
-    # Single source of truth: the installed distribution metadata (pyproject).
-    __version__: str = _pkg_version("novium-upm")
-except PackageNotFoundError:  # running from an unpackaged source checkout
-    __version__ = "1.3.0"
+_FALLBACK_VERSION = "1.4.0rc1"
+
+
+def _source_version() -> str:
+    """Read the version from a source checkout without importing metadata.
+
+    ``importlib.metadata`` costs ~70 ms and drags in editable-install finders;
+    for source checkouts the adjacent pyproject.toml is the same source of
+    truth and can be read in well under a millisecond.
+    """
+    try:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "pyproject.toml"), encoding="utf-8") as handle:
+            for line in handle:
+                line = line.strip()
+                if line.startswith("version") and "=" in line:
+                    value = line.split("=", 1)[1].strip().strip("\"'")
+                    if value:
+                        return value
+    except (OSError, UnicodeError):
+        pass
+    return ""
+
+
+_local = _source_version()
+if _local:
+    __version__: str = _local
+else:  # installed wheel: distribution metadata is authoritative
+    try:
+        from importlib.metadata import PackageNotFoundError
+        from importlib.metadata import version as _pkg_version
+
+        __version__ = _pkg_version("novium-upm")
+    except PackageNotFoundError:
+        __version__ = _FALLBACK_VERSION
 
 __author__ = "Novium Core Engineering"
 __all__ = [

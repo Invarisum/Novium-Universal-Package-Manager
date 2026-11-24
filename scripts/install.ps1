@@ -1,16 +1,24 @@
 #!/usr/bin/env pwsh
 # install.ps1 - Bootstrap installer for Novium Universal Package Manager (NUPM) on Windows.
 #
-#   iwr -useb https://github.com/novium/nupm/releases/latest/download/install.ps1 | iex
+#   iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.ps1 | iex
 #
 # Downloads the latest NUPM release from GitHub (falls back to a shallow git clone),
 # installs it under %LOCALAPPDATA%\.novium\nupm, and drops nupm/novium/novium-upm
 # launchers on PATH. The bin directory is persisted in the *user* PATH (registry),
 # so it survives new shells, and is also added to the current session.
 #
+# Fresh PC with no Python? The self-contained release EXEs are downloaded instead
+# and used as the launchers — no interpreter, git or file association required.
+# Pass -Global (when run as a file) for a machine-wide install (needs elevation).
+#
 # Compatible with Windows PowerShell 5.1 and PowerShell 7+.
-# NOTE: If execution policy blocks `iex`, run first:
-#   Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+[CmdletBinding()]
+param(
+    [switch]$Global,
+    [switch]$Yes,      # approve the all-in-one dependency setup without prompting
+    [switch]$NoSetup   # skip the final scan/install step entirely
+)
 $ErrorActionPreference = "Stop"
 
 # Older .NET Framework defaults to TLS 1.0/1.1, which the GitHub API rejects.
@@ -23,10 +31,19 @@ function Get-EnvDefault {
     return $value
 }
 
-$repo       = Get-EnvDefault "NOVIUM_REPO" "novium/nupm"
+$repo       = Get-EnvDefault "NOVIUM_REPO" "Invarisum/Novium-Universal-Package-Manager"
 $repoUrl    = Get-EnvDefault "NOVIUM_REPO_URL" "https://github.com/$repo.git"
 $installDir = Get-EnvDefault "NOVIUM_INSTALL_DIR" "$env:LOCALAPPDATA\.novium\nupm"
 $binDir     = Get-EnvDefault "NOVIUM_BIN_DIR" "$env:LOCALAPPDATA\novium\bin"
+if ($Global) {
+    $programData = if ($env:ProgramData) { $env:ProgramData } else { "C:\ProgramData" }
+    if (-not (Get-EnvDefault "NOVIUM_INSTALL_DIR" "")) {
+        $installDir = Join-Path $programData "Novium\NUPM"
+    }
+    if (-not (Get-EnvDefault "NOVIUM_BIN_DIR" "")) {
+        $binDir = Join-Path $programData "Novium\bin"
+    }
+}
 
 # Normalize overrides to absolute paths (GetFullPath also resolves relative paths).
 try {
@@ -222,25 +239,62 @@ function Fetch-Git {
     return $true
 }
 
+# --- Fresh-PC fallback: self-contained release executables ------------------
+# A blank PC has no Python, no git and possibly no curl. The published
+# nupm.exe/novium.exe bundle their own interpreter, so they are the only
+# launcher pair that can work with absolutely nothing preinstalled.
+function Fetch-Frozen {
+    Write-Host "nupm: no Python found; downloading self-contained executables..."
+    $base = "https://github.com/$repo/releases/latest/download"
+    New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+    foreach ($name in @('nupm.exe', 'novium.exe')) {
+        $target = Join-Path $installDir $name
+        $iwr = @{ Uri = "$base/$name"; OutFile = $target; TimeoutSec = 120; ErrorAction = 'Stop' }
+        if ($PSVersionTable.PSVersion.Major -lt 6) { $iwr['UseBasicParsing'] = $true }
+        try {
+            Invoke-WebRequest @iwr
+        } catch {
+            Write-Warning "nupm: could not download $name ($($_.Exception.Message))."
+            return $false
+        }
+        if (-not (Test-Path -LiteralPath $target)) { return $false }
+    }
+    Write-Host "nupm: downloaded self-contained executables -> $installDir"
+    return $true
+}
+
 # --- Create the PATH launchers ----------------------------------------------
+$script:UseFrozen = $false
+
 function Write-Launchers {
-    param([string]$Name, [string]$EntryPath)
+    param([string]$Name, [string]$EntryPath, [string]$ExePath = "")
 
-    $prefix = ""
-    if ($pyPrefix) { $prefix = "$pyPrefix " }
-
-    # Backticks keep $args / $LASTEXITCODE literal in the generated .ps1 file.
-    $psShim = @"
-#!/usr/bin/env powershell
-& $py $prefix`"$EntryPath`" `$args
+    if ($ExePath) {
+        $psShim = @"
+& "$ExePath" @args
 exit `$LASTEXITCODE
 "@
-    # The .cmd launcher lets the tool work outside PowerShell (cmd.exe, etc.).
-    $cmdShim = @"
+        $cmdShim = @"
 @echo off
-$py $prefix"$EntryPath" %*
+"$ExePath" %*
 exit /b %ERRORLEVEL%
 "@
+    } else {
+        # Embed an absolute interpreter path: a bare `python` fails on PCs
+        # where it is not on PATH (the original fresh-PC failure mode).
+        $pyExe = (Get-Command $py).Source
+        $prefix = ""
+        if ($pyPrefix) { $prefix = "$pyPrefix " }
+        $psShim = @"
+& "$pyExe" $prefix`"$EntryPath`" @args
+exit `$LASTEXITCODE
+"@
+        $cmdShim = @"
+@echo off
+"$pyExe" $prefix"$EntryPath" %*
+exit /b %ERRORLEVEL%
+"@
+    }
 
     Set-Content -LiteralPath (Join-Path $binDir "$Name.ps1") -Value $psShim -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $binDir "$Name.cmd") -Value $cmdShim -Encoding ASCII
@@ -248,9 +302,19 @@ exit /b %ERRORLEVEL%
 
 function Create-Shim {
     New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-    Write-Launchers -Name "nupm"       -EntryPath (Join-Path $installDir "novium-upm.py")
-    Write-Launchers -Name "novium-upm" -EntryPath (Join-Path $installDir "novium-upm.py")
-    Write-Launchers -Name "novium"     -EntryPath (Join-Path $installDir "novium.py")
+    if ($script:UseFrozen) {
+        $nupmExe = Join-Path $binDir "nupm.exe"
+        $noviumExe = Join-Path $binDir "novium.exe"
+        Copy-Item -LiteralPath (Join-Path $installDir "nupm.exe") -Destination $nupmExe -Force
+        Copy-Item -LiteralPath (Join-Path $installDir "novium.exe") -Destination $noviumExe -Force
+        Write-Launchers -Name "nupm"       -EntryPath "" -ExePath $nupmExe
+        Write-Launchers -Name "novium"     -EntryPath "" -ExePath $noviumExe
+        Write-Launchers -Name "novium-upm" -EntryPath "" -ExePath $nupmExe
+    } else {
+        Write-Launchers -Name "nupm"       -EntryPath (Join-Path $installDir "novium-upm.py")
+        Write-Launchers -Name "novium-upm" -EntryPath (Join-Path $installDir "novium-upm.py")
+        Write-Launchers -Name "novium"     -EntryPath (Join-Path $installDir "novium.py")
+    }
     Write-Host "nupm: launchers created in $binDir (nupm, novium, novium-upm)"
 }
 
@@ -271,11 +335,13 @@ function Add-ToPath {
     }
     if (-not $sessionHasIt) { $env:PATH = "$normalized;$env:PATH" }
 
-    # Persist to the user PATH in the registry so new shells/processes see it.
+    # Persist to the registry so new shells/processes see it. -Global uses the
+    # machine PATH (requires elevation); the default stays per-user.
+    $scope = if ($Global) { "Machine" } else { "User" }
     try {
-        $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-        if ($null -eq $userPath) { $userPath = "" }
-        $entries = @($userPath -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        $savedPath = [Environment]::GetEnvironmentVariable("Path", $scope)
+        if ($null -eq $savedPath) { $savedPath = "" }
+        $entries = @($savedPath -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
         $already = $false
         foreach ($p in $entries) {
             if ([string]::Equals($p.TrimEnd('\', '/'), $normalized, [StringComparison]::OrdinalIgnoreCase)) {
@@ -284,26 +350,78 @@ function Add-ToPath {
             }
         }
         if ($already) {
-            Write-Host "nupm: $normalized is already on your user PATH."
+            Write-Host "nupm: $normalized is already on your $($scope.ToLower()) PATH."
         } else {
             $newPath = (@($entries) + $normalized) -join ';'
-            [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
-            Write-Host "nupm: added $normalized to your user PATH (new shells will see it)."
+            [Environment]::SetEnvironmentVariable("Path", $newPath, $scope)
+            Write-Host "nupm: added $normalized to your $($scope.ToLower()) PATH (new shells will see it)."
         }
     } catch {
-        Write-Warning "nupm: could not persist PATH to the user environment: $($_.Exception.Message)"
+        Write-Warning "nupm: could not persist PATH to the $($scope.ToLower()) environment: $($_.Exception.Message)"
         Write-Warning "nupm: add $normalized to your PATH manually."
     }
 }
 
+# --- Register nupm inside PowerShell ----------------------------------------
+function Register-PowerShell {
+    $launcher = Join-Path $binDir "nupm.cmd"
+    if (-not (Test-Path -LiteralPath $launcher)) { return }
+
+    # PowerShell functions beat executables, but a Restricted profile never
+    # loads at all. Make a best-effort, user-scoped policy fix first.
+    try {
+        $policy = (Get-ExecutionPolicy -Scope CurrentUser -ErrorAction Stop).ToString()
+        if ($policy -eq "Restricted") {
+            Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force -ErrorAction Stop
+            Write-Host "nupm: set CurrentUser execution policy to RemoteSigned."
+        }
+    } catch {
+        Write-Warning "nupm: could not adjust PowerShell execution policy; shell functions may not load."
+    }
+
+    $extra = @()
+    if (-not $script:UseFrozen) { $extra = @("--root", $installDir) }
+    foreach ($name in @('powershell', 'pwsh')) {
+        & $launcher shell init $name --install @extra *> $null
+    }
+    Write-Host "nupm: PowerShell profile registered (restart the shell to load it)."
+}
+
+# --- Finish the machine in one approved step --------------------------------
+function Complete-Setup {
+    $launcher = Join-Path $binDir "nupm.cmd"
+    if ($NoSetup -or -not (Test-Path -LiteralPath $launcher)) { return }
+
+    $approve = $Yes
+    if (-not $approve -and [Environment]::UserInteractive -and $Host.Name -eq "ConsoleHost") {
+        Write-Host ""
+        $answer = Read-Host "nupm: scan this PC and install missing tools now? [Y/n]"
+        $approve = [string]::IsNullOrWhiteSpace($answer) -or $answer -match '^(y|yes)$'
+    }
+    if ($approve) {
+        Write-Host "nupm: scanning and installing missing tools..."
+        & $launcher setup --yes --no-register
+        Write-Host "nupm: setup complete. Run 'nupm doctor' any time."
+    } else {
+        Write-Host "nupm: skipped dependency setup. Run 'nupm setup' whenever you're ready."
+    }
+}
+
 # --- Main -------------------------------------------------------------------
-if (-not (Fetch-Release)) {
+if (-not $py) {
+    # No interpreter anywhere: use the self-contained release binaries.
+    if (-not (Fetch-Frozen)) {
+        throw "nupm: error: no Python found and the self-contained executables could not be downloaded."
+    }
+    $script:UseFrozen = $true
+} elseif (-not (Fetch-Release)) {
     if (-not (Fetch-Git)) {
         throw "nupm: error: could not download or clone NUPM."
     }
 }
 Create-Shim
 Add-ToPath -Dir $binDir
+Register-PowerShell
 
 # Smoke-test the launchers before declaring success.
 foreach ($name in @('nupm', 'novium')) {
@@ -313,6 +431,9 @@ foreach ($name in @('nupm', 'novium')) {
         throw "nupm: error: $name launcher failed its smoke test."
     }
 }
+
+# One approval at the end finishes the whole machine setup.
+Complete-Setup
 
 Write-Host ""
 Write-Host "nupm: installed successfully."

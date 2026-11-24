@@ -174,11 +174,58 @@ def detect_tool(name: str) -> dict[str, Any] | None:
 
 _DETECT_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _DETECT_TTL = 30.0
+# A disk cache is what actually helps: the in-process cache above is cold on
+# every CLI invocation, so b/r/t/quickstart used to spawn 9-14 ``--version``
+# subprocesses each time (~0.7-0.9 s). Paths are part of the signature, so
+# installing a new tool invalidates the cache immediately.
+_DETECT_DISK_TTL = 6 * 60 * 60
+
+
+def _detection_cache_path() -> Path:
+    root = os.environ.get("NOVIUM_HOME", "").strip()
+    return (Path(root).expanduser() if root else Path.home() / ".novium") / "tool-detection.json"
+
+
+def _detection_signature(ordered: list[str]) -> str:
+    return "|".join(
+        f"{name}={shutil.which(TOOLS[name].exe) or ''}"
+        for name in ordered if name in TOOLS
+    )
+
+
+def _load_detection_cache(signature: str) -> dict[str, Any] | None:
+    try:
+        data = json.loads(_detection_cache_path().read_text(encoding="utf-8"))
+        if (data.get("signature") != signature
+                or time.time() - float(data.get("stored_at", 0)) > _DETECT_DISK_TTL):
+            return None
+        tools = data.get("tools")
+        return tools if isinstance(tools, dict) else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _save_detection_cache(signature: str, tools: dict[str, Any]) -> None:
+    path = _detection_cache_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent,
+                                         delete=False) as handle:
+            json.dump({"signature": signature, "stored_at": time.time(), "tools": tools},
+                      handle, indent=2, sort_keys=True)
+            tmp = Path(handle.name)
+        tmp.replace(path)
+    except OSError:
+        pass
 
 
 def clear_cache() -> None:
     """Forget cached detections (useful in tests or after installing a tool)."""
     _DETECT_CACHE.clear()
+    import contextlib
+
+    with contextlib.suppress(OSError):
+        _detection_cache_path().unlink()
 
 
 def detect_tools(names: list[str] | None = None,
@@ -186,16 +233,25 @@ def detect_tools(names: list[str] | None = None,
     ordered = sorted(names or TOOLS)
     key = ",".join(ordered)
     cached = _DETECT_CACHE.get(key)
-    if (not refresh and cached
-            and time.monotonic() - cached[0] < _DETECT_TTL):
-        # Deep copy: callers (scan) annotate entries with used_by/first_detected_at.
-        return deepcopy(cached[1])
-    result: dict[str, Any] = {}
+    if not refresh and cached:
+        if time.monotonic() - cached[0] < _DETECT_TTL:
+            # Deep copy: callers (scan) annotate entries with used_by/first_detected_at.
+            return deepcopy(cached[1])
+    elif not refresh:
+        # Disk cache is consulted only on the first detection in a process; an
+        # in-process TTL expiry must re-probe (and stay observable by callers).
+        disk = _load_detection_cache(_detection_signature(ordered))
+        if disk is not None:
+            result = deepcopy(disk)
+            _DETECT_CACHE[key] = (time.monotonic(), deepcopy(result))
+            return result
+    result = {}
     for name in ordered:
         info = detect_tool(name)
         if info is not None:
             result[name] = info
     _DETECT_CACHE[key] = (time.monotonic(), deepcopy(result))
+    _save_detection_cache(_detection_signature(ordered), result)
     return result
 
 
@@ -220,9 +276,13 @@ def scan(project_dir: Path | str | None = None, save: bool = True,
     project = Path(project_dir).resolve() if project_dir else None
     global_path = global_ledger_path()
     ledger = load_ledger(global_path)
+    before_global = deepcopy(ledger)
     detected = detect_tools(tool_names)
     for name, info in detected.items():
         old = ledger["tools"].get(name, {})
+        if (old.get("version") == info.get("version")
+                and old.get("path") == info.get("path")):
+            info["detected_at"] = old.get("detected_at") or info["detected_at"]
         info["first_detected_at"] = old.get("first_detected_at") or info["detected_at"]
         users = list(old.get("used_by") or [])
         if project is not None:
@@ -235,18 +295,25 @@ def scan(project_dir: Path | str | None = None, save: bool = True,
     if project is not None:
         packages = _project_packages(project)
         project_data = load_ledger(project_ledger_path(project))
+        before_project = deepcopy(project_data)
         project_data["packages"] = packages
         project_data["tools"] = detected
         project_data["project"] = str(project)
-        if save:
+        if save and project_data != before_project:
             save_ledger(project_ledger_path(project), project_data)
         key = str(project)
-        ledger["projects"][key] = {"packages": len(packages),
-                                   "tools": sorted(detected), "seen_at": _now()}
+        summary = {"packages": len(packages), "tools": sorted(detected)}
+        previous = ledger["projects"].get(key) or {}
+        if all(previous.get(k) == v for k, v in summary.items()):
+            summary["seen_at"] = previous.get("seen_at") or _now()
+        else:
+            summary["seen_at"] = _now()
+        ledger["projects"][key] = summary
 
     # Detailed per-project records live beside each project; the global ledger
-    # keeps a summary plus the packages previously recorded through NUPM.
-    if save:
+    # keeps a summary plus the packages previously recorded through NUPM. Skip
+    # the atomic rewrite (and its fsync work) when nothing actually changed.
+    if save and ledger != before_global:
         save_ledger(global_path, ledger)
     return ledger
 

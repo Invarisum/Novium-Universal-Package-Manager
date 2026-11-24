@@ -1,7 +1,21 @@
-# Calm CLI experience (v1.2)
+# Calm CLI experience (v1.2, themed in v1.4)
 
 NUPM is designed to be quiet by default, obvious when something is wrong, and
 never to block waiting for input.
+
+## Terminal theme (v1.4)
+
+Interactive output uses a compact, agentic-CLI style: a coral `✻` welcome
+banner, box-drawing panels, `✓ / ✗ / ⚠ / ●` status glyphs, dim secondary text
+and a braille activity spinner. It is entirely stdlib-only and degrades safely:
+
+- `NO_COLOR`, `--json`, `--quiet`, redirected output and non-TTY consoles get
+  plain, unstyled text with ASCII glyphs (`*`, `v`, `x`, `+`, `-`).
+- On Windows, an interactive console is automatically switched to UTF-8 so the
+  full glyph set is available; legacy code pages keep the ASCII fallback.
+
+The theme lives in `nupm/theme.py` and is shared by `--help`, error messages,
+`nupm setup`, `nupm doctor` and `nupm quickstart`.
 
 ## Everyday commands
 
@@ -83,6 +97,39 @@ small/offline installs stay silent.
 
 ## When something goes wrong
 
+Typos are highlighted instead of dumping a plain-text usage screen. For
+example, `nupm instl` prints:
+
+```
+nupm: error: unknown command 'instl'
+Did you mean 'install'?
+Try: nupm install
+```
+
+The offending token is coloured (bold red) when the terminal supports it;
+`NO_COLOR`, `--json`, `--quiet` and non-TTY output all fall back to plain text.
+The same treatment covers unknown flags, invalid choices, missing arguments and
+bad value types.
+
+Unknown commands are intentionally terse — one error line plus one compact
+suggestion line:
+
+```
+✗ nupm: error: unknown command 'instl'
+   Did you mean 'install'?   Try: nupm install
+```
+
+In a real terminal it also offers `? Run 'nupm install' instead? [Y/n]:` —
+press Enter (or `y`) and NUPM dispatches the corrected command for you. `n`
+keeps the original exit code. Scripts, agents and non-TTY runs never see the
+prompt.
+
+A dim one-line joke lands under errors and typos in interactive sessions
+(`'instl' would be a great command if commands were made of typos. 'install' is
+ the real one.`). Set `NOVIUM_TROLL=0` to turn jokes off everywhere, or
+`NOVIUM_TROLL=1` to force them on (even in scripts). Jokes never appear with
+`--json`, `--quiet`, `--non-interactive`, `NOVIUM_AGENT`, or in non-TTY output.
+
 Every human-facing failure ends with one actionable line:
 
 ```
@@ -91,7 +138,7 @@ Try: nupm doctor, then nupm repair
 
 - `--verbose` adds a traceback.
 - `--explain` adds security policy and recent audit context.
-- Recovery tools are first-class: `doctor`, `fix`, `repair`, `rollback`.
+- Recovery tools are first-class: `setup`, `doctor`, `fix`, `repair`, `rollback`.
 - The hardening gate says "Needs attention before shipping" and points at
   `nupm fix` instead of just shouting "CRITICAL".
 
