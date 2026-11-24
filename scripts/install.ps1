@@ -362,6 +362,29 @@ function Add-ToPath {
     }
 }
 
+# --- Make `nupm` resolvable in shells that are already open -----------------
+function Ensure-CommandVisible {
+    $entries = @($env:PATH -split ';' | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') })
+    $targets = @(
+        (Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps"),
+        (Join-Path $HOME ".local\bin")
+    )
+    foreach ($target in $targets) {
+        if ($entries -notcontains $target.TrimEnd('\')) { continue }
+        try {
+            New-Item -ItemType Directory -Force -Path $target | Out-Null
+            foreach ($file in Get-ChildItem -LiteralPath $binDir -File) {
+                Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $target $file.Name) -Force -ErrorAction SilentlyContinue
+            }
+            Write-Host "nupm: launchers also installed to $target (already on PATH)."
+            return
+        } catch {
+            # A locked-down VM may refuse this directory; the PATH entry still works.
+        }
+    }
+    Write-Host "nupm: open a new terminal, or add $binDir to your PATH manually."
+}
+
 # --- Register nupm inside PowerShell ----------------------------------------
 function Register-PowerShell {
     $launcher = Join-Path $binDir "nupm.cmd"
@@ -421,6 +444,7 @@ if (-not $py) {
 }
 Create-Shim
 Add-ToPath -Dir $binDir
+Ensure-CommandVisible
 Register-PowerShell
 
 # Smoke-test the launchers before declaring success.

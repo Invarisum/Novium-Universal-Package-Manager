@@ -92,6 +92,37 @@ def test_setup_exe_fallback_calls_bundled_exe(tmp_path, monkeypatch):
     assert (bin_dir / "nupm.ps1").is_file()
 
 
+def test_fallback_shim_dir_and_copy(tmp_path, monkeypatch):
+    from scripts import windows_installer as wi
+
+    windows_apps = tmp_path / "Microsoft" / "WindowsApps"
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("PATH", str(windows_apps) + ";" + str(tmp_path / "other"))
+    assert wi.fallback_path_dir() == windows_apps
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "nupm.cmd").write_text("echo nupm", encoding="utf-8")
+    monkeypatch.setenv("PATH", str(tmp_path / "other") + ";" + str(windows_apps))
+    assert wi.ensure_command_visible(bin_dir, quiet=True) is True
+    assert (windows_apps / "nupm.cmd").is_file()
+
+
+def test_fallback_shim_dir_missing(monkeypatch):
+    from scripts import windows_installer as wi
+
+    monkeypatch.setenv("LOCALAPPDATA", "")
+    monkeypatch.setenv("PATH", "/usr/bin")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/nonexistent")))
+    assert wi.fallback_path_dir() is None
+
+
+def test_install_ps1_makes_nupm_resolvable():
+    text = (REPO / "scripts/install.ps1").read_text(encoding="utf-8")
+    assert "Ensure-CommandVisible" in text
+    assert "Microsoft\\WindowsApps" in text
+
+
 def test_cli_simulate_fresh_with_empty_path():
     env = dict(os.environ)
     env["PATH"] = ""

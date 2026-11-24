@@ -95,6 +95,52 @@ def add_to_path_global(directory: Path) -> bool:
         return False
 
 
+def fallback_path_dir() -> Path | None:
+    """A user-writable directory already on PATH for immediate availability.
+
+    Registry PATH changes only reach *new* processes, and on locked-down VMs
+    the write can fail outright. Drop copies somewhere PATH already points so
+    `nupm` resolves without opening a new shell.
+    """
+    entries = [Path(p.strip('"')) for p in os.environ.get("PATH", "").split(os.pathsep) if p.strip()]
+    candidates = [
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WindowsApps",
+        Path.home() / ".local" / "bin",
+    ]
+    for candidate in candidates:
+        if not str(candidate):
+            continue
+        if any(str(e).lower().rstrip("\\/") == str(candidate).lower().rstrip("\\/")
+               for e in entries):
+            return candidate
+    return None
+
+
+def ensure_command_visible(bin_dir: Path, quiet: bool) -> bool:
+    """Copy launchers to an existing PATH directory when bin_dir isn't visible."""
+    current = [p.strip('"').lower().rstrip("\\/")
+               for p in os.environ.get("PATH", "").split(os.pathsep) if p.strip()]
+    if str(bin_dir).lower().rstrip("\\/") in current:
+        return True
+    target = fallback_path_dir()
+    if target is None:
+        if not quiet:
+            print(f"nupm: open a new terminal, or add {bin_dir} to your PATH", file=sys.stderr)
+        return False
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        copied = 0
+        for source in bin_dir.iterdir():
+            if source.is_file() and source.name.startswith(("nupm", "novium")):
+                shutil.copy2(source, target / source.name)
+                copied += 1
+        if copied and not quiet:
+            print(f"nupm: launchers also installed to {target} (already on PATH)")
+        return copied > 0
+    except OSError:
+        return False
+
+
 def remove_from_path(directory: Path) -> None:
     target = str(directory).rstrip("\\/").lower()
     remaining = [p for p in _path_entries() if p.rstrip("\\/").lower() != target]
@@ -162,6 +208,7 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
             print(f"nupm setup: added {bin_dir} to your {'machine' if scope == 'global' else 'user'} PATH")
         else:
             print("nupm setup: PATH already configured")
+    ensure_command_visible(bin_dir, quiet)
 
     # Always verify: a broken install must never be reported as successful.
     launcher = bin_dir / "nupm.cmd"
