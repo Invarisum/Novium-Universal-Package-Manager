@@ -4,6 +4,16 @@ All notable changes to the Novium Universal Package Manager are documented here.
 
 ## [1.4.0rc2] — v1.4-rc2 — Pure compatibility, fast startup, clear errors
 
+### Bundled Python runtime (latest pass)
+- Installers now provision Python themselves: `nupm-setup.exe` embeds an
+  optional `payload/python` runtime when built with `NOVIUM_PYTHON_DIR`, and at
+  run time uses that, an existing interpreter, or downloads the official
+  embeddable runtime (with approval) into the install directory. Launchers and
+  shell profiles use absolute interpreter paths — no bare `python`.
+- `install.ps1` downloads a private embeddable Python next to the install when
+  none exists, and shell profiles always delegate to PATH shims instead of a
+  source checkout (which embedded a bare `python` call).
+
 ### VM install fixes (latest pass)
 - `install.ps1` now fixes the CurrentUser execution policy **early** (so the
   PowerShell profile can load), falls back to installing Python 3.12 with

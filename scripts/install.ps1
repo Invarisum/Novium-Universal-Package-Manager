@@ -154,6 +154,38 @@ function Install-Python {
 Enable-ProfileScripts
 [void](Find-Python)
 
+# --- Provision a private Python runtime with the installer ------------------
+# The self-contained EXEs already bundle Python for running NUPM, but a source
+# install (and shell profiles) still need a real interpreter. When the machine
+# has none, download the official embeddable runtime next to the installation
+# and use its absolute path everywhere — no bare `python`, no PATH dependency.
+function Install-BundledPython {
+    $version = if ($env:NOVIUM_PYTHON_VERSION) { $env:NOVIUM_PYTHON_VERSION } else { "3.12.9" }
+    $url = "https://www.python.org/ftp/python/$version/python-$version-embed-amd64.zip"
+    $dest = Join-Path $installDir "Python"
+    $tmp = Join-Path $env:TEMP ("nupm-python-" + [guid]::NewGuid().ToString("N") + ".zip")
+    Write-Host "nupm: downloading private Python $version ..."
+    try {
+        $iwr = @{ Uri = $url; OutFile = $tmp; TimeoutSec = 300; ErrorAction = 'Stop' }
+        if ($PSVersionTable.PSVersion.Major -lt 6) { $iwr['UseBasicParsing'] = $true }
+        Invoke-WebRequest @iwr
+        if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $dest | Out-Null
+        Expand-Archive -LiteralPath $tmp -DestinationPath $dest -Force
+        $exe = Join-Path $dest "python.exe"
+        if (-not (Test-Path -LiteralPath $exe)) { return $false }
+        $script:py = $exe
+        $script:pyPrefix = ""
+        Write-Host "nupm: private Python installed at $exe"
+        return $true
+    } catch {
+        Write-Warning "nupm: could not download private Python: $($_.Exception.Message)"
+        return $false
+    } finally {
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+    }
+}
+
 # --- Try to fetch the latest release tarball from GitHub releases -----------
 function Fetch-Release {
     Write-Host "nupm: checking for the latest release..."
@@ -433,10 +465,10 @@ function Register-PowerShell {
 
     Enable-ProfileScripts
 
-    $extra = @()
-    if (-not $script:UseFrozen) { $extra = @("--root", $installDir) }
+    # Always use "installed PATH shims" mode. Source-checkout mode would embed a
+    # bare `python` call in the profile, which fails on machines without Python.
     foreach ($name in @('powershell', 'pwsh')) {
-        & $launcher shell init $name --install @extra *> $null
+        & $launcher shell init $name --install *> $null
     }
     Write-Host "nupm: PowerShell profile registered (restart the shell to load it)."
 }
@@ -467,6 +499,10 @@ if (-not $py) {
     # published yet, offer to install Python with winget and install from source.
     if (Fetch-Frozen) {
         $script:UseFrozen = $true
+    } elseif (Install-BundledPython) {
+        if (-not (Fetch-Release) -and -not (Fetch-Git)) {
+            throw "nupm: error: Python installed but NUPM could not be downloaded or cloned."
+        }
     } elseif (Install-Python) {
         if (-not (Fetch-Release) -and -not (Fetch-Git)) {
             throw "nupm: error: Python installed but NUPM could not be downloaded or cloned."

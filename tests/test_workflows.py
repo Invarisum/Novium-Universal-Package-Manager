@@ -76,6 +76,7 @@ class TestReleaseWorkflow(unittest.TestCase):
         path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml"
         text = path.read_text(encoding="utf-8")
         self.assertIn("python -m pip install -e . --no-deps", text)
+        self.assertIn("NOVIUM_PYTHON_DIR", text)
         build = (Path(__file__).resolve().parent.parent / "scripts" /
                  "build_windows_installer.py").read_text(encoding="utf-8")
         self.assertIn('"--copy-metadata", "novium-upm"', build)

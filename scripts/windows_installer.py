@@ -17,6 +17,10 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+import urllib.error
+import urllib.request
+import zipfile
 from pathlib import Path
 
 APP_NAME = "Novium"
@@ -174,6 +178,58 @@ def remove_from_path(directory: Path) -> None:
         pass
 
 
+def provision_python(install_dir: Path, quiet: bool) -> str:
+    """Return an absolute python.exe path, provisioning a private copy if needed.
+
+    A build can embed the official embeddable runtime under ``payload/python``;
+    otherwise an existing interpreter is used, or (with approval) the embeddable
+    runtime is downloaded next to the installation and used by the launchers.
+    """
+    bundled = bundle_root() / "payload" / "python" / "python.exe"
+    if bundled.is_file():
+        target = install_dir / "Python"
+        if not (target / "python.exe").is_file():
+            shutil.copytree(bundled.parent, target, dirs_exist_ok=True)
+        return str(target / "python.exe")
+
+    for name in ("python3", "python"):
+        found = shutil.which(name)
+        if found:
+            return found
+
+    version = os.environ.get("NOVIUM_PYTHON_VERSION", "3.12.9").strip()
+    url = f"https://www.python.org/ftp/python/{version}/python-{version}-embed-amd64.zip"
+    approve = True
+    if not quiet and sys.stdin.isatty():
+        try:
+            answer = input(f"nupm setup: Python is missing. Download a private Python {version}? [Y/n]: ")
+            approve = answer.strip().lower() in ("", "y", "yes")
+        except (EOFError, KeyboardInterrupt):
+            approve = False
+    if not approve:
+        return ""
+
+    target = install_dir / "Python"
+    try:
+        if not quiet:
+            print(f"nupm setup: downloading private Python {version} ...")
+        with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as handle:
+            tmp = Path(handle.name)
+        try:
+            with urllib.request.urlopen(url, timeout=180) as response, tmp.open("wb") as out:
+                shutil.copyfileobj(response, out)
+            with zipfile.ZipFile(tmp) as archive:
+                archive.extractall(target)
+        finally:
+            tmp.unlink(missing_ok=True)
+        exe = target / "python.exe"
+        return str(exe) if exe.is_file() else ""
+    except (OSError, urllib.error.URLError, zipfile.BadZipFile) as exc:
+        if not quiet:
+            print(f"nupm setup: could not provision Python: {exc}", file=sys.stderr)
+        return ""
+
+
 def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
             scope: str = "user") -> int:
     root = bundle_root()
@@ -183,6 +239,7 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
         return 1
 
     install_dir.mkdir(parents=True, exist_ok=True)
+    python_exe = provision_python(install_dir, quiet)
     shutil.copytree(payload, install_dir, dirs_exist_ok=True)
     bin_dir.mkdir(parents=True, exist_ok=True)
 
@@ -199,25 +256,33 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
             ps = f'& "{exe}" @args\r\nexit $LASTEXITCODE\r\n'
         else:
             script = install_dir / entry
-            cmd = (
-                "@echo off\r\n"
-                "set PY=\r\n"
-                "for %%P in (py python3 python) do if \"%PY%\"==\"\" (where %%P >nul 2>&1 && set PY=%%P)\r\n"
-                'if "%PY%"=="" goto nopy\r\n'
-                'if /I "%PY%"=="py" goto usepy\r\n'
-                f'"%PY%" "{script}" %*\r\nexit /b %ERRORLEVEL%\r\n'
-                ":usepy\r\n"
-                f'py -3 "{script}" %*\r\nexit /b %ERRORLEVEL%\r\n'
-                ":nopy\r\n"
-                "echo nupm: Python 3.10+ not found\r\nexit /b 127\r\n"
-            )
-            ps = (
-                "$py = $null\r\n"
-                "foreach ($c in @('py','python3','python')) { "
-                "if (Get-Command $c -ErrorAction SilentlyContinue) { $py = $c; break } }\r\n"
-                "if (-not $py) { Write-Error 'nupm: Python 3.10+ not found'; exit 127 }\r\n"
-                f'& $py "{script}" @args\r\nexit $LASTEXITCODE\r\n'
-            )
+            if python_exe:
+                # Absolute path from a bundled/provisioned interpreter: never
+                # rely on a bare `python` being on PATH later.
+                cmd = (f'@echo off\r\n"{python_exe}" "{script}" %*\r\n'
+                       'exit /b %ERRORLEVEL%\r\n')
+                ps = (f'& "{python_exe}" "{script}" @args\r\n'
+                      'exit $LASTEXITCODE\r\n')
+            else:
+                cmd = (
+                    "@echo off\r\n"
+                    "set PY=\r\n"
+                    "for %%P in (py python3 python) do if \"%PY%\"==\"\" (where %%P >nul 2>&1 && set PY=%%P)\r\n"
+                    'if "%PY%"=="" goto nopy\r\n'
+                    'if /I "%PY%"=="py" goto usepy\r\n'
+                    f'"%PY%" "{script}" %*\r\nexit /b %ERRORLEVEL%\r\n'
+                    ":usepy\r\n"
+                    f'py -3 "{script}" %*\r\nexit /b %ERRORLEVEL%\r\n'
+                    ":nopy\r\n"
+                    "echo nupm: Python 3.10+ not found\r\nexit /b 127\r\n"
+                )
+                ps = (
+                    "$py = $null\r\n"
+                    "foreach ($c in @('py','python3','python')) { "
+                    "if (Get-Command $c -ErrorAction SilentlyContinue) { $py = $c; break } }\r\n"
+                    "if (-not $py) { Write-Error 'nupm: Python 3.10+ not found'; exit 127 }\r\n"
+                    f'& $py "{script}" @args\r\nexit $LASTEXITCODE\r\n'
+                )
         (bin_dir / f"{name}.cmd").write_text(cmd, encoding="utf-8")
         (bin_dir / f"{name}.ps1").write_text(ps, encoding="utf-8")
 
@@ -253,12 +318,11 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
     launcher = bin_dir / "nupm.cmd"
     if launcher.is_file():
         try:
-            subprocess.run([str(launcher), "shell", "init", "powershell", "--install",
-                            "--root", str(install_dir), "--python", "python"],
-                           capture_output=True, text=True, timeout=30, check=False)
-            subprocess.run([str(launcher), "shell", "init", "pwsh", "--install",
-                            "--root", str(install_dir), "--python", "python"],
-                           capture_output=True, text=True, timeout=30, check=False)
+            # "installed PATH shims" mode only: source-checkout mode would put a
+            # bare `python` call in the profile, which fails on a blank PC.
+            for shell_name in ("powershell", "pwsh"):
+                subprocess.run([str(launcher), "shell", "init", shell_name, "--install"],
+                               capture_output=True, text=True, timeout=30, check=False)
         except Exception:
             pass
 

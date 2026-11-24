@@ -97,6 +97,42 @@ def test_setup_exe_fallback_calls_bundled_exe(tmp_path, monkeypatch):
     assert (bin_dir / "nupm.ps1").is_file()
 
 
+def test_build_can_embed_python_runtime():
+    text = (REPO / "scripts" / "build_windows_installer.py").read_text(encoding="utf-8")
+    assert "NOVIUM_PYTHON_DIR" in text
+    assert "payload/python" in text
+
+
+def test_provision_python_from_bundled_payload(tmp_path, monkeypatch):
+    from scripts import windows_installer as wi
+
+    bundle = tmp_path / "bundle"
+    bundled_py = bundle / "payload" / "python"
+    bundled_py.mkdir(parents=True)
+    (bundled_py / "python.exe").write_bytes(b"PY")
+    (bundled_py / "python312.zip").write_bytes(b"ZIP")
+    monkeypatch.setattr(wi, "bundle_root", lambda: bundle)
+    result = wi.provision_python(tmp_path / "install", quiet=True)
+    assert result == str(tmp_path / "install" / "Python" / "python.exe")
+    assert (tmp_path / "install" / "Python" / "python312.zip").is_file()
+
+
+def test_provision_python_no_interpreter_no_prompt(tmp_path, monkeypatch):
+    from scripts import windows_installer as wi
+
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    monkeypatch.setattr(wi, "bundle_root", lambda: bundle)
+    monkeypatch.setattr(wi.shutil, "which", lambda name: None)
+    monkeypatch.setattr(wi.sys.stdin, "isatty", lambda: False)
+
+    def fail(*_a, **_kw):
+        raise OSError("offline")
+
+    monkeypatch.setattr(wi.urllib.request, "urlopen", fail)
+    assert wi.provision_python(tmp_path / "install", quiet=False) == ""
+
+
 def test_fallback_shim_dir_and_copy(tmp_path, monkeypatch):
     from scripts import windows_installer as wi
 

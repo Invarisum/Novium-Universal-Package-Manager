@@ -10,6 +10,7 @@ Requires: pip install pyinstaller (and a Windows host for .exe output).
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -62,6 +63,14 @@ def main() -> int:
         "--add-data", f"{DIST / 'nupm.exe'};bin",
         "--add-data", f"{DIST / 'novium.exe'};bin",
     ]
+    # Optional fully-offline Python: point NOVIUM_PYTHON_DIR at an extracted
+    # embeddable runtime and it is embedded in the setup EXE. Without it, the
+    # installer provisions Python at run time (embedded payload, system Python
+    # or an approved download) — the installer still works on a blank PC.
+    python_dir = os.environ.get("NOVIUM_PYTHON_DIR", "").strip()
+    if python_dir and Path(python_dir).is_dir():
+        payload += ["--add-data", f"{python_dir};payload/python"]
+        print(f"Embedding Python runtime from {python_dir}", flush=True)
     _pyinstaller(*payload, "--name", "nupm-setup", "scripts/windows_installer.py")
 
     print("\nBuilt:")
