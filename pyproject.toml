@@ -4,13 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "novium-upm"
-version = "1.4.0rc1"
+version = "1.4.0rc2"
 description = "Novium Universal Package Manager v1.4 (wip.1) for the entire Novium software stack"
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "Novium Core Engineering", email = "core@novium.org" }]
 license = { text = "MIT" }
 keywords = ["novium", "package-manager", "ai-compiler", "runtime", "emulator", "rag", "agents"]
+
+[project.urls]
+Homepage = "https://github.com/Invarisum/Novium-Universal-Package-Manager"
+Repository = "https://github.com/Invarisum/Novium-Universal-Package-Manager"
 
 [project.scripts]
 nupm = "nupm.cli:main"

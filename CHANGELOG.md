@@ -2,7 +2,16 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
-## [1.4.0rc1] — v1.4-rc1 — Pure compatibility, fast startup, clear errors
+## [1.4.0rc2] — v1.4-rc2 — Pure compatibility, fast startup, clear errors
+
+### Installer updates (latest pass)
+- Unix package templates (Homebrew, PKGBUILD, RPM, .deb) no longer advertise a
+  stale repository: the URL is read from `[project.urls]` in `pyproject.toml`
+  (or `NOVIUM_REPO[_URL]` / git remote), never hardcoded in the builder.
+- The offline installer embedded in the Unix tarball now locates a real Python
+  3.10+ interpreter and embeds its absolute path in the launchers, with exact-line
+  PATH persistence.
+- Added `[project.urls]` metadata as the single source of truth for the project URL.
 
 ### Fresh-PC verification (latest pass)
 - Fixed a fresh-PC blocker: the one-line installers defaulted to the wrong

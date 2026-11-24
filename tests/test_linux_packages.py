@@ -61,6 +61,26 @@ def test_stage_tree_contents(tmp_path: Path) -> None:
         assert (stage / name).is_file(), name
 
 
+def test_repo_url_is_read_from_project_metadata() -> None:
+    assert blp.repo_url() == (
+        "https://github.com/Invarisum/Novium-Universal-Package-Manager"
+    )
+
+
+def test_repo_url_env_override(monkeypatch) -> None:
+    monkeypatch.setenv("NOVIUM_REPO_URL", "https://example.test/fork/")
+    assert blp.repo_url() == "https://example.test/fork"
+
+
+def test_repo_url_placeholder_when_undiscoverable(tmp_path: Path, monkeypatch) -> None:
+    root = _fake_repo(tmp_path / "repo")
+    monkeypatch.setattr(blp, "ROOT", root)
+    monkeypatch.delenv("NOVIUM_REPO_URL", raising=False)
+    monkeypatch.delenv("NOVIUM_REPO", raising=False)
+    with mock.patch.object(blp.subprocess, "check_output", return_value=None):
+        assert blp.repo_url() == "__REPO_URL__"
+
+
 def test_installer_script_content(tmp_path: Path) -> None:
     root = _fake_repo(tmp_path / "repo")
     stage = blp.stage_tree(tmp_path / "stage", root)

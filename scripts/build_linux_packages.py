@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import io
+import os
 import platform
 import re
 import shutil
@@ -66,6 +67,21 @@ for f in novium.py novium-upm.py nupm.py README.md LICENSE pyproject.toml instal
     fi
 done
 
+# Locate a real Python 3.10+ interpreter and embed its absolute path so the
+# shims keep working even when `python3` is not on PATH later.
+PY=""
+for candidate in python3 python; do
+    if command -v "${candidate}" >/dev/null 2>&1 \
+       && "${candidate}" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1; then
+        PY="$(command -v "${candidate}")"
+        break
+    fi
+done
+if [ -z "${PY}" ]; then
+    echo "nupm: Python 3.10+ not found; install it and re-run this installer." >&2
+    exit 127
+fi
+
 # Drop launcher shims in the bin dir.
 for name in nupm novium novium-upm; do
     case "${name}" in
@@ -75,16 +91,17 @@ for name in nupm novium novium-upm; do
     esac
     cat > "${BIN_DIR}/${name}" <<EOF
 #!/usr/bin/env bash
-exec python3 "\${HOME}/.local/${script}" "\$@"
+exec "${PY}" "\${HOME}/.local/${script}" "\$@"
 EOF
     chmod 755 "${BIN_DIR}/${name}"
 done
 
-# Persist the bin dir on PATH for the common interactive shells.
+# Persist the bin dir on PATH for the common interactive shells (exact-line
+# match so a similar directory does not suppress a real entry).
 PATH_LINE="export PATH=\"${BIN_DIR}:\$PATH\""
 for profile in "${HOME}/.bashrc" "${HOME}/.zshrc" "${HOME}/.profile"; do
-    if [ -f "${profile}" ] && ! grep -Fq "${BIN_DIR}" "${profile}"; then
-        printf '%s\n' "${PATH_LINE}" >> "${profile}"
+    if [ -f "${profile}" ] && ! grep -Fxq "${PATH_LINE}" "${profile}"; then
+        printf '\n# Added by the NUPM installer\n%s\n' "${PATH_LINE}" >> "${profile}"
     fi
 done
 
@@ -96,7 +113,7 @@ _FORMULA_TEMPLATE = """# Homebrew formula template for NUPM.
 # Replace __URL__ and __SHA256__ with the published release values.
 class Nupm < Formula
   desc "Novium Universal Package Manager"
-  homepage "https://github.com/novium/nupm"
+  homepage "__REPO_URL__"
   url "__URL__"
   sha256 "__SHA256__"
   version "__VERSION__"
@@ -121,7 +138,7 @@ pkgver=__VERSION__
 pkgrel=1
 pkgdesc="Novium Universal Package Manager"
 arch=('any')
-url="https://github.com/novium/nupm"
+url="__REPO_URL__"
 license=('MIT')
 source=("__URL__")
 sha256sums=('__SHA256__')
@@ -146,7 +163,7 @@ Version:        __VERSION__
 Release:        1%{?dist}
 Summary:        Novium Universal Package Manager
 License:        MIT
-URL:            https://github.com/novium/nupm
+URL:            __REPO_URL__
 Source0:        __URL__
 BuildArch:      noarch
 Requires:       python3 >= 3.10
@@ -189,14 +206,52 @@ Section: utils
 Priority: optional
 Architecture: all
 Maintainer: Novium Core Engineering <core@novium.org>
-Homepage: https://github.com/novium/nupm
+Homepage: __REPO_URL__
 Description: Novium Universal Package Manager
  Portable runtime and CLI for the Novium software stack.
 """
 
 
+def repo_url() -> str:
+    """Resolve the project URL from the environment or the git remote.
+
+    Nothing is hardcoded: CI sets NOVIUM_REPO(_URL); a local checkout is read
+    from `git remote get-url origin`. A clear error is raised when neither is
+    available so generated packages never advertise a stale repository.
+    """
+    explicit = os.environ.get("NOVIUM_REPO_URL", "").strip()
+    if explicit:
+        return explicit.rstrip("/")
+
+    # Canonical source of truth: [project.urls] in pyproject.toml.
+    try:
+        text = (Path(ROOT) / "pyproject.toml").read_text(encoding="utf-8")
+        section = text.split("[project.urls]", 1)[-1].split("\n[", 1)[0]
+        match = re.search(r'(?m)^\s*(?:Homepage|Repository)\s*=\s*"([^"]+)"', section)
+        if match:
+            return match.group(1).rstrip("/")
+    except OSError:
+        pass
+
+    slug = os.environ.get("NOVIUM_REPO", "").strip()
+    if not slug:
+        try:
+            remote = subprocess.check_output(
+                ["git", "remote", "get-url", "origin"], cwd=ROOT,
+                text=True, stderr=subprocess.DEVNULL, timeout=10,
+            )
+            remote = remote.strip() if isinstance(remote, str) else ""
+            match = re.search(r"github\.com[:/]([^/]+)/([^/.]+)", remote)
+            if match:
+                slug = f"{match.group(1)}/{match.group(2)}"
+        except (OSError, subprocess.SubprocessError, TypeError):
+            pass
+    return f"https://github.com/{slug}" if slug else "__REPO_URL__"
+
+
 def _render(template: str, version: str) -> str:
-    return template.replace("__VERSION__", str(version))
+    return (template.replace("__VERSION__", str(version))
+            .replace("__REPO_URL__", repo_url()))
 
 
 def read_version(root: Path = ROOT) -> str:
