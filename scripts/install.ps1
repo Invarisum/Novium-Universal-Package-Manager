@@ -17,7 +17,8 @@
 param(
     [switch]$Global,
     [switch]$Yes,      # approve the all-in-one dependency setup without prompting
-    [switch]$NoSetup   # skip the final scan/install step entirely
+    [switch]$NoSetup,  # skip the final scan/install step entirely
+    [switch]$NoPause   # do not wait for Enter before closing (for automation)
 )
 $ErrorActionPreference = "Stop"
 
@@ -73,6 +74,20 @@ function Invoke-Native {
     }
 }
 
+# --- Make PowerShell profiles loadable on a restricted VM -------------------
+function Enable-ProfileScripts {
+    try {
+        $policy = (Get-ExecutionPolicy -Scope CurrentUser -ErrorAction Stop).ToString()
+        if ($policy -in @('Restricted', 'AllSigned', 'Undefined')) {
+            Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force -ErrorAction Stop
+            Write-Host "nupm: execution policy set to RemoteSigned (CurrentUser)."
+        }
+    } catch {
+        Write-Warning "nupm: could not change execution policy: $($_.Exception.Message)"
+        Write-Warning "nupm: run manually: Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser"
+    }
+}
+
 # --- Locate a Python 3.10+ interpreter --------------------------------------
 function Get-PythonVersion {
     param([string]$Command, [string]$Prefix)
@@ -86,32 +101,58 @@ function Get-PythonVersion {
     return $result.Output
 }
 
-Write-Host "nupm: checking for Python 3.10+..."
-$py = $null
-$pyPrefix = ""
 $candidates = @(
     @{ Command = 'python3'; Prefix = '' },
     @{ Command = 'python';  Prefix = '' },
     @{ Command = 'py';      Prefix = '-3' }
 )
-foreach ($candidate in $candidates) {
-    if (-not (Get-Command $candidate.Command -ErrorAction SilentlyContinue)) { continue }
-    $ver = Get-PythonVersion -Command $candidate.Command -Prefix $candidate.Prefix
-    if (-not $ver) { continue }
-    $parts = $ver.Trim() -split '\.'
-    $major = 0
-    $minor = 0
-    [void][int]::TryParse($parts[0], [ref]$major)
-    if ($parts.Count -gt 1) { [void][int]::TryParse($parts[1], [ref]$minor) }
-    if ($major -gt 3 -or ($major -eq 3 -and $minor -ge 10)) {
-        $py = $candidate.Command
-        $pyPrefix = $candidate.Prefix
-        break
+
+function Find-Python {
+    $script:py = $null
+    $script:pyPrefix = ""
+    Write-Host "nupm: checking for Python 3.10+..."
+    foreach ($candidate in $candidates) {
+        if (-not (Get-Command $candidate.Command -ErrorAction SilentlyContinue)) { continue }
+        $ver = Get-PythonVersion -Command $candidate.Command -Prefix $candidate.Prefix
+        if (-not $ver) { continue }
+        $parts = $ver.Trim() -split '\.'
+        $major = 0
+        $minor = 0
+        [void][int]::TryParse($parts[0], [ref]$major)
+        if ($parts.Count -gt 1) { [void][int]::TryParse($parts[1], [ref]$minor) }
+        if ($major -gt 3 -or ($major -eq 3 -and $minor -ge 10)) {
+            $script:py = $candidate.Command
+            $script:pyPrefix = $candidate.Prefix
+            break
+        }
     }
+    return ($null -ne $script:py)
 }
-if (-not $py) {
-    throw "nupm: error: Python 3.10+ not found on PATH (tried python3, python, py -3)."
+
+# Last resort when no Python exists and the self-contained EXEs cannot be
+# downloaded: install Python with winget, after one approval prompt.
+function Install-Python {
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return $false }
+    $approve = $Yes
+    if (-not $approve -and [Environment]::UserInteractive -and $Host.Name -eq "ConsoleHost") {
+        $answer = Read-Host "nupm: Python 3.10+ is missing. Install it with winget now? [Y/n]"
+        $approve = [string]::IsNullOrWhiteSpace($answer) -or $answer -match '^(y|yes)$'
+    }
+    if (-not $approve) { return $false }
+    Write-Host "nupm: installing Python 3.12 (user scope)..."
+    & winget install --id Python.Python.3.12 --scope user --silent `
+        --accept-package-agreements --accept-source-agreements
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "nupm: winget could not install Python."
+        return $false
+    }
+    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    if (-not [string]::IsNullOrWhiteSpace($userPath)) { $env:PATH = "$userPath;$env:PATH" }
+    return (Find-Python)
 }
+
+Enable-ProfileScripts
+[void](Find-Python)
 
 # --- Try to fetch the latest release tarball from GitHub releases -----------
 function Fetch-Release {
@@ -390,17 +431,7 @@ function Register-PowerShell {
     $launcher = Join-Path $binDir "nupm.cmd"
     if (-not (Test-Path -LiteralPath $launcher)) { return }
 
-    # PowerShell functions beat executables, but a Restricted profile never
-    # loads at all. Make a best-effort, user-scoped policy fix first.
-    try {
-        $policy = (Get-ExecutionPolicy -Scope CurrentUser -ErrorAction Stop).ToString()
-        if ($policy -eq "Restricted") {
-            Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force -ErrorAction Stop
-            Write-Host "nupm: set CurrentUser execution policy to RemoteSigned."
-        }
-    } catch {
-        Write-Warning "nupm: could not adjust PowerShell execution policy; shell functions may not load."
-    }
+    Enable-ProfileScripts
 
     $extra = @()
     if (-not $script:UseFrozen) { $extra = @("--root", $installDir) }
@@ -432,11 +463,17 @@ function Complete-Setup {
 
 # --- Main -------------------------------------------------------------------
 if (-not $py) {
-    # No interpreter anywhere: use the self-contained release binaries.
-    if (-not (Fetch-Frozen)) {
-        throw "nupm: error: no Python found and the self-contained executables could not be downloaded."
+    # No interpreter: prefer self-contained release binaries; if those are not
+    # published yet, offer to install Python with winget and install from source.
+    if (Fetch-Frozen) {
+        $script:UseFrozen = $true
+    } elseif (Install-Python) {
+        if (-not (Fetch-Release) -and -not (Fetch-Git)) {
+            throw "nupm: error: Python installed but NUPM could not be downloaded or cloned."
+        }
+    } else {
+        throw "nupm: error: no Python 3.10+ found; install it from https://www.python.org/downloads/ and re-run this installer."
     }
-    $script:UseFrozen = $true
 } elseif (-not (Fetch-Release)) {
     if (-not (Fetch-Git)) {
         throw "nupm: error: could not download or clone NUPM."
@@ -467,3 +504,9 @@ Write-Host "  Open a new shell, then run:"
 Write-Host "    nupm --version"
 Write-Host "    novium --version"
 Write-Host ""
+
+# A double-clicked installer closes its console immediately on exit; hold it
+# open so the messages above can be read. Automation can pass -NoPause.
+if (-not $NoPause -and [Environment]::UserInteractive -and $Host.Name -eq "ConsoleHost") {
+    try { Read-Host "nupm: press Enter to close this window" } catch { }
+}

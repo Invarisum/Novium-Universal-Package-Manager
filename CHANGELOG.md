@@ -4,6 +4,14 @@ All notable changes to the Novium Universal Package Manager are documented here.
 
 ## [1.4.0rc2] — v1.4-rc2 — Pure compatibility, fast startup, clear errors
 
+### VM install fixes (latest pass)
+- `install.ps1` now fixes the CurrentUser execution policy **early** (so the
+  PowerShell profile can load), falls back to installing Python 3.12 with
+  winget when no interpreter exists and the self-contained EXEs are unavailable,
+  copies launchers into a PATH directory that already exists, verifies `nupm`
+  resolves, and pauses before closing when double-clicked (`-NoPause` disables).
+- `nupm-setup.exe` logic applies the same execution-policy fix and PATH fallback.
+
 ### Installer updates (latest pass)
 - Unix package templates (Homebrew, PKGBUILD, RPM, .deb) no longer advertise a
   stale repository: the URL is read from `[project.urls]` in `pyproject.toml`

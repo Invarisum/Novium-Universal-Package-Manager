@@ -116,6 +116,25 @@ def fallback_path_dir() -> Path | None:
     return None
 
 
+def enable_profile_scripts() -> bool:
+    """Best-effort CurrentUser execution policy fix so shell profiles load."""
+    try:
+        probe = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-ExecutionPolicy"],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        if "restricted" in (probe.stdout or "").lower():
+            result = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 "Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force"],
+                capture_output=True, text=True, timeout=15, check=False,
+            )
+            return result.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return False
+
+
 def ensure_command_visible(bin_dir: Path, quiet: bool) -> bool:
     """Copy launchers to an existing PATH directory when bin_dir isn't visible."""
     current = [p.strip('"').lower().rstrip("\\/")
@@ -229,6 +248,8 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
 
     # PowerShell registration: install the managed profile snippet so `nupm`
     # resolves inside PowerShell even when execution policy blocks .ps1 files.
+    if enable_profile_scripts() and not quiet:
+        print("nupm setup: execution policy set to RemoteSigned (CurrentUser)")
     launcher = bin_dir / "nupm.cmd"
     if launcher.is_file():
         try:
