@@ -63,6 +63,16 @@ class TestGithubActionsContexts(unittest.TestCase):
         self.assertIn('>> "$GITHUB_ENV"', text)
 
 
+class TestRunnerSelection(unittest.TestCase):
+    def test_both_workflows_use_self_hosted_runner(self):
+        root = Path(__file__).resolve().parent.parent / ".github" / "workflows"
+        for name in ("ci.yml", "release.yml"):
+            text = (root / name).read_text(encoding="utf-8")
+            self.assertIn("runs-on: self-hosted", text)
+            self.assertNotIn("runs-on: windows-latest", text)
+            self.assertNotIn("runs-on: ubuntu-latest", text)
+
+
 class TestReleaseWorkflow(unittest.TestCase):
     def test_release_tag_validation_normalizes_pep440(self):
         path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml"
