@@ -51,6 +51,18 @@ def _write_workspace(root: Path, members: dict) -> None:
         encoding="utf-8")
 
 
+class TestGithubActionsContexts(unittest.TestCase):
+    """`runner` is only available in steps, never in workflow-level env."""
+
+    def test_cache_path_uses_step_context(self):
+        path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml"
+        text = path.read_text(encoding="utf-8")
+        header = text.split("jobs:", 1)[0]
+        self.assertNotIn("runner.", header)
+        self.assertIn("RUNNER_TEMP_DIR: ${{ runner.temp }}", text)
+        self.assertIn('>> "$GITHUB_ENV"', text)
+
+
 class TestCiGate(unittest.TestCase):
     def test_ci_passes_and_reports_stages(self):
         with tempfile.TemporaryDirectory() as td:

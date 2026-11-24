@@ -11,9 +11,6 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  NOVIUM_CACHE_DIR: ${{ runner.temp }}/novium-cache
-
 jobs:
   test:
     runs-on: ${{ matrix.os }}
@@ -26,6 +23,14 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      # `runner` is not available in workflow-level `env`, so derive the cache
+      # path in a step and export it for all following steps.
+      - name: Configure NUPM cache path
+        shell: bash
+        env:
+          RUNNER_TEMP_DIR: ${{ runner.temp }}
+        run: echo "NOVIUM_CACHE_DIR=${RUNNER_TEMP_DIR}/novium-cache" >> "$GITHUB_ENV"
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
