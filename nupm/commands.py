@@ -1163,11 +1163,38 @@ def cmd_install(args: argparse.Namespace) -> int:
     from_file = flags.pop("from_file", "")
     background = bool(getattr(args, "background", False))
 
+    from_url = (getattr(args, "from_url", "") or "").strip()
+    if from_url:
+        from . import engine, theme
+
+        name = (getattr(args, "name", "") or "").strip()
+        custom_version = ((getattr(args, "flag_version", "") or "")
+                          or (getattr(args, "version", "") or "")).strip()
+        try:
+            result = engine.install_custom(
+                name or "tool", from_url, version=custom_version,
+                archive=getattr(args, "archive", "") or "",
+                executables=tuple(getattr(args, "exe", "") or ()),
+                sha256=getattr(args, "sha256", "") or "",
+                scope="global" if getattr(args, "install_global", False) else "user",
+            )
+        except Exception as exc:
+            from .guard import redact
+
+            print(redact(str(exc)), file=sys.stderr)
+            return 1
+        print(theme.status("ok", f"installed {name or 'tool'} {result['version']}",
+                           result["root"]))
+        for exe in result["exes"]:
+            print(theme.status("info", "executable", exe))
+        return 0
+
     # `nupm i <spec>`: a family member (compiler/runtime/emulator/lang/upm)
     # installs as a versioned toolchain; any other spec is added to the
     # manifest and installed in one step.
     spec = (getattr(args, "package", "") or "").strip()
-    version = (getattr(args, "version", "") or "").strip()
+    version = ((getattr(args, "flag_version", "") or "")
+               or (getattr(args, "version", "") or "")).strip()
     if "@" in spec and not version:
         name, candidate = spec.split("@", 1)
         # Only exact numeric versions are tool pins. Ranges like `^8` / `~1.2`

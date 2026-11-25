@@ -372,6 +372,18 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                            help="Version for an external tool (e.g. `nupm i python 3.13.2`)")
     p_install.add_argument("--global", dest="install_global", action="store_true",
                            help="Install/register the tool machine-wide (needs elevation)")
+    p_install.add_argument("--from-url", default="", metavar="URL",
+                           help="Install any tool directly from a vendor URL (NUPM's own engine)")
+    p_install.add_argument("--name", default="", metavar="NAME",
+                           help="Tool name for --from-url")
+    p_install.add_argument("--exe", action="append", default=[], metavar="PATH",
+                           help="Executable path inside the archive (repeatable)")
+    p_install.add_argument("--archive", default="", metavar="TYPE",
+                           help="Archive format: zip|tar.gz|tgz|tar.bz2|tar.xz|none")
+    p_install.add_argument("--sha256", default="", metavar="HEX",
+                           help="Expected SHA-256 of the downloaded archive")
+    p_install.add_argument("--version", dest="flag_version", default="", metavar="VER",
+                           help="Version label (alternative to the positional form)")
     p_install.add_argument("--no-source", action="store_true", help="Never build from source")
     p_install.add_argument("--jobs", type=int, default=8, help="Parallel fetch workers")
     p_install.add_argument("--background", action="store_true",
@@ -989,6 +1001,17 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                      help="Version for an external tool (e.g. `nupm i python 3.13.2`)")
     p_i.add_argument("--global", dest="install_global", action="store_true",
                      help="Install/register the tool machine-wide (needs elevation)")
+    p_i.add_argument("--from-url", default="", metavar="URL",
+                     help="Install any tool directly from a vendor URL (NUPM's own engine)")
+    p_i.add_argument("--name", default="", metavar="NAME", help="Tool name for --from-url")
+    p_i.add_argument("--exe", action="append", default=[], metavar="PATH",
+                     help="Executable path inside the archive (repeatable)")
+    p_i.add_argument("--archive", default="", metavar="TYPE",
+                     help="Archive format: zip|tar.gz|tgz|tar.bz2|tar.xz|none")
+    p_i.add_argument("--sha256", default="", metavar="HEX",
+                     help="Expected SHA-256 of the downloaded archive")
+    p_i.add_argument("--version", dest="flag_version", default="", metavar="VER",
+                     help="Version label (alternative to the positional form)")
     p_i.add_argument("--no-source", action="store_true", help="Never build from source")
     p_i.add_argument("--jobs", type=int, default=8, help="Parallel fetch workers")
     _add_common_install_flags(p_i)

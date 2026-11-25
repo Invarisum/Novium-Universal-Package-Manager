@@ -88,6 +88,44 @@ def test_install_uses_engine_end_to_end(tmp_path, monkeypatch):
     assert engine.installed("uv") is None
 
 
+def test_archive_kind_inference():
+    assert engine.archive_kind_from_url("https://x/tool-1.2.zip") == "zip"
+    assert engine.archive_kind_from_url("https://x/tool.tar.gz") == "tar.gz"
+    assert engine.archive_kind_from_url("https://x/tool", "tgz") == "tgz"
+    assert engine.archive_kind_from_url("https://x/tool.exe") == "none"
+    with pytest.raises(ValueError):
+        engine.archive_kind_from_url("https://x/tool", "rar")
+
+
+def test_install_custom_extract_and_shims(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "tools_root", lambda: tmp_path / "tools")
+    monkeypatch.setattr(engine, "bin_dir", lambda scope="user": tmp_path / "bin")
+
+    def fake_download(url, dest, **kwargs):
+        dest.write_bytes(b"archive")
+        return dest
+
+    def fake_extract(archive, destination, **kwargs):
+        destination.mkdir(parents=True, exist_ok=True)
+        (destination / "bin").mkdir()
+        (destination / "bin" / "mytool.exe").write_bytes(b"EXE")
+        return destination
+
+    monkeypatch.setattr(engine, "download", fake_download)
+    monkeypatch.setattr(engine, "extract", fake_extract)
+    result = engine.install_custom(
+        "mytool", "https://example.test/mytool-2.0.zip", version="2.0",
+        executables=("mytool.exe",))
+    assert result["version"] == "2.0" and result["custom"] is True
+    assert (tmp_path / "bin" / "mytool.cmd").is_file()
+    assert engine.installed("mytool", "2.0")["custom"] is True
+
+
+def test_install_custom_rejects_bad_url():
+    with pytest.raises(ValueError):
+        engine.install_custom("x", "ftp://example.test/x.zip")
+
+
 def test_download_failure(monkeypatch, tmp_path):
     def fail(*_a, **_kw):
         raise OSError("offline")

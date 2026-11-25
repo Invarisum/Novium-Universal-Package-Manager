@@ -4,6 +4,12 @@ All notable changes to the Novium Universal Package Manager are documented here.
 
 ## [1.4.0rc3] — v1.4-rc3 — Pure compatibility, fast startup, clear errors
 
+### Generic URL installs (latest pass)
+- `nupm i --from-url URL --name NAME [--exe PATH] [--archive TYPE] [--version VER]
+  [--sha256 HEX]` installs arbitrary tools through the same engine: download,
+  verify, safe extraction, executable discovery, shims and manifest. Archive
+  type is inferred from the URL; `--archive none` handles a plain executable.
+
 ### Standalone install engine (latest pass)
 - New `nupm/engine.py`: a stdlib-only install backend that downloads vendor
   release archives directly (no winget/apt/pip/brew), verifies optional SHA-256,

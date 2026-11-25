@@ -392,6 +392,21 @@ nupm i --global uv              # machine-wide launchers
 Override locations with `NOVIUM_TOOLS_DIR`. Downloads can be pinned to an exact
 SHA-256 via the engine API (`nupm.engine.install(..., sha256=...)`).
 
+**Install anything from a URL** using the same engine — no recipe required:
+
+```bash
+nupm i --from-url https://example.com/tool-2.0-win-x64.zip \
+       --name tool --exe bin/tool.exe --archive zip --version 2.0
+nupm i --from-url https://example.com/portable-tool.exe --name tool --archive none
+nupm i --from-url https://example.com/tool.tar.gz --name tool \
+       --sha256 <hex>                     # archive type is auto-detected
+```
+
+NUPM downloads (and verifies), extracts safely into the private store, finds
+the executable, writes global shims and records the install. Use `--exe`
+(repeatable) when the binary isn't auto-detectable. `--archive none` treats the
+URL as a standalone executable.
+
 ### Installing external tools with a version
 
 External tools are installed through NUPM's onboarding engine, and a version can

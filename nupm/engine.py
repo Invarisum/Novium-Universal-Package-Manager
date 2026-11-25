@@ -314,6 +314,77 @@ def install(key: str, version: str = "", *, scope: str = "user",
     return {**entry, "cached": False}
 
 
+def archive_kind_from_url(url: str, explicit: str = "") -> str:
+    """Infer the archive format from an explicit value or the URL suffix."""
+    if explicit:
+        kind = explicit.strip().lower().lstrip(".")
+        if kind in ("zip", "tar.gz", "tgz", "tar.bz2", "tar.xz", "none"):
+            return "tgz" if kind == "tgz" else kind
+        raise ValueError(f"unsupported archive type: {explicit}")
+    lowered = url.split("?", 1)[0].lower()
+    for suffix, kind in ((".tar.gz", "tar.gz"), (".tgz", "tgz"),
+                         (".tar.bz2", "tar.bz2"), (".tar.xz", "tar.xz"),
+                         (".zip", "zip")):
+        if lowered.endswith(suffix):
+            return kind
+    return "none"  # a plain executable, no extraction needed
+
+
+def install_custom(
+    name: str, url: str, *, version: str = "", archive: str = "",
+    executables: tuple[str, ...] = (), sha256: str = "", scope: str = "user",
+) -> dict[str, Any]:
+    """Install an arbitrary tool from a URL using NUPM's own engine.
+
+    ``executables`` may name files inside the archive; when omitted the tool
+    name (plus common suffixes) is searched for automatically. Set
+    ``archive='none'`` for a plain executable download.
+    """
+    key = name.strip().lower()
+    if not key:
+        raise ValueError("a tool name is required (--name)")
+    if not url.startswith(("https://", "http://", "file://")):
+        raise ValueError("--from-url must be an http(s) or file:// URL")
+    chosen = version.strip() or "custom"
+    kind = archive_kind_from_url(url, archive)
+    target = tools_root() / key / chosen
+    existing = installed(key, chosen)
+    if existing and all(Path(path).is_file() for path in existing.get("exes", [])):
+        return {**existing, "cached": True}
+    if target.exists():
+        shutil.rmtree(target)
+
+    suffix = "zip" if kind == "zip" else ("exe" if kind == "none" else kind)
+    with tempfile.TemporaryDirectory() as temp:
+        destination = Path(temp) / f"{key}.{suffix}"
+        download(url, destination, sha256=sha256)
+        if kind == "none":
+            target.mkdir(parents=True, exist_ok=True)
+            exe = target / destination.name
+            shutil.copy2(destination, exe)
+            exes = [exe]
+        else:
+            extract(destination, target, kind=kind)
+            wanted = executables or (f"{key}.exe", f"{key}.bin", key,
+                                     f"{name}.exe", name)
+            exes = find_executables(target, tuple(wanted))
+
+    if not exes:
+        raise RuntimeError(
+            f"no executable found in {url}; pass --exe with a path inside the archive")
+    shims = write_shims(key, exes, scope)
+    entry = {
+        "version": chosen, "url": url, "custom": True,
+        "root": str(target), "exes": [str(exe) for exe in exes],
+        "shims": [str(shim) for shim in shims],
+        "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    data = load_manifest()
+    data[key] = entry
+    save_manifest(data)
+    return {**entry, "cached": False}
+
+
 def uninstall(key: str) -> bool:
     entry = installed(key)
     if not entry:
@@ -327,6 +398,7 @@ def uninstall(key: str) -> bool:
     return True
 
 
-__all__ = ["RECIPES", "Recipe", "archive_url", "bin_dir", "download", "extract",
-           "find_executables", "install", "installed", "load_manifest",
-           "manifest_path", "tools_root", "uninstall", "write_shims"]
+__all__ = ["RECIPES", "Recipe", "archive_kind_from_url", "archive_url", "bin_dir",
+           "download", "extract", "find_executables", "install", "install_custom",
+           "installed", "load_manifest", "manifest_path", "tools_root",
+           "uninstall", "write_shims"]

@@ -52,6 +52,39 @@ def test_cmd_install_external_tool(monkeypatch, tmp_path):
     assert "3.13.2" in out.getvalue()
 
 
+def test_parser_accepts_generic_install_flags():
+    args = cli.build_parser().parse_args([
+        "i", "--from-url", "https://x/tool.zip", "--name", "tool",
+        "--exe", "bin/tool.exe", "--archive", "zip", "--version", "2.0",
+    ])
+    assert args.from_url == "https://x/tool.zip"
+    assert args.name == "tool"
+    assert args.exe == ["bin/tool.exe"]
+    assert args.flag_version == "2.0"
+
+
+def test_cmd_install_from_url(monkeypatch, tmp_path):
+    calls = []
+
+    def fake_custom(name, url, **kwargs):
+        calls.append((name, url, kwargs))
+        return {"version": kwargs.get("version", "custom"), "root": str(tmp_path),
+                "exes": [str(tmp_path / "tool.exe")]}
+
+    monkeypatch.setattr("nupm.engine.install_custom", fake_custom)
+    args = argparse.Namespace(from_url="https://x/tool.zip", name="tool",
+                              flag_version="2.0", version="", exe=["bin/tool.exe"],
+                              archive="zip", sha256="", install_global=False,
+                              global_yes=False, global_json=False, json=False,
+                              registry="")
+    out = io.StringIO()
+    with redirect_stdout(out):
+        rc = commands.cmd_install(args)
+    assert rc == 0
+    assert calls[0][0] == "tool" and calls[0][2]["version"] == "2.0"
+    assert "installed tool 2.0" in out.getvalue()
+
+
 def test_cmd_install_unknown_spec_falls_through(monkeypatch):
     monkeypatch.setattr(commands, "cmd_add", lambda args: 42)
     args = argparse.Namespace(package="not-a-tool", version="", install_global=False,
