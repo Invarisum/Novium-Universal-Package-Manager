@@ -4,6 +4,12 @@ All notable changes to the Novium Universal Package Manager are documented here.
 
 ## [1.4.0rc2] — v1.4-rc2 — Pure compatibility, fast startup, clear errors
 
+### ANSI output fix (latest pass)
+- Windows: colour is now emitted only when the console **already** has virtual
+  terminal processing enabled (Windows Terminal, VS Code, PowerShell 7) or when
+  `FORCE_COLOR` is set explicitly. NUPM no longer switches conhost into VT mode
+  and assumes it renders — that produced raw `\\x1b[31m` text in PowerShell 5.1.
+
 ### Output and force-overwrite fixes (latest pass)
 - Windows console: NUPM now enables (and verifies) virtual-terminal processing
   before emitting colour. PowerShell 5.1 without VT support gets plain text

@@ -31,18 +31,17 @@ _CODES = {"reset": "0", "bold": "1", "dim": "2", "red": "31",
 _vt_ready: bool | None = None
 
 
-def _windows_vt_ready() -> bool:
-    """Enable (and verify) Windows console virtual-terminal processing.
+def _windows_vt_ready(*, enable: bool = False) -> bool:
+    """Check whether the Windows console already renders ANSI escapes.
 
-    PowerShell 5.1's conhost prints ANSI escapes literally unless
-    ENABLE_VIRTUAL_TERMINAL_PROCESSING is set. Without this check NUPM emits
-    raw ``\\x1b[31m`` sequences that look broken.
+    Do not switch VT processing on by default: some Windows PowerShell 5.1
+    conhost sessions accept the mode change but still print the escape bytes
+    literally. Only an explicitly FORCE_COLOR request tries to enable it.
     """
     global _vt_ready
-    if _vt_ready is not None:
-        return _vt_ready
     if sys.platform != "win32":
-        _vt_ready = True
+        return True
+    if not enable and _vt_ready is not None:
         return _vt_ready
     try:
         import ctypes
@@ -54,15 +53,17 @@ def _windows_vt_ready() -> bool:
             mode = ctypes.c_uint32()
             if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
                 continue
-            if not mode.value & enable_vt:
+            if enable and not mode.value & enable_vt:
                 kernel32.SetConsoleMode(handle, mode.value | enable_vt)
-            kernel32.GetConsoleMode(handle, ctypes.byref(mode))
+                kernel32.GetConsoleMode(handle, ctypes.byref(mode))
             if mode.value & enable_vt:
-                _vt_ready = True
+                if not enable:
+                    _vt_ready = True
                 return True
     except Exception:
         pass
-    _vt_ready = False
+    if not enable:
+        _vt_ready = False
     return False
 
 
@@ -78,7 +79,7 @@ def color_enabled() -> bool:
         return False
     force = os.environ.get("FORCE_COLOR", "").strip().lower()
     if force not in ("", "0", "false", "no"):
-        _windows_vt_ready()  # best effort; an explicit request still wins
+        _windows_vt_ready(enable=True)  # explicit request; best effort
         return True
     if os.environ.get("TERM", "").lower() == "dumb":
         return False
