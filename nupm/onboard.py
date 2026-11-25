@@ -417,6 +417,33 @@ def _prepare(step: InstallStep, scope: str) -> tuple[tuple[str, ...], bool]:
     return argv, False
 
 
+def steps_for_version(req: Requirement, platform: str, scope: str,
+                      version: str = "") -> tuple[InstallStep, ...]:
+    """Install steps for a requirement, pinned to ``version`` when requested."""
+    steps = req.steps_for(platform, scope)
+    if not version:
+        return steps
+    pinned: list[InstallStep] = []
+    for step in steps:
+        command = list(step.command)
+        note = step.note
+        if command and command[0] == "winget":
+            if "--version" not in command:
+                command += ["--version", version]
+            if req.key == "python" and "--id" in command:
+                index = command.index("--id") + 1
+                parts = version.split(".")
+                if len(parts) >= 2:
+                    command[index] = f"Python.Python.{parts[0]}.{parts[1]}"
+        elif command and command[0] == "choco":
+            command += [f"--version={version}"]
+        elif not command and note:
+            note = f"{note} (requested version {version})"
+        pinned.append(InstallStep(tuple(command), note=note,
+                                  requires_admin=step.requires_admin))
+    return tuple(pinned)
+
+
 def apply_plan(
     actions: Iterable[Action], *, yes: bool = False, scope: str = "user",
     dry_run: bool = False, confirm: Any = None,

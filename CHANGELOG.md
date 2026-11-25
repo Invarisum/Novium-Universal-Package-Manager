@@ -4,6 +4,12 @@ All notable changes to the Novium Universal Package Manager are documented here.
 
 ## [1.4.0rc3] — v1.4-rc3 — Pure compatibility, fast startup, clear errors
 
+### External tool installs (latest pass)
+- `nupm i <tool> <version>` (or `nupm i <tool>@<version>`) installs known external
+  tools through the onboarding engine with a pinned version (winget/choco
+  `--version`, python ID adjusted for the requested major.minor), plus a
+  `--global` scope option. Manual-only targets print the exact command.
+
 ### ANSI output fix (latest pass)
 - Windows: colour is now emitted only when the console **already** has virtual
   terminal processing enabled (Windows Terminal, VS Code, PowerShell 7) or when

@@ -368,6 +368,10 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     # install / sync
     p_install = subparsers.add_parser("install", help="Install and resolve all dependencies")
     p_install.add_argument("package", nargs="?", help="Optional package spec or family member (e.g. compiler)")
+    p_install.add_argument("version", nargs="?", default="",
+                           help="Version for an external tool (e.g. `nupm i python 3.13.2`)")
+    p_install.add_argument("--global", dest="install_global", action="store_true",
+                           help="Install/register the tool machine-wide (needs elevation)")
     p_install.add_argument("--no-source", action="store_true", help="Never build from source")
     p_install.add_argument("--jobs", type=int, default=8, help="Parallel fetch workers")
     p_install.add_argument("--background", action="store_true",
@@ -981,6 +985,10 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
 
     p_i = subparsers.add_parser("i", help="Alias for install (sync deps); `nupm i <pkg>` adds+installs it")
     p_i.add_argument("package", nargs="?", help="Optional package spec or family member (e.g. compiler)")
+    p_i.add_argument("version", nargs="?", default="",
+                     help="Version for an external tool (e.g. `nupm i python 3.13.2`)")
+    p_i.add_argument("--global", dest="install_global", action="store_true",
+                     help="Install/register the tool machine-wide (needs elevation)")
     p_i.add_argument("--no-source", action="store_true", help="Never build from source")
     p_i.add_argument("--jobs", type=int, default=8, help="Parallel fetch workers")
     _add_common_install_flags(p_i)
@@ -1251,10 +1259,14 @@ def _classify_error(
             opt for action in parser._actions for opt in getattr(action, "option_strings", [])
             if opt.startswith("-")
         ]
-        close = difflib.get_close_matches(bad, options, n=1, cutoff=0.6)
+        close = [item for item in difflib.get_close_matches(bad, options, n=2, cutoff=0.6)
+                 if item != bad]
         notes = []
         if bad.startswith("-") and close:
             notes.append(f"Did you mean {ux.yellow(repr(close[0]))}?")
+        elif bad.startswith("-") and bad in options:
+            notes.append("Global flags go before the command: "
+                         f"{ux.yellow('nupm ' + bad + ' ...')}")
         return (f"unrecognized option '{bad}'" if bad.startswith("-")
                 else f"unexpected argument '{bad}'", bad, notes,
                 f"{parser.prog} --help", _joke_for(bad, close[0] if close else ""))

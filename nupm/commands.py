@@ -1099,6 +1099,43 @@ def _estimate_install(project_dir: Path, registry_url: str, json_out: bool) -> i
     return 0
 
 
+def _install_external_tool(args: argparse.Namespace, name: str,
+                           version: str) -> int | None:
+    """Install a known external tool via onboarding. Returns None if unknown."""
+    from . import onboard, theme, ux
+
+    req = onboard.requirements().get(name.strip().lower())
+    if req is None:
+        return None
+    scope = "global" if getattr(args, "install_global", False) else "user"
+    found = onboard.detect(req)
+    label = req.label + (f" {version}" if version else "")
+    if found.get("ok") and not version:
+        print(theme.status("ok", label, f"{found.get('version')} already installed"))
+        return 0
+    action = onboard.Action(
+        key=req.key, label=label, kind="install",
+        current=found.get("version") or ("missing" if not found.get("installed") else "unknown"),
+        wanted=version or "present", reason=req.why,
+        steps=onboard.steps_for_version(req, onboard.platform_key(), scope, version),
+        required=req.required,
+    )
+    yes = bool(getattr(args, "global_yes", False) or ux.flag("yes"))
+    print(theme.header(f"nupm i - {label}"))
+    for step in action.steps:
+        if step.command:
+            print(theme.status("info", "install", " ".join(step.command)))
+        elif step.note:
+            print(theme.status("info", "install", step.note))
+    result = onboard.apply_plan([action], yes=yes, scope=scope)
+    if result["applied"]:
+        print(theme.status("ok", f"installed {label}"))
+        return 0
+    if result["skipped"]:
+        print(theme.status("warn", "install skipped", "run the printed command manually"))
+    return 1
+
+
 def cmd_install(args: argparse.Namespace) -> int:
     """Install and resolve all dependencies.
 
@@ -1122,7 +1159,15 @@ def cmd_install(args: argparse.Namespace) -> int:
     # installs as a versioned toolchain; any other spec is added to the
     # manifest and installed in one step.
     spec = (getattr(args, "package", "") or "").strip()
+    version = (getattr(args, "version", "") or "").strip()
+    if "@" in spec and not version:
+        spec, version = spec.split("@", 1)
     if spec and not from_file:
+        installed = _install_external_tool(args, spec, version)
+        if installed is not None:
+            return installed
+        if version:
+            spec = f"{spec}@{version}"
         from .family import toolchain_install_spec
         toolchain = toolchain_install_spec(spec)
         if toolchain is not None:

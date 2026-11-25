@@ -371,6 +371,22 @@ See `docs/UX.md` and `docs/JSON_SCHEMA.md`.
 | `nupm install --target NAME` | Select target-specific artifacts (e.g. `novium_n1`), falling back to universal ones; recorded in the lockfile |
 | `nupm i --estimate` / `nupm install --estimate` | Preview the resolution plan, archive sizes and a rough download time (changes nothing) |
 
+### Installing external tools with a version
+
+External tools are installed through NUPM's onboarding engine, and a version can
+be given as a second argument or with `@`:
+
+```bash
+nupm i python 3.13.2          # pinned Python (winget --version on Windows)
+nupm i python@3.13.2          # same thing
+nupm i uv 0.5.0               # pinned uv
+nupm i --global python 3.13.2 # machine-wide (needs elevation)
+```
+
+Without a version, an already-satisfied tool is reported as installed; with a
+version, NUPM plans the exact upgrade/downgrade. Manual-only tools (for example
+`cargo` on Windows) print the command to run yourself.
+
 ### Example: installing `uv`
 
 `uv` is an external Python tool, not a package in the bundled offline registry,
