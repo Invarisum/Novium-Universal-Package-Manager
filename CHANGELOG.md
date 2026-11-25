@@ -4,6 +4,13 @@ All notable changes to the Novium Universal Package Manager are documented here.
 
 ## [1.4.0rc3] — v1.4-rc3 — Pure compatibility, fast startup, clear errors
 
+### Download-page discovery and command reference (latest pass)
+- `nupm i --from-page URL` fetches a download/release page, parses its links,
+  scores likely downloads for the current OS/arch, shows a numbered list and
+  installs the chosen one through the engine (`--list`, `--pick N`).
+- Added a standalone `COMMANDS.md` at the repo root listing all 88 commands
+  with their purpose, aliases and install-engine options.
+
 ### Generic URL installs (latest pass)
 - `nupm i --from-url URL --name NAME [--exe PATH] [--archive TYPE] [--version VER]
   [--sha256 HEX]` installs arbitrary tools through the same engine: download,

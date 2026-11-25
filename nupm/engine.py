@@ -15,17 +15,21 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import sys
 import tarfile
 import tempfile
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+from urllib.parse import urljoin, urlparse
 
 from .security import safe_join
 
@@ -330,6 +334,103 @@ def archive_kind_from_url(url: str, explicit: str = "") -> str:
     return "none"  # a plain executable, no extraction needed
 
 
+@dataclass(frozen=True)
+class DownloadCandidate:
+    """One downloadable link found on a release/download page."""
+
+    url: str
+    label: str
+    archive: str
+    version: str
+    score: int
+
+
+class _DownloadLinks(HTMLParser):
+    """Collect anchor hrefs and their visible text."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.links: list[tuple[str, str]] = []
+        self._href = ""
+        self._text: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() != "a":
+            return
+        self._href = dict(attrs).get("href") or ""
+        self._text = []
+
+    def handle_data(self, data: str) -> None:
+        if self._href:
+            self._text.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "a" and self._href:
+            self.links.append((self._href, " ".join(self._text).strip()))
+            self._href = ""
+            self._text = []
+
+
+_EXTENSIONS = (
+    ".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".zip", ".exe", ".msi",
+    ".dmg", ".pkg", ".deb", ".rpm", ".whl", ".tar",
+)
+_VERSION_RE = re.compile(r"(\d+\.\d+(?:\.\d+)?(?:[-_.]?(?:rc|a|b)\d+)?)")
+
+
+def infer_tool_name(label: str, url: str) -> str:
+    """Derive a short tool name from a link label or URL."""
+    text = label or Path(urlparse(url).path).name
+    text = _VERSION_RE.sub(" ", text)
+    text = re.sub(r"(?i)(windows|win64|win32|linux|macos|darwin|x86_64|amd64|arm64|"
+                  r"portable|setup|installer|release|download)", " ", text)
+    parts = [part for part in re.split(r"[^A-Za-z0-9_.-]+", text) if part]
+    for part in parts:
+        if len(part) > 1 and not part.lower().startswith(("http", "www")):
+            return part.strip("-_.").lower()
+    return "tool"
+
+
+def discover_downloads(url: str, *, html: str = "", timeout: float = 30.0) -> list[DownloadCandidate]:
+    """Fetch a download page and return ranked, de-duplicated download links."""
+    if not url.startswith(("https://", "http://", "file://")):
+        raise ValueError("page URL must be http(s) or file://")
+    if not html:
+        request = urllib.request.Request(url, headers={"User-Agent": "nupm-installer"})
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            html = response.read().decode("utf-8", errors="replace")
+    parser = _DownloadLinks()
+    parser.feed(html)
+    candidates: dict[str, DownloadCandidate] = {}
+    for href, text in parser.links:
+        if not href or href.startswith(("#", "mailto:", "javascript:")):
+            continue
+        absolute = urljoin(url, href)
+        lowered = absolute.split("?", 1)[0].lower()
+        if not any(lowered.endswith(ext) for ext in _EXTENSIONS):
+            continue
+        kind = archive_kind_from_url(absolute)
+        version_match = _VERSION_RE.search(f"{text} {absolute}")
+        version = version_match.group(1) if version_match else ""
+        score = 10
+        if WINDOWS and (".exe" in lowered or ".msi" in lowered or "win" in lowered):
+            score += 20
+        if _platform() == "linux" and (".deb" in lowered or ".rpm" in lowered or "linux" in lowered):
+            score += 20
+        if _platform() == "darwin" and (".dmg" in lowered or ".pkg" in lowered or "macos" in lowered):
+            score += 20
+        if _arch() in lowered:
+            score += 10
+        if version_match:
+            score += 5
+        candidate = DownloadCandidate(absolute, text or Path(urlparse(absolute).path).name,
+                                      kind, version, score)
+        previous = candidates.get(absolute)
+        if previous is None or candidate.score > previous.score:
+            candidates[absolute] = candidate
+    return sorted(candidates.values(), key=lambda item: (-item.score, item.label))
+
+
 def install_custom(
     name: str, url: str, *, version: str = "", archive: str = "",
     executables: tuple[str, ...] = (), sha256: str = "", scope: str = "user",
@@ -398,7 +499,24 @@ def uninstall(key: str) -> bool:
     return True
 
 
-__all__ = ["RECIPES", "Recipe", "archive_kind_from_url", "archive_url", "bin_dir",
-           "download", "extract", "find_executables", "install", "install_custom",
-           "installed", "load_manifest", "manifest_path", "tools_root",
-           "uninstall", "write_shims"]
+__all__ = [
+    "RECIPES",
+    "DownloadCandidate",
+    "Recipe",
+    "archive_kind_from_url",
+    "archive_url",
+    "bin_dir",
+    "discover_downloads",
+    "download",
+    "extract",
+    "find_executables",
+    "infer_tool_name",
+    "install",
+    "install_custom",
+    "installed",
+    "load_manifest",
+    "manifest_path",
+    "tools_root",
+    "uninstall",
+    "write_shims",
+]

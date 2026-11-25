@@ -1163,6 +1163,57 @@ def cmd_install(args: argparse.Namespace) -> int:
     from_file = flags.pop("from_file", "")
     background = bool(getattr(args, "background", False))
 
+    page_url = (getattr(args, "from_page", "") or "").strip()
+    if page_url:
+        from . import engine, theme
+
+        try:
+            options = engine.discover_downloads(page_url)
+        except Exception as exc:
+            print(f"nupm i: could not read {page_url}: {exc}", file=sys.stderr)
+            return 1
+        if not options:
+            print(f"nupm i: no downloadable files found at {page_url}", file=sys.stderr)
+            return 1
+        print(theme.header(f"Downloads at {page_url}"))
+        for index, option in enumerate(options[:20], 1):
+            detail = f"{option.version or 'version?'}  {option.archive}  {option.url}"
+            print(theme.status("info", f"{index:>2}. {option.label}", detail))
+        if getattr(args, "list", False):
+            return 0
+        pick = int(getattr(args, "pick", 0) or 0)
+        if not pick:
+            if sys.stdin.isatty():
+                try:
+                    answer = input(theme.prompt("Install which option?", default=True))
+                except (EOFError, KeyboardInterrupt):
+                    return 1
+                pick = int(answer) if answer.strip().isdigit() else 1
+            else:
+                pick = 1
+        if not 1 <= pick <= len(options):
+            print(f"nupm i: pick must be 1..{len(options)}", file=sys.stderr)
+            return 1
+        selected = options[pick - 1]
+        name = (getattr(args, "name", "") or "").strip() or \
+            engine.infer_tool_name(selected.label, selected.url)
+        chosen_version = ((getattr(args, "flag_version", "") or "")
+                          or (getattr(args, "version", "") or "")
+                          or selected.version)
+        try:
+            result = engine.install_custom(
+                name, selected.url, version=chosen_version,
+                archive=getattr(args, "archive", "") or selected.archive,
+                executables=tuple(getattr(args, "exe", "") or ()),
+                sha256=getattr(args, "sha256", "") or "",
+                scope="global" if getattr(args, "install_global", False) else "user",
+            )
+        except Exception as exc:
+            print(f"nupm i: install failed: {exc}", file=sys.stderr)
+            return 1
+        print(theme.status("ok", f"installed {name} {result['version']}", result["root"]))
+        return 0
+
     from_url = (getattr(args, "from_url", "") or "").strip()
     if from_url:
         from . import engine, theme

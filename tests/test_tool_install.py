@@ -85,6 +85,48 @@ def test_cmd_install_from_url(monkeypatch, tmp_path):
     assert "installed tool 2.0" in out.getvalue()
 
 
+def test_parser_accepts_from_page():
+    args = cli.build_parser().parse_args(["i", "--from-page", "https://x/dl", "--list"])
+    assert args.from_page == "https://x/dl"
+    assert args.list is True
+
+
+def test_cmd_install_from_page(monkeypatch, tmp_path):
+    candidates = [
+        type("C", (), {"url": "https://x/tool-1.0.zip", "label": "tool 1.0",
+                       "archive": "zip", "version": "1.0", "score": 30})(),
+    ]
+    monkeypatch.setattr("nupm.engine.discover_downloads", lambda url: candidates)
+    calls = []
+
+    def fake_custom(name, url, **kwargs):
+        calls.append((name, url, kwargs))
+        return {"version": kwargs.get("version", ""), "root": str(tmp_path)}
+
+    monkeypatch.setattr("nupm.engine.install_custom", fake_custom)
+    args = argparse.Namespace(from_page="https://x/dl", list=False, pick=1,
+                              name="", flag_version="", version="", exe=[],
+                              archive="", sha256="", install_global=False,
+                              global_yes=False, global_json=False, json=False,
+                              registry="", from_url="")
+    out = io.StringIO()
+    with redirect_stdout(out):
+        rc = commands.cmd_install(args)
+    assert rc == 0
+    assert calls[0][0] == "tool" and calls[0][1].endswith("tool-1.0.zip")
+    assert "installed tool 1.0" in out.getvalue()
+
+
+def test_cmd_install_from_page_no_matches(monkeypatch):
+    monkeypatch.setattr("nupm.engine.discover_downloads", lambda url: [])
+    args = argparse.Namespace(from_page="https://x/dl", list=False, pick=0,
+                              name="", flag_version="", version="", exe=[],
+                              archive="", sha256="", install_global=False,
+                              global_yes=False, global_json=False, json=False,
+                              registry="", from_url="")
+    assert commands.cmd_install(args) == 1
+
+
 def test_cmd_install_unknown_spec_falls_through(monkeypatch):
     monkeypatch.setattr(commands, "cmd_add", lambda args: 42)
     args = argparse.Namespace(package="not-a-tool", version="", install_global=False,

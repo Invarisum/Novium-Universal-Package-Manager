@@ -372,6 +372,12 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                            help="Version for an external tool (e.g. `nupm i python 3.13.2`)")
     p_install.add_argument("--global", dest="install_global", action="store_true",
                            help="Install/register the tool machine-wide (needs elevation)")
+    p_install.add_argument("--from-page", default="", metavar="URL",
+                           help="Show install options from a download page and install one")
+    p_install.add_argument("--pick", type=int, default=0, metavar="N",
+                           help="Choose option N from --from-page (default: best match)")
+    p_install.add_argument("--list", action="store_true",
+                           help="With --from-page: only list the download options")
     p_install.add_argument("--from-url", default="", metavar="URL",
                            help="Install any tool directly from a vendor URL (NUPM's own engine)")
     p_install.add_argument("--name", default="", metavar="NAME",
@@ -1001,6 +1007,12 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                      help="Version for an external tool (e.g. `nupm i python 3.13.2`)")
     p_i.add_argument("--global", dest="install_global", action="store_true",
                      help="Install/register the tool machine-wide (needs elevation)")
+    p_i.add_argument("--from-page", default="", metavar="URL",
+                     help="Show install options from a download page and install one")
+    p_i.add_argument("--pick", type=int, default=0, metavar="N",
+                     help="Choose option N from --from-page (default: best match)")
+    p_i.add_argument("--list", action="store_true",
+                     help="With --from-page: only list the download options")
     p_i.add_argument("--from-url", default="", metavar="URL",
                      help="Install any tool directly from a vendor URL (NUPM's own engine)")
     p_i.add_argument("--name", default="", metavar="NAME", help="Tool name for --from-url")

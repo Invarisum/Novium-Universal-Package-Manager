@@ -204,6 +204,30 @@ def test_uninstall_removes_store(tmp_path, monkeypatch):
     assert engine.installed("uv") is None
 
 
+def test_discover_downloads_ranks_and_dedupes(monkeypatch):
+    monkeypatch.setattr(engine, "WINDOWS", True)
+    html = """
+    <html><body>
+      <a href="/releases/tool-2.1.0-windows-x86_64.zip">tool 2.1.0 windows</a>
+      <a href="/releases/tool-2.1.0-windows-x86_64.zip">mirror</a>
+      <a href="/releases/tool-2.1.0.tar.gz">source</a>
+      <a href="/docs/index.html">docs</a>
+      <a href="https://cdn.test/tool-2.1.0-x86_64.msi">installer</a>
+    </body></html>
+    """
+    found = engine.discover_downloads("https://example.test/download", html=html)
+    urls = [item.url for item in found]
+    assert len(urls) == len(set(urls))
+    assert urls[0].endswith("x86_64.msi") or "windows-x86_64.zip" in urls[0]
+    assert all("docs" not in url for url in urls)
+    assert any(item.version == "2.1.0" for item in found)
+
+
+def test_infer_tool_name():
+    assert engine.infer_tool_name("tool 2.1.0 windows x86_64", "https://x/tool.zip") == "tool"
+    assert engine.infer_tool_name("", "https://x/myapp-1.2.zip") == "myapp"
+
+
 def test_install_custom_plain_executable(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, "tools_root", lambda: tmp_path / "tools")
     monkeypatch.setattr(engine, "bin_dir", lambda scope="user": tmp_path / "bin")
