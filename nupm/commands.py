@@ -1121,13 +1121,21 @@ def _install_external_tool(args: argparse.Namespace, name: str,
         required=req.required,
     )
     yes = bool(getattr(args, "global_yes", False) or ux.flag("yes"))
+
+    def approve(prompt: str) -> bool:
+        if not sys.stdin.isatty():
+            print(f"nupm: non-interactive; declining ({prompt})", file=sys.stderr)
+            print("Try: re-run with --yes to apply", file=sys.stderr)
+            return False
+        return ux.confirm(prompt)
+
     print(theme.header(f"nupm i - {label}"))
     for step in action.steps:
         if step.command:
             print(theme.status("info", "install", " ".join(step.command)))
         elif step.note:
             print(theme.status("info", "install", step.note))
-    result = onboard.apply_plan([action], yes=yes, scope=scope)
+    result = onboard.apply_plan([action], yes=yes, scope=scope, confirm=approve)
     if result["applied"]:
         print(theme.status("ok", f"installed {label}"))
         return 0
@@ -1161,7 +1169,12 @@ def cmd_install(args: argparse.Namespace) -> int:
     spec = (getattr(args, "package", "") or "").strip()
     version = (getattr(args, "version", "") or "").strip()
     if "@" in spec and not version:
-        spec, version = spec.split("@", 1)
+        name, candidate = spec.split("@", 1)
+        # Only exact numeric versions are tool pins. Ranges like `^8` / `~1.2`
+        # stay registry specs and fall through to cmd_add.
+        if re.fullmatch(r"\d+(?:\.\d+){0,2}(?:[-_.]?(?:rc|a|b)\d+)?",
+                        candidate.strip()):
+            spec, version = name, candidate
     if spec and not from_file:
         installed = _install_external_tool(args, spec, version)
         if installed is not None:
