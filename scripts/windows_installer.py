@@ -139,8 +139,25 @@ def enable_profile_scripts() -> bool:
     return False
 
 
+def stale_pip_launcher() -> Path | None:
+    """Find a pip console-script `nupm.exe` whose embedded Python is gone."""
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        candidate = Path(entry.strip('"')) / "nupm.exe"
+        if not candidate.is_file() or candidate.parent.name.lower() != "scripts":
+            continue
+        python_exe = candidate.parent.parent / "python.exe"
+        if not python_exe.is_file():
+            return candidate
+    return None
+
+
 def ensure_command_visible(bin_dir: Path, quiet: bool) -> bool:
     """Copy launchers to an existing PATH directory when bin_dir isn't visible."""
+    stale = stale_pip_launcher()
+    if stale is not None and not quiet:
+        print(f"nupm setup: stale pip launcher detected at {stale}", file=sys.stderr)
+        print("nupm setup: restore that Python or run this installer with --force",
+              file=sys.stderr)
     current = [p.strip('"').lower().rstrip("\\/")
                for p in os.environ.get("PATH", "").split(os.pathsep) if p.strip()]
     if str(bin_dir).lower().rstrip("\\/") in current:

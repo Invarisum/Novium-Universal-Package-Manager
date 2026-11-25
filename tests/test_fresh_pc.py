@@ -168,6 +168,18 @@ def test_fallback_shim_dir_missing(monkeypatch):
     assert wi.fallback_path_dir() is None
 
 
+def test_stale_pip_launcher_detection(tmp_path, monkeypatch):
+    from scripts import windows_installer as wi
+
+    scripts = tmp_path / "Python313" / "Scripts"
+    scripts.mkdir(parents=True)
+    (scripts / "nupm.exe").write_bytes(b"stub")
+    monkeypatch.setenv("PATH", str(scripts) + ";" + str(tmp_path))
+    assert wi.stale_pip_launcher() == scripts / "nupm.exe"
+    (scripts.parent / "python.exe").write_bytes(b"PY")
+    assert wi.stale_pip_launcher() is None
+
+
 def test_install_ps1_makes_nupm_resolvable():
     text = (REPO / "scripts/install.ps1").read_text(encoding="utf-8")
     assert "Ensure-CommandVisible" in text
