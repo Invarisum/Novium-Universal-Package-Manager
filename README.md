@@ -371,6 +371,27 @@ See `docs/UX.md` and `docs/JSON_SCHEMA.md`.
 | `nupm install --target NAME` | Select target-specific artifacts (e.g. `novium_n1`), falling back to universal ones; recorded in the lockfile |
 | `nupm i --estimate` / `nupm install --estimate` | Preview the resolution plan, archive sizes and a rough download time (changes nothing) |
 
+### NUPM's own install engine
+
+NUPM can install external tools **itself** — no winget, apt, pip or brew needed.
+It downloads vendor release archives directly, verifies and safely extracts
+them into a private store (`%LOCALAPPDATA%\Novium\tools` on Windows,
+`~/.novium/tools` elsewhere), writes launchers into the global bin directory,
+and records everything in `tools/installed.json`.
+
+Built-in recipes: `python` (Windows embeddable runtime), `uv`, `cmake`, `ninja`,
+`node` and `go`. Other tools (e.g. `cargo`, `git`) still print a manual command.
+
+```bash
+nupm i uv 0.5.0                 # direct download + private install
+nupm i python 3.13.2            # direct Python runtime install
+nupm setup --only python,uv --with-optional --yes
+nupm i --global uv              # machine-wide launchers
+```
+
+Override locations with `NOVIUM_TOOLS_DIR`. Downloads can be pinned to an exact
+SHA-256 via the engine API (`nupm.engine.install(..., sha256=...)`).
+
 ### Installing external tools with a version
 
 External tools are installed through NUPM's onboarding engine, and a version can

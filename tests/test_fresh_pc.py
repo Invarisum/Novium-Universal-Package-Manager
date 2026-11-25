@@ -198,4 +198,4 @@ def test_cli_simulate_fresh_with_empty_path():
     payload = json.loads(result.stdout)
     assert payload["scan"]["python"]["installed"] is False
     assert payload["scan"]["git"]["installed"] is False
-    assert any(step.startswith("winget install") for step in payload["plan"][0]["steps"])
+    assert any("nupm engine install" in step for step in payload["plan"][0]["steps"])

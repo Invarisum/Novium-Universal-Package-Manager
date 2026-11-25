@@ -4,6 +4,17 @@ All notable changes to the Novium Universal Package Manager are documented here.
 
 ## [1.4.0rc3] — v1.4-rc3 — Pure compatibility, fast startup, clear errors
 
+### Standalone install engine (latest pass)
+- New `nupm/engine.py`: a stdlib-only install backend that downloads vendor
+  release archives directly (no winget/apt/pip/brew), verifies optional SHA-256,
+  safely extracts into a private tool store, writes global launchers and tracks
+  versions in `tools/installed.json`.
+- Built-in recipes for python (Windows embeddable runtime), uv, cmake, ninja,
+  node and go. Onboarding now prefers the engine for these tools and falls back
+  to the previous guided/manual steps elsewhere.
+- `NOVIUM_TOOLS_DIR` overrides the private store; `nupm i <tool> <version>` and
+  `nupm setup` both use the engine.
+
 ### External tool installs (latest pass)
 - `nupm i <tool> <version>` (or `nupm i <tool>@<version>`) installs known external
   tools through the onboarding engine with a pinned version (winget/choco

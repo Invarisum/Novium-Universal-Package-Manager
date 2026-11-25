@@ -43,9 +43,13 @@ class InstallStep:
     command: tuple[str, ...]
     note: str = ""
     requires_admin: bool = False
+    engine_key: str = ""       # install via nupm.engine instead of a shell command
+    version: str = ""          # requested version for an engine install
 
     @property
     def display(self) -> str:
+        if self.engine_key:
+            return f"nupm engine install {self.engine_key}{('@' + self.version) if self.version else ''}"
         return shlex.join(self.command) if self.command else self.note
 
 
@@ -60,9 +64,13 @@ class Requirement:
     min_version: tuple[int, ...] = (3, 10)
     version_args: tuple[str, ...] = ("--version",)
     candidates: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    engine_key: str = ""
     installers: dict[str, dict[str, tuple[InstallStep, ...]]] = field(default_factory=dict)
 
     def steps_for(self, platform: str, scope: str) -> tuple[InstallStep, ...]:
+        if self.engine_key and not (self.key == "python" and platform != "windows"):
+            return (InstallStep((), note="install with NUPM's engine",
+                                engine_key=self.engine_key),)
         by_scope = self.installers.get(platform, {})
         return by_scope.get(scope) or by_scope.get("user", ())
 
@@ -167,6 +175,7 @@ def requirements() -> dict[str, Requirement]:
         min_version=(3, 10),
         version_args=("-c", "import sys;print('.'.join(map(str,sys.version_info[:3])))"),
         candidates=(("python3", ()), ("python", ()), ("py", ("-3",))),
+        engine_key="python",
         installers={
             "windows": {
                 "user": (_winget("Python.Python.3.12", "user"),),
@@ -226,6 +235,7 @@ def requirements() -> dict[str, Requirement]:
         key="cmake", label="cmake", exe="cmake", kind="build",
         why="builds the native Novium C ABI libraries",
         candidates=(("cmake", ()),),
+        engine_key="cmake",
         installers={
             "windows": {"user": (_winget("Kitware.CMake", "user"),),
                         "global": (_winget("Kitware.CMake", "global"),)},
@@ -238,6 +248,7 @@ def requirements() -> dict[str, Requirement]:
         key="ninja", label="ninja", exe="ninja", kind="build",
         why="fast build backend for C/C++ projects",
         candidates=(("ninja", ()),),
+        engine_key="ninja",
         installers={
             "windows": {"user": (_winget("Ninja-build.Ninja", "user"),),
                         "global": (_winget("Ninja-build.Ninja", "global"),)},
@@ -250,6 +261,7 @@ def requirements() -> dict[str, Requirement]:
         key="node", label="node", exe="node", kind="runtime",
         why="needed for JS/TS projects and some skill tooling",
         candidates=(("node", ()),),
+        engine_key="node",
         installers={
             "windows": {"user": (_winget("OpenJS.NodeJS", "user"),),
                         "global": (_winget("OpenJS.NodeJS", "global"),)},
@@ -262,6 +274,7 @@ def requirements() -> dict[str, Requirement]:
         key="go", label="go", exe="go", kind="runtime",
         why="Go modules and the Go toolchain", version_args=("version",),
         candidates=(("go", ()),),
+        engine_key="go",
         installers={
             "windows": {"user": (_winget("GoLang.Go", "user"),),
                         "global": (_winget("GoLang.Go", "global"),)},
@@ -274,6 +287,7 @@ def requirements() -> dict[str, Requirement]:
         key="uv", label="uv", exe="uv", kind="python",
         why="fast Python package installer/resolver used by the --dev profile",
         candidates=(("uv", ()),),
+        engine_key="uv",
         installers={
             "windows": {"user": (_winget("astral-sh.uv", "user"),),
                         "global": (_winget("astral-sh.uv", "global"),)},
@@ -440,7 +454,9 @@ def steps_for_version(req: Requirement, platform: str, scope: str,
         elif not command and note:
             note = f"{note} (requested version {version})"
         pinned.append(InstallStep(tuple(command), note=note,
-                                  requires_admin=step.requires_admin))
+                                  requires_admin=step.requires_admin,
+                                  engine_key=step.engine_key,
+                                  version=version if step.engine_key else ""))
     return tuple(pinned)
 
 
@@ -466,6 +482,22 @@ def apply_plan(
             result["skipped"].append(action.key)
             continue
         for step in action.steps:
+            if step.engine_key:
+                from . import engine
+
+                try:
+                    installed_info = engine.install(step.engine_key, step.version,
+                                                    scope=scope)
+                    result["applied"].append(action.key)
+                    engine_bin = str(engine.bin_dir(scope))
+                    if engine_bin not in os.environ.get("PATH", ""):
+                        os.environ["PATH"] = engine_bin + os.pathsep + os.environ.get("PATH", "")
+                    ux.note(f"  installed {step.engine_key}@{installed_info['version']} "
+                            f"-> {installed_info['root']}")
+                except Exception as exc:
+                    result["failed"].append({"key": action.key, "error": str(exc)})
+                    ux.warn(f"engine install failed for {step.engine_key}: {exc}")
+                continue
             if not step.command:
                 ux.note(f"  manual: {step.note}")
                 result["skipped"].append(action.key)

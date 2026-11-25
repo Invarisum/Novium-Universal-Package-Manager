@@ -1,0 +1,332 @@
+"""NUPM's own software install engine (stdlib only).
+
+Downloads vendor release archives directly, verifies them, extracts them into
+a private tool store, and writes shims on PATH. No winget, apt, pip, brew or
+other package manager is involved.
+
+Layout::
+
+    <tools root>/<tool>/<version>/   extracted payload
+    <tools root>/installed.json     installed versions + exe paths
+    <bin dir>/<name>.cmd|.ps1|shim   launchers
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import stat
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .security import safe_join
+
+MANIFEST = "installed.json"
+WINDOWS = sys.platform.startswith("win")
+
+
+def _platform() -> str:
+    return "windows" if WINDOWS else ("darwin" if sys.platform == "darwin" else "linux")
+
+
+def _arch() -> str:
+    machine = os.uname().machine.lower() if hasattr(os, "uname") else \
+        os.environ.get("PROCESSOR_ARCHITECTURE", "AMD64").lower()
+    return {"amd64": "x86_64", "x64": "x86_64", "aarch64": "arm64"}.get(machine, machine)
+
+
+def tools_root() -> Path:
+    override = os.environ.get("NOVIUM_TOOLS_DIR", "").strip()
+    if override:
+        return Path(override).expanduser().resolve()
+    if WINDOWS:
+        base = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
+        return base / "Novium" / "tools"
+    return Path(os.environ.get("NOVIUM_HOME", str(Path.home() / ".novium"))).expanduser() / "tools"
+
+
+def bin_dir(scope: str = "user") -> Path:
+    if WINDOWS:
+        if scope == "global":
+            return Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "Novium" / "bin"
+        return Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "Novium" / "bin"
+    return Path("/usr/local/bin") if scope == "global" else Path.home() / ".local" / "bin"
+
+
+@dataclass(frozen=True)
+class Recipe:
+    key: str
+    label: str
+    url: str                       # {version}, {os}, {arch}, {ext} placeholders
+    archive: str                   # zip | tar.gz
+    executables: tuple[str, ...]   # file names to find after extraction
+    default_version: str
+    homepage: str = ""
+
+
+RECIPES: dict[str, Recipe] = {
+    "python": Recipe(
+        "python", "Python",
+        "https://www.python.org/ftp/python/{version}/python-{version}-embed-{arch}.zip",
+        "zip", ("python.exe", "python3", "python"), "3.12.9",
+        "https://www.python.org/",
+    ),
+    "uv": Recipe(
+        "uv", "uv",
+        "https://github.com/astral-sh/uv/releases/download/{version}/"
+        "uv-{arch}-{target}.{ext}",
+        "zip", ("uv.exe", "uv"), "0.5.0", "https://github.com/astral-sh/uv",
+    ),
+    "cmake": Recipe(
+        "cmake", "CMake",
+        "https://github.com/Kitware/CMake/releases/download/v{version}/"
+        "cmake-{version}-{platform}-{arch}.{ext}",
+        "zip", ("cmake.exe", "cmake"), "3.30.0", "https://cmake.org/",
+    ),
+    "ninja": Recipe(
+        "ninja", "Ninja",
+        "https://github.com/ninja-build/ninja/releases/download/v{version}/"
+        "ninja-{target}.{ext}",
+        "zip", ("ninja.exe", "ninja"), "1.12.1", "https://ninja-build.org/",
+    ),
+    "node": Recipe(
+        "node", "Node.js",
+        "https://nodejs.org/dist/v{version}/node-v{version}-{platform}-{arch}.{ext}",
+        "zip", ("node.exe", "node"), "22.5.1", "https://nodejs.org/",
+    ),
+    "go": Recipe(
+        "go", "Go",
+        "https://go.dev/dl/go{version}.{platform}-{arch}.{ext}",
+        "zip", ("go.exe", "go"), "1.23.0", "https://go.dev/",
+    ),
+}
+
+
+def _target(recipe: Recipe, version: str) -> str:
+    if recipe.key == "uv":
+        return "pc-windows-msvc" if WINDOWS else ("apple-darwin" if _platform() == "darwin" else "unknown-linux-gnu")
+    if recipe.key == "ninja":
+        return "win" if WINDOWS else ("mac" if _platform() == "darwin" else "linux")
+    return ""
+
+
+def archive_url(recipe: Recipe, version: str) -> str:
+    ext = "zip" if recipe.archive == "zip" else "tar.gz"
+    platform_name = _platform()
+    arch = _arch()
+    if recipe.key == "cmake":
+        platform_name = "windows" if WINDOWS else ("macos-universal" if _platform() == "darwin" else "linux")
+        arch = "x86_64" if arch == "x86_64" else arch
+    if recipe.key == "node" and arch == "arm64":
+        arch = "arm64"
+    return recipe.url.format(
+        version=version, os=platform_name, platform=platform_name,
+        arch=arch, ext=ext, target=_target(recipe, version),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Download / extract
+# ---------------------------------------------------------------------------
+
+def download(url: str, destination: Path, *, sha256: str = "",
+             timeout: float = 180.0, retries: int = 2) -> Path:
+    """Download ``url`` to ``destination`` atomically, optionally verifying SHA-256."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    last_error: Exception | None = None
+    for attempt in range(retries + 1):
+        partial = destination.with_name(destination.name + ".part")
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": "nupm-installer"})
+            with urllib.request.urlopen(request, timeout=timeout) as response, \
+                    partial.open("wb") as out:
+                shutil.copyfileobj(response, out, 1 << 20)
+            if sha256:
+                digest = hashlib.sha256(partial.read_bytes()).hexdigest()
+                if digest.lower() != sha256.lower():
+                    raise ValueError(f"checksum mismatch: expected {sha256}, got {digest}")
+            partial.replace(destination)
+            return destination
+        except (OSError, ValueError, urllib.error.URLError) as exc:
+            last_error = exc
+            partial.unlink(missing_ok=True)
+            if attempt < retries:
+                time.sleep(1 + attempt)
+    raise RuntimeError(f"download failed for {url}: {last_error}")
+
+
+def extract(archive: Path, destination: Path, *, kind: str = "zip") -> Path:
+    """Safely extract an archive, rejecting traversal/absolute/unsafe members."""
+    destination.mkdir(parents=True, exist_ok=True)
+    root = destination.resolve()
+    if kind == "zip":
+        with zipfile.ZipFile(archive) as bundle:
+            members = bundle.namelist()
+            _validate_members(members, root)
+            bundle.extractall(destination)
+    else:
+        with tarfile.open(archive, mode="r:*") as bundle:
+            members = [member.name for member in bundle.getmembers()]
+            _validate_members(members, root)
+            bundle.extractall(destination)
+    return destination
+
+
+def _validate_members(names: list[str], root: Path) -> None:
+    for name in names:
+        normalised = name.replace("\\", "/")
+        parts = [part for part in normalised.split("/") if part not in ("", ".")]
+        if not parts or ".." in parts or normalised.startswith(("/", "\\")):
+            raise ValueError(f"unsafe archive member: {name}")
+        target = safe_join(root, *parts)
+        if root not in target.parents and target != root:
+            raise ValueError(f"unsafe archive member: {name}")
+
+
+def find_executables(root: Path, names: tuple[str, ...]) -> list[Path]:
+    """Locate tool binaries inside an extracted payload."""
+    found: list[Path] = []
+    for candidate in root.rglob("*"):
+        if not candidate.is_file() or candidate.name not in names:
+            continue
+        if any(part.lower() in ("bin", "scripts") for part in candidate.parts):
+            pass  # still valid, just not preferred
+        found.append(candidate)
+    # Prefer shallow paths and the exact platform executable name.
+    found.sort(key=lambda path: (len(path.relative_to(root).parts),
+                                 0 if path.name == names[0] else 1))
+    return found
+
+
+# ---------------------------------------------------------------------------
+# Installed-state bookkeeping
+# ---------------------------------------------------------------------------
+
+def manifest_path() -> Path:
+    return tools_root() / MANIFEST
+
+
+def load_manifest() -> dict[str, Any]:
+    path = manifest_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_manifest(data: dict[str, Any]) -> None:
+    path = manifest_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent,
+                                     delete=False) as handle:
+        json.dump(data, handle, indent=2, sort_keys=True)
+        tmp = Path(handle.name)
+    tmp.replace(path)
+
+
+def installed(key: str, version: str = "") -> dict[str, Any] | None:
+    entry = load_manifest().get(key)
+    if not isinstance(entry, dict):
+        return None
+    if version and entry.get("version") != version:
+        return None
+    return entry
+
+
+# ---------------------------------------------------------------------------
+# Installing
+# ---------------------------------------------------------------------------
+
+def write_shims(name: str, executables: list[Path], scope: str = "user") -> list[Path]:
+    """Write launchers for all names of a tool into the global bin directory."""
+    directory = bin_dir(scope)
+    directory.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+    for exe in executables:
+        target_name = exe.stem.lower()
+        aliases = {target_name}
+        if target_name.startswith("python") or target_name == "python3":
+            aliases |= {"python", "python3"}
+        if target_name == "uv":
+            aliases.add("uv")
+        for alias in aliases:
+            if WINDOWS:
+                cmd = directory / f"{alias}.cmd"
+                cmd.write_text(f'@echo off\r\n"{exe}" %*\r\nexit /b %ERRORLEVEL%\r\n',
+                               encoding="utf-8")
+                ps = directory / f"{alias}.ps1"
+                ps.write_text(f'& "{exe}" @args\r\nexit $LASTEXITCODE\r\n',
+                              encoding="utf-8")
+                written += [cmd, ps]
+            else:
+                shim = directory / alias
+                shim.write_text(
+                    f"#!/usr/bin/env bash\nexec {shlex_quote(str(exe))} \"$@\"\n",
+                    encoding="utf-8")
+                shim.chmod(shim.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                written.append(shim)
+    return written
+
+
+def shlex_quote(value: str) -> str:
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def install(key: str, version: str = "", *, scope: str = "user",
+            sha256: str = "") -> dict[str, Any]:
+    """Install a tool from its vendor release archive into NUPM's own store."""
+    recipe = RECIPES.get(key.strip().lower())
+    if recipe is None:
+        raise ValueError(f"no built-in install recipe for {key!r}")
+    chosen = (version or recipe.default_version).strip()
+    url = archive_url(recipe, chosen)
+    target = tools_root() / key / chosen
+    existing = installed(key, chosen)
+    if existing and all(Path(path).is_file() for path in existing.get("exes", [])):
+        return {**existing, "url": url, "cached": True}
+    if target.exists():
+        shutil.rmtree(target)
+    with tempfile.TemporaryDirectory() as temp:
+        archive = download(url, Path(temp) / f"{key}.{recipe.archive}", sha256=sha256)
+        extract(archive, target, kind=recipe.archive)
+    exes = find_executables(target, recipe.executables)
+    if not exes:
+        raise RuntimeError(f"no executable found in {recipe.label} archive: {recipe.executables}")
+    shims = write_shims(key, exes, scope)
+    entry = {
+        "version": chosen, "url": url,
+        "root": str(target), "exes": [str(exe) for exe in exes],
+        "shims": [str(shim) for shim in shims],
+        "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    data = load_manifest()
+    data[key] = entry
+    save_manifest(data)
+    return {**entry, "cached": False}
+
+
+def uninstall(key: str) -> bool:
+    entry = installed(key)
+    if not entry:
+        return False
+    root = Path(entry.get("root", ""))
+    if root.is_dir():
+        shutil.rmtree(root, ignore_errors=True)
+    data = load_manifest()
+    data.pop(key, None)
+    save_manifest(data)
+    return True
+
+
+__all__ = ["RECIPES", "Recipe", "archive_url", "bin_dir", "download", "extract",
+           "find_executables", "install", "installed", "load_manifest",
+           "manifest_path", "tools_root", "uninstall", "write_shims"]
