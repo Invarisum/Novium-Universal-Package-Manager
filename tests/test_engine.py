@@ -223,9 +223,26 @@ def test_discover_downloads_ranks_and_dedupes(monkeypatch):
     assert any(item.version == "2.1.0" for item in found)
 
 
+def test_discover_downloads_fetches_page(monkeypatch):
+    html = b'<a href="/a/tool-1.0.zip">tool 1.0</a>'
+    monkeypatch.setattr(engine.urllib.request, "urlopen",
+                        lambda *a, **kw: io.BytesIO(html))
+    found = engine.discover_downloads("https://example.test/dl")
+    assert len(found) == 1 and found[0].url.endswith("tool-1.0.zip")
+    with pytest.raises(ValueError):
+        engine.discover_downloads("ftp://example.test/dl")
+
+
+def test_discover_downloads_ignores_non_links():
+    html = '<a href="#top">top</a><a href="mailto:x@y">mail</a>' \
+           '<a href="https://x/readme">readme</a>'
+    assert engine.discover_downloads("https://x/dl", html=html) == []
+
+
 def test_infer_tool_name():
     assert engine.infer_tool_name("tool 2.1.0 windows x86_64", "https://x/tool.zip") == "tool"
     assert engine.infer_tool_name("", "https://x/myapp-1.2.zip") == "myapp"
+    assert engine.infer_tool_name("", "https://x/") == "tool"
 
 
 def test_install_custom_plain_executable(tmp_path, monkeypatch):

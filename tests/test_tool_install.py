@@ -117,6 +117,44 @@ def test_cmd_install_from_page(monkeypatch, tmp_path):
     assert "installed tool 1.0" in out.getvalue()
 
 
+def test_cmd_install_from_page_list_mode(monkeypatch):
+    candidates = [
+        type("C", (), {"url": "https://x/tool.zip", "label": "tool",
+                       "archive": "zip", "version": "", "score": 1})(),
+    ]
+    monkeypatch.setattr("nupm.engine.discover_downloads", lambda url: candidates)
+    monkeypatch.setattr("nupm.engine.install_custom",
+                        lambda *a, **kw: pytest_fail("must not install"))
+    args = argparse.Namespace(from_page="https://x/dl", list=True, pick=0,
+                              name="", flag_version="", version="", exe=[],
+                              archive="", sha256="", install_global=False,
+                              global_yes=False, global_json=False, json=False,
+                              registry="", from_url="")
+    out = io.StringIO()
+    with redirect_stdout(out):
+        rc = commands.cmd_install(args)
+    assert rc == 0 and "tool.zip" in out.getvalue()
+
+
+def pytest_fail(message):
+    raise AssertionError(message)
+
+
+def test_cmd_install_from_page_invalid_pick(monkeypatch):
+    candidates = [
+        type("C", (), {"url": "https://x/tool.zip", "label": "tool",
+                       "archive": "zip", "version": "", "score": 1})(),
+    ]
+    monkeypatch.setattr("nupm.engine.discover_downloads", lambda url: candidates)
+    args = argparse.Namespace(from_page="https://x/dl", list=False, pick=9,
+                              name="", flag_version="", version="", exe=[],
+                              archive="", sha256="", install_global=False,
+                              global_yes=False, global_json=False, json=False,
+                              registry="", from_url="")
+    with redirect_stdout(io.StringIO()):
+        assert commands.cmd_install(args) == 1
+
+
 def test_cmd_install_from_page_no_matches(monkeypatch):
     monkeypatch.setattr("nupm.engine.discover_downloads", lambda url: [])
     args = argparse.Namespace(from_page="https://x/dl", list=False, pick=0,
