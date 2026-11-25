@@ -1,6 +1,7 @@
 """Tests for NUPM's standalone install engine."""
 from __future__ import annotations
 
+import io
 import zipfile
 from pathlib import Path
 
@@ -124,6 +125,99 @@ def test_install_custom_extract_and_shims(tmp_path, monkeypatch):
 def test_install_custom_rejects_bad_url():
     with pytest.raises(ValueError):
         engine.install_custom("x", "ftp://example.test/x.zip")
+
+
+def test_platform_and_paths(monkeypatch, tmp_path):
+    monkeypatch.setattr(engine.sys, "platform", "win32")
+    assert engine._platform() == "windows"
+    monkeypatch.setattr(engine, "WINDOWS", False)
+    monkeypatch.setattr(engine.sys, "platform", "darwin")
+    assert engine._platform() == "darwin"
+    monkeypatch.setenv("NOVIUM_TOOLS_DIR", str(tmp_path / "custom"))
+    assert engine.tools_root() == tmp_path / "custom"
+    assert engine.manifest_path() == tmp_path / "custom" / "installed.json"
+
+
+def test_archive_urls_for_all_recipes():
+    for key, recipe in engine.RECIPES.items():
+        url = engine.archive_url(recipe, "1.2.3")
+        assert "1.2.3" in url, key
+        assert "{" not in url, key
+
+
+def test_download_checksum_mismatch(monkeypatch, tmp_path):
+    payload = b"payload"
+
+    def fake_urlopen(*_a, **_kw):
+        return io.BytesIO(payload)
+
+    monkeypatch.setattr(engine.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(RuntimeError):
+        engine.download("https://x/f.zip", tmp_path / "f.zip",
+                        sha256="0" * 64, retries=0)
+
+
+def test_extract_tarball_and_validate(tmp_path):
+    import io as _io
+    import tarfile
+
+    archive = tmp_path / "tool.tar.gz"
+    with tarfile.open(archive, "w:gz") as bundle:
+        data = b"hello"
+        info = tarfile.TarInfo("tool/bin/tool")
+        info.size = len(data)
+        bundle.addfile(info, _io.BytesIO(data))
+    out = tmp_path / "out"
+    engine.extract(archive, out, kind="tar.gz")
+    assert (out / "tool" / "bin" / "tool").is_file()
+
+    evil = tmp_path / "evil.tar.gz"
+    with tarfile.open(evil, "w:gz") as bundle:
+        data = b"bad"
+        info = tarfile.TarInfo("../escape")
+        info.size = len(data)
+        bundle.addfile(info, _io.BytesIO(data))
+    with pytest.raises(ValueError):
+        engine.extract(evil, tmp_path / "evil-out", kind="tar.gz")
+
+
+def test_write_shims_posix(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "WINDOWS", False)
+    monkeypatch.setattr(engine, "bin_dir", lambda scope="user": tmp_path)
+    exe = tmp_path / "uv"
+    exe.write_text("x", encoding="utf-8")
+    written = engine.write_shims("uv", [exe])
+    assert (tmp_path / "uv").is_file()
+    assert "exec" in (tmp_path / "uv").read_text(encoding="utf-8")
+    assert written
+
+
+def test_uninstall_removes_store(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "tools_root", lambda: tmp_path / "tools")
+    monkeypatch.setattr(engine, "bin_dir", lambda scope="user": tmp_path / "bin")
+    data = tmp_path / "tools"
+    (data / "uv" / "1.0").mkdir(parents=True)
+    engine.save_manifest({"uv": {"version": "1.0", "root": str(data / "uv" / "1.0"),
+                                 "exes": []}})
+    assert engine.uninstall("uv") is True
+    assert not (data / "uv" / "1.0").exists()
+    assert engine.installed("uv") is None
+
+
+def test_install_custom_plain_executable(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "tools_root", lambda: tmp_path / "tools")
+    monkeypatch.setattr(engine, "bin_dir", lambda scope="user": tmp_path / "bin")
+
+    def fake_download(url, dest, **kwargs):
+        dest.write_bytes(b"EXE")
+        return dest
+
+    monkeypatch.setattr(engine, "download", fake_download)
+    result = engine.install_custom("portable", "https://x/portable.exe",
+                                   archive="none", version="1.0")
+    assert result["exes"][0].endswith("portable.exe")
+    assert (tmp_path / "bin" / "portable.cmd").exists() or \
+        (tmp_path / "bin" / "portable").exists()
 
 
 def test_download_failure(monkeypatch, tmp_path):
