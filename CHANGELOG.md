@@ -2,7 +2,7 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
-## [1.4.0rc2] — v1.4-rc2 — Pure compatibility, fast startup, clear errors
+## [1.4.0rc3] — v1.4-rc3 — Pure compatibility, fast startup, clear errors
 
 ### ANSI output fix (latest pass)
 - Windows: colour is now emitted only when the console **already** has virtual
