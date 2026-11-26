@@ -75,6 +75,19 @@ class TestRunnerSelection(unittest.TestCase):
 
 
 class TestReleaseWorkflow(unittest.TestCase):
+    def test_actions_use_node24_versions_and_python_fallback(self):
+        root = Path(__file__).resolve().parent.parent / ".github" / "workflows"
+        for name in ("ci.yml", "release.yml"):
+            text = (root / name).read_text(encoding="utf-8")
+            assert "actions/checkout@v5" in text
+            assert "actions/setup-python@v6" in text
+            assert "actions/checkout@v4" not in text
+            assert "actions/setup-python@v5" not in text
+        release = (root / "release.yml").read_text(encoding="utf-8")
+        assert "actions/upload-artifact@v5" in release
+        assert "actions/download-artifact@v5" in release
+        assert "id: pycheck" in release
+
     def test_release_job_timeout_allows_slow_artifacts(self):
         import yaml
 

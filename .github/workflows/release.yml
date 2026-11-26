@@ -7,12 +7,27 @@ on:
 jobs:
   build-windows:
     runs-on: self-hosted
-    timeout-minutes: 30
+    # Action downloads on a slow self-hosted network can retry several times.
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+
+      # Avoid the flaky codeload download when the self-hosted runner already
+      # has a suitable Python. This also removes a Node-version warning.
+      - name: Check for system Python
+        id: pycheck
+        shell: powershell
+        run: |
+          $needed = "1"
+          if (Get-Command python -ErrorAction SilentlyContinue) {
+            & python -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
+            if ($LASTEXITCODE -eq 0) { $needed = "0" }
+          }
+          "needed=$needed" >> $env:GITHUB_OUTPUT
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        if: steps.pycheck.outputs.needed == '1'
+        uses: actions/setup-python@v6
         with:
           python-version: "3.13"
 
@@ -46,7 +61,7 @@ jobs:
         run: python scripts/build_windows_msi.py
 
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: windows-installers
           path: |
@@ -58,14 +73,26 @@ jobs:
     runs-on: self-hosted
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - name: Check for system Python
+        id: pycheck
+        shell: powershell
+        run: |
+          $needed = "1"
+          if (Get-Command python -ErrorAction SilentlyContinue) {
+            & python -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
+            if ($LASTEXITCODE -eq 0) { $needed = "0" }
+          }
+          "needed=$needed" >> $env:GITHUB_OUTPUT
+      - name: Set up Python
+        if: steps.pycheck.outputs.needed == '1'
+        uses: actions/setup-python@v6
         with:
           python-version: "3.13"
       - name: Build portable Unix packages
         run: python scripts/build_linux_packages.py
       - name: Upload Unix artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: unix-packages
           path: dist/unix/*
@@ -80,10 +107,24 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+
+      # Avoid the flaky codeload download when the self-hosted runner already
+      # has a suitable Python. This also removes a Node-version warning.
+      - name: Check for system Python
+        id: pycheck
+        shell: powershell
+        run: |
+          $needed = "1"
+          if (Get-Command python -ErrorAction SilentlyContinue) {
+            & python -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
+            if ($LASTEXITCODE -eq 0) { $needed = "0" }
+          }
+          "needed=$needed" >> $env:GITHUB_OUTPUT
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        if: steps.pycheck.outputs.needed == '1'
+        uses: actions/setup-python@v6
         with:
           python-version: "3.13"
 
@@ -95,13 +136,13 @@ jobs:
           python scripts/check_release_version.py ${{ github.ref_name }} $pyVersion
 
       - name: Download Windows installers
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           name: windows-installers
           path: dist/windows
 
       - name: Download Unix packages
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           name: unix-packages
           path: dist/unix
