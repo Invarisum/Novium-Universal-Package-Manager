@@ -48,18 +48,24 @@ def _windows_vt_ready(*, enable: bool = False) -> bool:
 
         kernel32 = ctypes.windll.kernel32
         enable_vt = 0x0004
-        for handle_id in (-12, -11):  # STD_ERROR_HANDLE, STD_OUTPUT_HANDLE
+        # Both streams must render escapes: theme output is split between
+        # stdout (headers/panels) and stderr (errors). Enabling only one left
+        # raw \\x1b[31m bytes on the other.
+        ready = True
+        for handle_id in (-11, -12):  # STD_OUTPUT_HANDLE, STD_ERROR_HANDLE
             handle = kernel32.GetStdHandle(handle_id)
             mode = ctypes.c_uint32()
             if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+                ready = False
                 continue
             if enable and not mode.value & enable_vt:
                 kernel32.SetConsoleMode(handle, mode.value | enable_vt)
                 kernel32.GetConsoleMode(handle, ctypes.byref(mode))
-            if mode.value & enable_vt:
-                if not enable:
-                    _vt_ready = True
-                return True
+            if not mode.value & enable_vt:
+                ready = False
+        if ready:
+            _vt_ready = True
+            return True
     except Exception:
         pass
     if not enable:
@@ -83,7 +89,7 @@ def color_enabled() -> bool:
         return True
     if os.environ.get("TERM", "").lower() == "dumb":
         return False
-    if not _windows_vt_ready():
+    if not _windows_vt_ready(enable=True):
         return False
     stream = sys.stderr
     return bool(getattr(stream, "isatty", lambda: False)())

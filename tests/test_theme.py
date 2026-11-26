@@ -19,7 +19,7 @@ class TestTheme(unittest.TestCase):
         from nupm import ux
 
         with (mock.patch.object(ux.sys, "platform", "win32"),
-              mock.patch.object(ux, "_vt_ready", False),
+              mock.patch.object(ux, "_windows_vt_ready", return_value=False),
               mock.patch.dict(os.environ, {}, clear=True),
               mock.patch.object(ux.sys.stderr, "isatty", lambda: True)):
             self.assertFalse(ux.color_enabled())
@@ -29,7 +29,7 @@ class TestTheme(unittest.TestCase):
         from nupm import ux
 
         with (mock.patch.object(ux.sys, "platform", "win32"),
-              mock.patch.object(ux, "_vt_ready", True),
+              mock.patch.object(ux, "_windows_vt_ready", return_value=True),
               mock.patch.dict(os.environ, {}, clear=True),
               mock.patch.object(ux.sys.stderr, "isatty", lambda: True)):
             self.assertTrue(ux.color_enabled())
