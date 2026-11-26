@@ -93,9 +93,22 @@ def test_archive_kind_inference():
     assert engine.archive_kind_from_url("https://x/tool-1.2.zip") == "zip"
     assert engine.archive_kind_from_url("https://x/tool.tar.gz") == "tar.gz"
     assert engine.archive_kind_from_url("https://x/tool", "tgz") == "tgz"
+    assert engine.archive_kind_from_url("https://x/tool", "tar.bz2") == "tar.bz2"
+    assert engine.archive_kind_from_url("https://x/tool", "tar.xz") == "tar.xz"
     assert engine.archive_kind_from_url("https://x/tool.exe") == "none"
+    assert engine.archive_kind_from_url("https://x/tool.zip?download=1") == "zip"
     with pytest.raises(ValueError):
         engine.archive_kind_from_url("https://x/tool", "rar")
+
+
+def test_find_executables_prefers_bin(tmp_path):
+    root = tmp_path / "payload"
+    (root / "bin").mkdir(parents=True)
+    (root / "bin" / "deep-tool").write_text("x", encoding="utf-8")
+    (root / "deep-tool").write_text("x", encoding="utf-8")
+    found = engine.find_executables(root, ("deep-tool",))
+    assert found[0] == root / "deep-tool"
+    assert len(found) == 2
 
 
 def test_install_custom_extract_and_shims(tmp_path, monkeypatch):

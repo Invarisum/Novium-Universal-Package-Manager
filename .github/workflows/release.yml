@@ -1,5 +1,11 @@
 name: Release
 
+# Force-pushing the same tag retriggers this workflow. Keep only the newest
+# run so older jobs don't sit in the self-hosted runner's queue.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     tags: [ "v*" ]

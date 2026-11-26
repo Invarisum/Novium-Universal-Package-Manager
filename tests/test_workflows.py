@@ -84,6 +84,8 @@ class TestReleaseWorkflow(unittest.TestCase):
             assert "actions/checkout@v4" not in text
             assert "actions/setup-python@v5" not in text
         release = (root / "release.yml").read_text(encoding="utf-8")
+        assert "concurrency:" in release
+        assert "cancel-in-progress: true" in release
         assert "actions/upload-artifact@v5" in release
         assert "actions/download-artifact@v5" in release
         assert "id: pycheck" in release
