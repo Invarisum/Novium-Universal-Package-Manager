@@ -261,6 +261,38 @@ def test_install_custom_plain_executable(tmp_path, monkeypatch):
         (tmp_path / "bin" / "portable").exists()
 
 
+def test_download_falls_back_to_curl_on_cert_failure(monkeypatch, tmp_path):
+    def fail(*_a, **_kw):
+        raise OSError("[SSL: CERTIFICATE_VERIFY_FAILED] unable to get local issuer certificate")
+
+    monkeypatch.setattr(engine, "WINDOWS", True)
+    monkeypatch.setattr(engine.urllib.request, "urlopen", fail)
+    monkeypatch.setattr(engine.shutil, "which", lambda name: "/usr/bin/curl")
+
+    def fake_curl(url, target, timeout):
+        target.write_bytes(b"ok")
+        return True
+
+    monkeypatch.setattr(engine, "_curl_download", fake_curl)
+    result = engine.download("https://x/tool.zip", tmp_path / "tool.zip", retries=0)
+    assert result.read_bytes() == b"ok"
+
+
+def test_download_insecure_env(monkeypatch, tmp_path):
+    monkeypatch.setenv("NOVIUM_INSECURE_DOWNLOAD", "1")
+    calls = []
+
+    class FakeOpener:
+        def open(self, *_a, **_kw):
+            calls.append(1)
+            return io.BytesIO(b"ok")
+
+    monkeypatch.setattr(engine.urllib.request, "build_opener",
+                        lambda *a, **kw: FakeOpener())
+    result = engine.download("https://x/tool.zip", tmp_path / "tool.zip", retries=0)
+    assert result.read_bytes() == b"ok" and calls
+
+
 def test_download_failure(monkeypatch, tmp_path):
     def fail(*_a, **_kw):
         raise OSError("offline")

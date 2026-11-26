@@ -40,6 +40,15 @@ All notable changes to the Novium Universal Package Manager are documented here.
   `FORCE_COLOR` is set explicitly. NUPM no longer switches conhost into VT mode
   and assumes it renders — that produced raw `\\x1b[31m` text in PowerShell 5.1.
 
+### Network and py-launcher fixes (latest pass)
+- Downloads now retry through the OS-provided `curl.exe` on Windows when TLS
+  certificate verification fails (corporate proxy / missing CA store). Added
+  `--insecure` and `NOVIUM_INSECURE_DOWNLOAD=1` as an explicit last resort with
+  a warning.
+- `nupm i python <version>` now checks the Windows `py` launcher first
+  (`py -3.14`, `py -3`, …), so Python versions above 3.13 installed via `py`
+  are detected instead of re-downloaded.
+
 ### Output and force-overwrite fixes (latest pass)
 - Windows console: NUPM now enables (and verifies) virtual-terminal processing
   before emitting colour. PowerShell 5.1 without VT support gets plain text

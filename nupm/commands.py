@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -1099,6 +1100,28 @@ def _estimate_install(project_dir: Path, registry_url: str, json_out: bool) -> i
     return 0
 
 
+def _py_launcher_version(version: str) -> str:
+    """Check whether Windows' `py` launcher already provides ``version``."""
+    if sys.platform != "win32" or not version:
+        return ""
+    parts = version.split(".")
+    if len(parts) < 2:
+        return ""
+    flags = [f"-3.{parts[1]}", "-3"]
+    for flag in flags:
+        try:
+            proc = subprocess.run(
+                ["py", flag, "-c",
+                 "import sys;print('.'.join(map(str,sys.version_info[:3])))"],
+                capture_output=True, text=True, timeout=15, check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        if proc.returncode == 0 and proc.stdout.strip() == version:
+            return version
+    return ""
+
+
 def _install_external_tool(args: argparse.Namespace, name: str,
                            version: str) -> int | None:
     """Install a known external tool via onboarding. Returns None if unknown."""
@@ -1113,6 +1136,12 @@ def _install_external_tool(args: argparse.Namespace, name: str,
     if found.get("ok") and not version:
         print(theme.status("ok", label, f"{found.get('version')} already installed"))
         return 0
+    if req.key == "python" and version:
+        from_py = _py_launcher_version(version)
+        if from_py:
+            print(theme.status("ok", label,
+                               f"available via py launcher ({from_py})"))
+            return 0
     action = onboard.Action(
         key=req.key, label=label, kind="install",
         current=found.get("version") or ("missing" if not found.get("installed") else "unknown"),
@@ -1151,6 +1180,8 @@ def cmd_install(args: argparse.Namespace) -> int:
     --no-dev / --no-usual to remove profile packages, --pin to pin exact
     versions, and --platform to filter profile packages by host platform.
     """
+    if getattr(args, "insecure", False):
+        os.environ["NOVIUM_INSECURE_DOWNLOAD"] = "1"
     if getattr(args, "estimate", False):
         return _estimate_install(Path.cwd(), getattr(args, "registry", "") or "",
                                  bool(getattr(args, "json", False)))

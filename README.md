@@ -409,6 +409,14 @@ the executable, writes global shims and records the install. Use `--exe`
 (repeatable) when the binary isn't auto-detectable. `--archive none` treats the
 URL as a standalone executable.
 
+If your network intercepts TLS (corporate proxy / missing CA), NUPM retries the
+download with Windows' own `curl.exe`, which uses the OS certificate store. As
+a last resort, `--insecure` (or `NOVIUM_INSECURE_DOWNLOAD=1`) skips verification
+and prints a warning — only use it on a trusted network.
+
+`nupm i python 3.14.0` also checks the Windows `py` launcher (`py -3.14`) before
+downloading, so versions above 3.13 installed via `py` are recognised.
+
 ### Installing external tools with a version
 
 External tools are installed through NUPM's onboarding engine, and a version can

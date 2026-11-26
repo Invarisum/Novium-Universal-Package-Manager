@@ -388,6 +388,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                            help="Archive format: zip|tar.gz|tgz|tar.bz2|tar.xz|none")
     p_install.add_argument("--sha256", default="", metavar="HEX",
                            help="Expected SHA-256 of the downloaded archive")
+    p_install.add_argument("--insecure", action="store_true",
+                           help="Allow unverified TLS if the OS certificate store fails")
     p_install.add_argument("--version", dest="flag_version", default="", metavar="VER",
                            help="Version label (alternative to the positional form)")
     p_install.add_argument("--no-source", action="store_true", help="Never build from source")
@@ -1022,6 +1024,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                      help="Archive format: zip|tar.gz|tgz|tar.bz2|tar.xz|none")
     p_i.add_argument("--sha256", default="", metavar="HEX",
                      help="Expected SHA-256 of the downloaded archive")
+    p_i.add_argument("--insecure", action="store_true",
+                     help="Allow unverified TLS if the OS certificate store fails")
     p_i.add_argument("--version", dest="flag_version", default="", metavar="VER",
                      help="Version label (alternative to the positional form)")
     p_i.add_argument("--no-source", action="store_true", help="Never build from source")

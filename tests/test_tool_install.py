@@ -85,6 +85,26 @@ def test_cmd_install_from_url(monkeypatch, tmp_path):
     assert "installed tool 2.0" in out.getvalue()
 
 
+def test_parser_accepts_insecure_flag():
+    args = cli.build_parser().parse_args(["i", "python", "3.14.0", "--insecure"])
+    assert args.insecure is True
+
+
+def test_py_launcher_version(monkeypatch):
+    from nupm import commands as cmds
+
+    monkeypatch.setattr(cmds.sys, "platform", "win32")
+
+    def fake_run(argv, **kwargs):
+        return type("P", (), {
+            "returncode": 0 if argv[1] == "-3.14" else 1,
+            "stdout": "3.14.0\n", "stderr": ""})()
+
+    monkeypatch.setattr(cmds.subprocess, "run", fake_run)
+    assert cmds._py_launcher_version("3.14.0") == "3.14.0"
+    assert cmds._py_launcher_version("3.12.0") == ""
+
+
 def test_parser_accepts_from_page():
     args = cli.build_parser().parse_args(["i", "--from-page", "https://x/dl", "--list"])
     assert args.from_page == "https://x/dl"

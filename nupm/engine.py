@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -141,17 +142,57 @@ def archive_url(recipe: Recipe, version: str) -> str:
 # Download / extract
 # ---------------------------------------------------------------------------
 
+def _ssl_failures(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return "certificate_verify_failed" in text or "certificate verify failed" in text \
+        or "unable to get local issuer" in text or "cafile" in text
+
+
+def _curl_download(url: str, target: Path, timeout: float) -> bool:
+    """Windows 10+ ships curl.exe using the OS certificate store."""
+    if not WINDOWS or not shutil.which("curl"):
+        return False
+    try:
+        result = subprocess.run(
+            ["curl", "-fL", "--max-time", str(int(timeout)), "-o", str(target), url],
+            capture_output=True, text=True, check=False, timeout=timeout + 10,
+        )
+        return result.returncode == 0 and target.is_file() and target.stat().st_size > 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def download(url: str, destination: Path, *, sha256: str = "",
              timeout: float = 180.0, retries: int = 2) -> Path:
-    """Download ``url`` to ``destination`` atomically, optionally verifying SHA-256."""
+    """Download ``url`` to ``destination`` atomically, optionally verifying SHA-256.
+
+    On Windows, a certificate-chain failure retries with the OS-provided
+    curl.exe (which uses the system store, including corporate proxies). An
+    explicit ``NOVIUM_INSECURE_DOWNLOAD=1`` is the last resort and is warned
+    about on stderr.
+    """
     destination.parent.mkdir(parents=True, exist_ok=True)
     last_error: Exception | None = None
+    insecure = os.environ.get("NOVIUM_INSECURE_DOWNLOAD", "").strip().lower() \
+        in ("1", "true", "yes", "on")
     for attempt in range(retries + 1):
         partial = destination.with_name(destination.name + ".part")
         try:
             request = urllib.request.Request(url, headers={"User-Agent": "nupm-installer"})
-            with urllib.request.urlopen(request, timeout=timeout) as response, \
-                    partial.open("wb") as out:
+
+            def fetch(req: Any = request) -> Any:
+                if insecure:
+                    import ssl
+
+                    opener = urllib.request.build_opener(
+                        urllib.request.HTTPSHandler(
+                            context=ssl._create_unverified_context()))
+                    print("nupm: warning: TLS verification disabled by "
+                          "NOVIUM_INSECURE_DOWNLOAD", file=sys.stderr)
+                    return opener.open(req, timeout=timeout)
+                return urllib.request.urlopen(req, timeout=timeout)
+
+            with fetch() as response, partial.open("wb") as out:
                 shutil.copyfileobj(response, out, 1 << 20)
             if sha256:
                 digest = hashlib.sha256(partial.read_bytes()).hexdigest()
@@ -162,6 +203,17 @@ def download(url: str, destination: Path, *, sha256: str = "",
         except (OSError, ValueError, urllib.error.URLError) as exc:
             last_error = exc
             partial.unlink(missing_ok=True)
+            if _ssl_failures(exc) and _curl_download(url, partial, timeout):
+                if sha256:
+                    digest = hashlib.sha256(partial.read_bytes()).hexdigest()
+                    if digest.lower() != sha256.lower():
+                        partial.unlink(missing_ok=True)
+                        raise ValueError(
+                            f"checksum mismatch: expected {sha256}, got {digest}") from exc
+                partial.replace(destination)
+                return destination
+            if insecure and _ssl_failures(exc):
+                continue
             if attempt < retries:
                 time.sleep(1 + attempt)
     raise RuntimeError(f"download failed for {url}: {last_error}")
