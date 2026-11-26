@@ -59,6 +59,16 @@ def test_write_shims_windows(tmp_path, monkeypatch):
     assert str(exe) in (tmp_path / "python.cmd").read_text(encoding="utf-8")
 
 
+def test_resolve_python_version_to_published(monkeypatch):
+    monkeypatch.setattr(engine, "available_python_versions",
+                        lambda: ["3.12.8", "3.12.9", "3.13.0", "3.14.0"])
+    assert engine.resolve_python_version("3.12.15") == "3.12.9"
+    assert engine.resolve_python_version("3.12.9") == "3.12.9"
+    assert engine.resolve_python_version("3.11.0") == "3.12.8"
+    monkeypatch.setattr(engine, "available_python_versions", lambda: [])
+    assert engine.resolve_python_version("3.12.15") == "3.12.15"
+
+
 def test_install_uses_engine_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, "tools_root", lambda: tmp_path / "tools")
     monkeypatch.setattr(engine, "bin_dir", lambda scope="user": tmp_path / "bin")

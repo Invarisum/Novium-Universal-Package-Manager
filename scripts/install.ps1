@@ -427,7 +427,7 @@ function Add-ToPath {
         if ($already) {
             Write-Host "nupm: $normalized is already on your $($scope.ToLower()) PATH."
         } else {
-            $newPath = (@($entries) + $normalized) -join ';'
+            $newPath = (@($normalized) + $entries) -join ';'
             [Environment]::SetEnvironmentVariable("Path", $newPath, $scope)
             Write-Host "nupm: added $normalized to your $($scope.ToLower()) PATH (new shells will see it)."
         }

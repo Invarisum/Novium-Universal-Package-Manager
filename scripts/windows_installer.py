@@ -73,7 +73,7 @@ def add_to_path(directory: Path) -> bool:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment",
                             0, winreg.KEY_SET_VALUE) as key:
             winreg.SetValueEx(key, "Path", 0, winreg.REG_EXPAND_SZ,
-                              ";".join([*existing, target]))
+                              ";".join([target, *existing]))
         return True
     except Exception:
         return False
@@ -93,7 +93,7 @@ def add_to_path_global(directory: Path) -> bool:
             if any(p.rstrip("\\/").lower() == target.rstrip("\\/").lower() for p in parts):
                 return False
             winreg.SetValueEx(key, "Path", 0, kind or winreg.REG_EXPAND_SZ,
-                              ";".join([*parts, target]))
+                              ";".join([target, *parts]))
         return True
     except Exception:
         return False
@@ -118,6 +118,19 @@ def fallback_path_dir() -> Path | None:
                for e in entries):
             return candidate
     return None
+
+
+def disable_stale_pip_launcher() -> Path | None:
+    """Rename a broken pip `nupm.exe` shim so PATH resolves our launcher."""
+    stale = stale_pip_launcher()
+    if stale is None:
+        return None
+    try:
+        backup = stale.with_name(stale.name + ".bak")
+        stale.rename(backup)
+        return backup
+    except OSError:
+        return None
 
 
 def enable_profile_scripts() -> bool:
@@ -256,6 +269,9 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
         return 1
 
     if force:
+        stale = disable_stale_pip_launcher()
+        if stale is not None and not quiet:
+            print(f"nupm setup: disabled stale pip launcher -> {stale}")
         for directory in (install_dir, bin_dir):
             if directory.exists():
                 print(f"nupm setup: force: removing previous installation at {directory}")

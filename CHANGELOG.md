@@ -2,7 +2,7 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
-## [1.4.0rc5] — v1.4-rc5 — Pure compatibility, fast startup, clear errors
+## [1.4.0rc6] — v1.4-rc6 — Pure compatibility, fast startup, clear errors
 
 ### Download-page discovery and command reference (latest pass)
 - `nupm i --from-page URL` fetches a download/release page, parses its links,
@@ -39,6 +39,14 @@ All notable changes to the Novium Universal Package Manager are documented here.
   terminal processing enabled (Windows Terminal, VS Code, PowerShell 7) or when
   `FORCE_COLOR` is set explicitly. NUPM no longer switches conhost into VT mode
   and assumes it renders — that produced raw `\\x1b[31m` text in PowerShell 5.1.
+
+### v1.4-rc6 fixes
+- Python installs no longer 404 when a patch version isn't published: NUPM
+  reads python.org's version index and falls back to the closest published
+  version (e.g. 3.12.15 → 3.12.9), with a clear warning.
+- Installer PATH entries are now **prepended** (not appended) so NUPM's shims
+  win over stale pip launchers; `--force` renames a broken pip `nupm.exe` to
+  `.bak`.
 
 ### v1.4-rc5 fixes
 - `py` launcher matching accepts a matching major.minor when the exact patch

@@ -371,6 +371,35 @@ def shlex_quote(value: str) -> str:
     return "'" + value.replace("'", "'\\''") + "'"
 
 
+_PYTHON_INDEX = "https://www.python.org/ftp/python/"
+
+
+def available_python_versions() -> list[str]:
+    """List published Python versions from python.org's FTP index."""
+    try:
+        request = urllib.request.Request(_PYTHON_INDEX,
+                                         headers={"User-Agent": "nupm-installer"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            html = response.read().decode("utf-8", errors="replace")
+    except (OSError, urllib.error.URLError):
+        return []
+    found = re.findall(r'href="(\d+\.\d+\.\d+)/"', html)
+    return sorted(set(found), key=lambda item: tuple(
+        int(part) for part in item.split(".")))
+
+
+def resolve_python_version(requested: str) -> str:
+    """Map an unavailable Python version to the closest published one."""
+    versions = available_python_versions()
+    if not versions or requested in versions:
+        return requested
+    wanted = tuple(int(part) for part in requested.split(".")[:3] if part.isdigit())
+    below = [v for v in versions if tuple(int(p) for p in v.split(".")) <= wanted]
+    if below:
+        return below[-1]
+    return versions[0]
+
+
 def install(key: str, version: str = "", *, scope: str = "user",
             sha256: str = "") -> dict[str, Any]:
     """Install a tool from its vendor release archive into NUPM's own store."""
@@ -378,6 +407,12 @@ def install(key: str, version: str = "", *, scope: str = "user",
     if recipe is None:
         raise ValueError(f"no built-in install recipe for {key!r}")
     chosen = (version or recipe.default_version).strip()
+    if key == "python":
+        resolved = resolve_python_version(chosen)
+        if resolved != chosen:
+            print(f"nupm: Python {chosen} is not published; using {resolved}",
+                  file=sys.stderr)
+            chosen = resolved
     url = archive_url(recipe, chosen)
     target = tools_root() / key / chosen
     existing = installed(key, chosen)
@@ -591,6 +626,7 @@ __all__ = [
     "Recipe",
     "archive_kind_from_url",
     "archive_url",
+    "available_python_versions",
     "bin_dir",
     "discover_downloads",
     "download",
@@ -602,6 +638,7 @@ __all__ = [
     "installed",
     "load_manifest",
     "manifest_path",
+    "resolve_python_version",
     "tools_root",
     "uninstall",
     "write_shims",

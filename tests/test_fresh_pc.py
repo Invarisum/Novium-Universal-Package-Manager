@@ -196,6 +196,19 @@ def test_fallback_shim_dir_missing(monkeypatch):
     assert wi.fallback_path_dir() is None
 
 
+def test_force_disables_stale_pip_launcher(tmp_path, monkeypatch):
+    from scripts import windows_installer as wi
+
+    scripts = tmp_path / "Python313" / "Scripts"
+    scripts.mkdir(parents=True)
+    # No python.exe: the pip launcher points at a missing interpreter.
+    launcher = scripts / "nupm.exe"
+    launcher.write_bytes(b"stub")
+    monkeypatch.setenv("PATH", str(scripts) + ";" + str(tmp_path))
+    assert wi.disable_stale_pip_launcher() == scripts / "nupm.exe.bak"
+    assert not launcher.exists()
+
+
 def test_stale_pip_launcher_detection(tmp_path, monkeypatch):
     from scripts import windows_installer as wi
 
