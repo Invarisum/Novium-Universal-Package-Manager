@@ -233,6 +233,23 @@ def test_discover_downloads_fetches_page(monkeypatch):
         engine.discover_downloads("ftp://example.test/dl")
 
 
+def test_discover_downloads_relative_and_duplicate_links():
+    html = """
+    <a href="tool-1.2.3.zip">Tool 1.2.3</a>
+    <a href="/releases/tool-1.2.3.zip">Tool mirror</a>
+    <a href="../tool-1.2.3.tar.gz">source</a>
+    <a href="docs.html">docs</a>
+    <a href="image.png">png</a>
+    """
+    found = engine.discover_downloads("https://host/releases/index.html", html=html)
+    urls = [item.url for item in found]
+    assert "https://host/releases/tool-1.2.3.zip" in urls
+    assert "https://host/releases/../tool-1.2.3.tar.gz" in urls or \
+        any("tool-1.2.3.tar.gz" in url for url in urls)
+    assert all("docs.html" not in url and "image.png" not in url for url in urls)
+    assert len(urls) == len(set(urls))
+
+
 def test_discover_downloads_ignores_non_links():
     html = '<a href="#top">top</a><a href="mailto:x@y">mail</a>' \
            '<a href="https://x/readme">readme</a>'
@@ -259,6 +276,47 @@ def test_install_custom_plain_executable(tmp_path, monkeypatch):
     assert result["exes"][0].endswith("portable.exe")
     assert (tmp_path / "bin" / "portable.cmd").exists() or \
         (tmp_path / "bin" / "portable").exists()
+
+
+def test_ssl_failure_detection():
+    assert engine._ssl_failures(OSError("CERTIFICATE_VERIFY_FAILED"))
+    assert engine._ssl_failures(OSError("unable to get local issuer certificate"))
+    assert engine._ssl_failures(ValueError("bad cafile"))
+    assert not engine._ssl_failures(OSError("connection reset"))
+
+
+def test_curl_download_helper(monkeypatch, tmp_path):
+    monkeypatch.setattr(engine, "WINDOWS", True)
+    monkeypatch.setattr(engine.shutil, "which", lambda name: "/usr/bin/curl")
+    target = tmp_path / "f.zip"
+
+    def ok(*_a, **_kw):
+        target.write_bytes(b"curl")
+        return type("P", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(engine.subprocess, "run", ok)
+    assert engine._curl_download("https://x/f.zip", target, 10) is True
+
+    monkeypatch.setattr(engine, "WINDOWS", False)
+    assert engine._curl_download("https://x/f.zip", target, 10) is False
+
+
+def test_download_curl_checksum_mismatch(monkeypatch, tmp_path):
+    def fail(*_a, **_kw):
+        raise OSError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed")
+
+    monkeypatch.setattr(engine, "WINDOWS", True)
+    monkeypatch.setattr(engine.urllib.request, "urlopen", fail)
+    monkeypatch.setattr(engine.shutil, "which", lambda name: "/usr/bin/curl")
+
+    def fake_curl(url, target, timeout):
+        target.write_bytes(b"bad")
+        return True
+
+    monkeypatch.setattr(engine, "_curl_download", fake_curl)
+    with pytest.raises(ValueError):
+        engine.download("https://x/f.zip", tmp_path / "f.zip",
+                        sha256="0" * 64, retries=0)
 
 
 def test_download_falls_back_to_curl_on_cert_failure(monkeypatch, tmp_path):
