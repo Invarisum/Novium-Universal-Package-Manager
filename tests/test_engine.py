@@ -140,6 +140,23 @@ def test_install_custom_rejects_bad_url():
         engine.install_custom("x", "ftp://example.test/x.zip")
 
 
+def test_tools_root_and_bin_dir_platforms(monkeypatch, tmp_path):
+    monkeypatch.delenv("NOVIUM_TOOLS_DIR", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setenv("PROGRAMDATA", str(tmp_path / "program"))
+    monkeypatch.setattr(engine, "WINDOWS", True)
+    assert engine.tools_root() == tmp_path / "local" / "Novium" / "tools"
+    assert engine.bin_dir("user") == tmp_path / "local" / "Novium" / "bin"
+    assert engine.bin_dir("global") == tmp_path / "program" / "Novium" / "bin"
+
+    monkeypatch.setattr(engine, "WINDOWS", False)
+    monkeypatch.setenv("NOVIUM_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("PROGRAMDATA", raising=False)
+    assert engine.tools_root() == tmp_path / "home" / "tools"
+    assert engine.bin_dir("user") == Path.home() / ".local" / "bin"
+    assert engine.bin_dir("global") == Path("/usr/local/bin")
+
+
 def test_platform_and_paths(monkeypatch, tmp_path):
     monkeypatch.setattr(engine.sys, "platform", "win32")
     assert engine._platform() == "windows"
