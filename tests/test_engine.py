@@ -301,6 +301,31 @@ def test_curl_download_helper(monkeypatch, tmp_path):
     assert engine._curl_download("https://x/f.zip", target, 10) is False
 
 
+def test_download_noninteractive_cert_failure(monkeypatch, tmp_path):
+    def fail(*_a, **_kw):
+        raise OSError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed")
+
+    monkeypatch.delenv("NOVIUM_INSECURE_DOWNLOAD", raising=False)
+    monkeypatch.setattr(engine, "WINDOWS", False)
+    monkeypatch.setattr(engine.urllib.request, "urlopen", fail)
+    monkeypatch.setattr(engine.sys.stdin, "isatty", lambda: False)
+    with pytest.raises(RuntimeError):
+        engine.download("https://x/f.zip", tmp_path / "f.zip", retries=0)
+
+
+def test_discover_downloads_darwin(monkeypatch):
+    monkeypatch.setattr(engine, "WINDOWS", False)
+    monkeypatch.setattr(engine, "_platform", lambda: "darwin")
+    html = """
+    <a href="tool-1.0.dmg">mac app</a>
+    <a href="tool-1.0-linux.tar.gz">linux</a>
+    <a href="tool-1.0.tar.xz">source</a>
+    """
+    found = engine.discover_downloads("https://x/dl", html=html)
+    assert found[0].url.endswith("tool-1.0.dmg")
+    assert any(item.archive == "tar.xz" for item in found)
+
+
 def test_download_curl_checksum_mismatch(monkeypatch, tmp_path):
     def fail(*_a, **_kw):
         raise OSError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed")
