@@ -97,6 +97,13 @@ def test_setup_exe_fallback_calls_bundled_exe(tmp_path, monkeypatch):
     assert (bin_dir / "nupm.ps1").is_file()
 
 
+def test_build_supports_pyinstaller_cache():
+    text = (REPO / "scripts" / "build_windows_installer.py").read_text(encoding="utf-8")
+    assert "NOVIUM_BUILD_CACHE" in text
+    assert "--cache" in text
+    assert "_USE_CACHE" in text
+
+
 def test_installers_support_force_overwrite():
     ps1 = (REPO / "scripts" / "install.ps1").read_text(encoding="utf-8")
     sh = (REPO / "scripts" / "install.sh").read_text(encoding="utf-8")

@@ -34,6 +34,7 @@ def test_cmd_install_external_tool(monkeypatch, tmp_path):
     monkeypatch.setattr(onboard, "detect", lambda req: {
         "installed": False, "ok": False, "version": "", "label": req.label})
     monkeypatch.setattr(onboard, "platform_key", lambda: "windows")
+    monkeypatch.setattr("nupm.commands._py_launcher_version", lambda version: "")
     calls = []
 
     def fake_engine_install(key, version="", **kwargs):

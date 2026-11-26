@@ -20,10 +20,14 @@ ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist" / "windows"
 WORK = ROOT / "build" / "windows-pyinstaller"
 SPECS = ROOT / "build" / "windows-specs"
+_USE_CACHE = False
 
 
 def _clean() -> None:
-    for path in (DIST, WORK, SPECS):
+    # Keep PyInstaller's work/spec directories when caching so repeated builds
+    # reuse the analysis cache instead of re-parsing every module.
+    targets = (DIST,) if _USE_CACHE else (DIST, WORK, SPECS)
+    for path in targets:
         if path.exists():
             shutil.rmtree(path)
     DIST.mkdir(parents=True, exist_ok=True)
@@ -31,13 +35,19 @@ def _clean() -> None:
 
 def _pyinstaller(*args: str) -> None:
     command = [sys.executable, "-m", "PyInstaller", "--onefile", "--noconfirm",
-               "--clean", "--distpath", str(DIST), "--workpath", str(WORK),
+               "--distpath", str(DIST), "--workpath", str(WORK),
                "--specpath", str(SPECS), "--paths", str(ROOT), *args]
+    if not _USE_CACHE:
+        command.insert(3, "--clean")
     print("+", " ".join(str(part) for part in command), flush=True)
     subprocess.run(command, cwd=ROOT, check=True)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    global _USE_CACHE
+    args = list(argv if argv is not None else sys.argv[1:])
+    _USE_CACHE = ("--cache" in args or os.environ.get("NOVIUM_BUILD_CACHE", "")
+                  .strip().lower() in ("1", "true", "yes", "on"))
     if sys.platform != "win32":
         print("Windows EXE builds require a Windows host (use CI).", file=sys.stderr)
         return 2

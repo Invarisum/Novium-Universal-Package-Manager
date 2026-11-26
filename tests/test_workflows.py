@@ -87,6 +87,9 @@ class TestReleaseWorkflow(unittest.TestCase):
         assert "actions/upload-artifact@v5" in release
         assert "actions/download-artifact@v5" in release
         assert "id: pycheck" in release
+        assert "actions/cache@v5" in release
+        assert "nupm-python-" in release
+        assert "--cache" in release
 
     def test_release_job_timeout_allows_slow_artifacts(self):
         import yaml

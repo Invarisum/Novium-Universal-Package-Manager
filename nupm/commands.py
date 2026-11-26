@@ -1101,12 +1101,17 @@ def _estimate_install(project_dir: Path, registry_url: str, json_out: bool) -> i
 
 
 def _py_launcher_version(version: str) -> str:
-    """Check whether Windows' `py` launcher already provides ``version``."""
+    """Check whether Windows' `py` launcher already provides ``version``.
+
+    An exact patch match is preferred; otherwise a matching major.minor from
+    the launcher is accepted (e.g. requesting 3.12.15 with 3.12.10 installed).
+    """
     if sys.platform != "win32" or not version:
         return ""
     parts = version.split(".")
     if len(parts) < 2:
         return ""
+    wanted = (int(parts[0]), int(parts[1]))
     flags = [f"-3.{parts[1]}", "-3"]
     for flag in flags:
         try:
@@ -1117,8 +1122,12 @@ def _py_launcher_version(version: str) -> str:
             )
         except (OSError, subprocess.SubprocessError):
             return ""
-        if proc.returncode == 0 and proc.stdout.strip() == version:
-            return version
+        text = proc.stdout.strip()
+        if proc.returncode != 0 or not text:
+            continue
+        found = tuple(int(part) for part in text.split(".")[:2] if part.isdigit())
+        if found == wanted:
+            return text
     return ""
 
 

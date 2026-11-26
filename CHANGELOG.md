@@ -2,7 +2,7 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
-## [1.4.0rc4] — v1.4-rc4 — Pure compatibility, fast startup, clear errors
+## [1.4.0rc5] — v1.4-rc5 — Pure compatibility, fast startup, clear errors
 
 ### Download-page discovery and command reference (latest pass)
 - `nupm i --from-page URL` fetches a download/release page, parses its links,
@@ -39,6 +39,16 @@ All notable changes to the Novium Universal Package Manager are documented here.
   terminal processing enabled (Windows Terminal, VS Code, PowerShell 7) or when
   `FORCE_COLOR` is set explicitly. NUPM no longer switches conhost into VT mode
   and assumes it renders — that produced raw `\\x1b[31m` text in PowerShell 5.1.
+
+### v1.4-rc5 fixes
+- `py` launcher matching accepts a matching major.minor when the exact patch
+  isn't installed (e.g. requesting 3.12.15 with 3.12.10 available).
+- Windows TLS failures now fall back to curl.exe **and** PowerShell
+  Invoke-WebRequest; if both fail, an interactive user is asked before an
+  unverified retry.
+- Build caching: PyInstaller work/spec dirs are kept with `--cache` /
+  `NOVIUM_BUILD_CACHE=1`; CI caches the embeddable Python runtime and pip
+  downloads with actions/cache@v5.
 
 ### Network and py-launcher fixes (latest pass)
 - Downloads now retry through the OS-provided `curl.exe` on Windows when TLS

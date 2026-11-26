@@ -162,14 +162,34 @@ def _curl_download(url: str, target: Path, timeout: float) -> bool:
         return False
 
 
+def _powershell_download(url: str, target: Path, timeout: float) -> bool:
+    """Fallback using Windows PowerShell's Invoke-WebRequest (OS cert store)."""
+    if not WINDOWS:
+        return False
+    powershell = shutil.which("powershell") or shutil.which("pwsh")
+    if not powershell:
+        return False
+    command = (f"Invoke-WebRequest -Uri '{url}' -OutFile '{target}' "
+               f"-TimeoutSec {int(timeout)} -UseBasicParsing")
+    try:
+        result = subprocess.run(
+            [powershell, "-NoProfile", "-Command", command],
+            capture_output=True, text=True, check=False, timeout=timeout + 30,
+        )
+        return result.returncode == 0 and target.is_file() and target.stat().st_size > 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def download(url: str, destination: Path, *, sha256: str = "",
              timeout: float = 180.0, retries: int = 2) -> Path:
     """Download ``url`` to ``destination`` atomically, optionally verifying SHA-256.
 
     On Windows, a certificate-chain failure retries with the OS-provided
-    curl.exe (which uses the system store, including corporate proxies). An
-    explicit ``NOVIUM_INSECURE_DOWNLOAD=1`` is the last resort and is warned
-    about on stderr.
+    curl.exe or PowerShell Invoke-WebRequest (both use the system certificate
+    store, including corporate proxies). If those fail, an interactive user is
+    asked before retrying unverified; ``NOVIUM_INSECURE_DOWNLOAD=1`` skips the
+    prompt. All unverified retries print a warning on stderr.
     """
     destination.parent.mkdir(parents=True, exist_ok=True)
     last_error: Exception | None = None
@@ -180,8 +200,8 @@ def download(url: str, destination: Path, *, sha256: str = "",
         try:
             request = urllib.request.Request(url, headers={"User-Agent": "nupm-installer"})
 
-            def fetch(req: Any = request) -> Any:
-                if insecure:
+            def fetch(req: Any = request, allow_insecure: bool = insecure) -> Any:
+                if allow_insecure:
                     import ssl
 
                     opener = urllib.request.build_opener(
@@ -203,15 +223,28 @@ def download(url: str, destination: Path, *, sha256: str = "",
         except (OSError, ValueError, urllib.error.URLError) as exc:
             last_error = exc
             partial.unlink(missing_ok=True)
-            if _ssl_failures(exc) and _curl_download(url, partial, timeout):
-                if sha256:
-                    digest = hashlib.sha256(partial.read_bytes()).hexdigest()
-                    if digest.lower() != sha256.lower():
-                        partial.unlink(missing_ok=True)
-                        raise ValueError(
-                            f"checksum mismatch: expected {sha256}, got {digest}") from exc
-                partial.replace(destination)
-                return destination
+            if _ssl_failures(exc):
+                native = (_curl_download(url, partial, timeout)
+                          or _powershell_download(url, partial, timeout))
+                if native:
+                    if sha256:
+                        digest = hashlib.sha256(partial.read_bytes()).hexdigest()
+                        if digest.lower() != sha256.lower():
+                            partial.unlink(missing_ok=True)
+                            raise ValueError(
+                                f"checksum mismatch: expected {sha256}, got {digest}") from exc
+                    partial.replace(destination)
+                    return destination
+                if not insecure and sys.stdin.isatty():
+                    try:
+                        answer = input(
+                            "nupm: TLS certificate verification failed. "
+                            "Retry without verification? [y/N]: ")
+                    except (EOFError, KeyboardInterrupt):
+                        answer = ""
+                    if answer.strip().lower() in ("y", "yes"):
+                        insecure = True
+                        continue
             if insecure and _ssl_failures(exc):
                 continue
             if attempt < retries:
