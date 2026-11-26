@@ -23,7 +23,7 @@ class TestFinalCoverage(unittest.TestCase):
         with mock.patch("importlib.metadata.version",
                         side_effect=PackageNotFoundError):
             importlib.reload(nupm)
-            self.assertEqual(nupm.__version__, "1.4.0.dev3")
+            self.assertEqual(nupm.__version__, "1.4.0rc4")
         importlib.reload(nupm)
 
     def test_suggest_command_without_subparsers(self):
