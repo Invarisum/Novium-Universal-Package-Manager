@@ -106,6 +106,19 @@ def test_py_launcher_version(monkeypatch):
     assert cmds._py_launcher_version("3.12.0") == ""
 
 
+def test_py_launcher_accepts_matching_minor(monkeypatch):
+    from nupm import commands as cmds
+
+    monkeypatch.setattr(cmds.sys, "platform", "win32")
+
+    def fake_run(argv, **kwargs):
+        return type("P", (), {
+            "returncode": 0, "stdout": "3.12.10\n", "stderr": ""})()
+
+    monkeypatch.setattr(cmds.subprocess, "run", fake_run)
+    assert cmds._py_launcher_version("3.12.15") == "3.12.10"
+
+
 def test_parser_accepts_from_page():
     args = cli.build_parser().parse_args(["i", "--from-page", "https://x/dl", "--list"])
     assert args.from_page == "https://x/dl"

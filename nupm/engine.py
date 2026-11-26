@@ -243,8 +243,9 @@ def download(url: str, destination: Path, *, sha256: str = "",
                     except (EOFError, KeyboardInterrupt):
                         answer = ""
                     if answer.strip().lower() in ("y", "yes"):
-                        insecure = True
-                        continue
+                        os.environ["NOVIUM_INSECURE_DOWNLOAD"] = "1"
+                        return download(url, destination, sha256=sha256,
+                                        timeout=timeout, retries=retries)
             if insecure and _ssl_failures(exc):
                 continue
             if attempt < retries:

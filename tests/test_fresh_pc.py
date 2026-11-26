@@ -97,6 +97,27 @@ def test_setup_exe_fallback_calls_bundled_exe(tmp_path, monkeypatch):
     assert (bin_dir / "nupm.ps1").is_file()
 
 
+def test_build_clean_keeps_workdirs_when_caching(tmp_path, monkeypatch):
+    from scripts import build_windows_installer as builder
+
+    dist = tmp_path / "dist"
+    work = tmp_path / "work"
+    specs = tmp_path / "specs"
+    for directory in (dist, work, specs):
+        directory.mkdir()
+        (directory / "marker").write_text("x", encoding="utf-8")
+    monkeypatch.setattr(builder, "DIST", dist)
+    monkeypatch.setattr(builder, "WORK", work)
+    monkeypatch.setattr(builder, "SPECS", specs)
+    monkeypatch.setattr(builder, "_USE_CACHE", True)
+    builder._clean()
+    assert work.is_dir() and specs.is_dir()
+    assert dist.is_dir() and not (dist / "marker").exists()
+    monkeypatch.setattr(builder, "_USE_CACHE", False)
+    builder._clean()
+    assert not work.exists() and not specs.exists()
+
+
 def test_build_supports_pyinstaller_cache():
     text = (REPO / "scripts" / "build_windows_installer.py").read_text(encoding="utf-8")
     assert "NOVIUM_BUILD_CACHE" in text

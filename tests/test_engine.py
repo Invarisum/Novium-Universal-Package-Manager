@@ -336,6 +336,48 @@ def test_download_falls_back_to_curl_on_cert_failure(monkeypatch, tmp_path):
     assert result.read_bytes() == b"ok"
 
 
+def test_powershell_download_helper(monkeypatch, tmp_path):
+    monkeypatch.setattr(engine, "WINDOWS", True)
+    monkeypatch.setattr(engine.shutil, "which",
+                        lambda name: "powershell" if name == "powershell" else None)
+    target = tmp_path / "f.zip"
+
+    def ok(*_a, **_kw):
+        target.write_bytes(b"ps")
+        return type("P", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(engine.subprocess, "run", ok)
+    assert engine._powershell_download("https://x/f.zip", target, 10) is True
+
+    monkeypatch.setattr(engine, "WINDOWS", False)
+    assert engine._powershell_download("https://x/f.zip", target, 10) is False
+
+
+def test_download_prompts_before_unverified_retry(monkeypatch, tmp_path):
+    calls = []
+
+    def fail(*_a, **_kw):
+        calls.append("urlopen")
+        raise OSError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed")
+
+    class FakeOpener:
+        def open(self, *_a, **_kw):
+            calls.append("opener")
+            return io.BytesIO(b"ok")
+
+    monkeypatch.delenv("NOVIUM_INSECURE_DOWNLOAD", raising=False)
+    monkeypatch.setattr(engine.urllib.request, "urlopen", fail)
+    monkeypatch.setattr(engine.urllib.request, "build_opener",
+                        lambda *a, **kw: FakeOpener())
+    monkeypatch.setattr(engine, "WINDOWS", False)
+    monkeypatch.setattr(engine.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda *_a: "y")
+
+    result = engine.download("https://x/f.zip", tmp_path / "f.zip", retries=0)
+    assert result.read_bytes() == b"ok"
+    assert calls == ["urlopen", "opener"]
+
+
 def test_download_insecure_env(monkeypatch, tmp_path):
     monkeypatch.setenv("NOVIUM_INSECURE_DOWNLOAD", "1")
     calls = []
