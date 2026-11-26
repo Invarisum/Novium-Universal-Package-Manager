@@ -74,7 +74,9 @@ jobs:
   release:
     needs: [build-windows, build-unix]
     runs-on: self-hosted
-    timeout-minutes: 15
+    # Self-hosted runners can have very slow artifact downloads; 15m was not
+    # enough for the ~12 MB compressed installer artifact.
+    timeout-minutes: 90
     permissions:
       contents: write
     steps:

@@ -75,6 +75,13 @@ class TestRunnerSelection(unittest.TestCase):
 
 
 class TestReleaseWorkflow(unittest.TestCase):
+    def test_release_job_timeout_allows_slow_artifacts(self):
+        import yaml
+
+        path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml"
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        assert data["jobs"]["release"]["timeout-minutes"] >= 60
+
     def test_release_tag_validation_normalizes_pep440(self):
         path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml"
         text = path.read_text(encoding="utf-8")
