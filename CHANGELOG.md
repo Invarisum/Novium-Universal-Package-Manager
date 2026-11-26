@@ -2,7 +2,7 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
-## [1.4.0rc3] — v1.4-rc3 — Pure compatibility, fast startup, clear errors
+## [1.4.0.dev3] — v1.4-dev3 — Pure compatibility, fast startup, clear errors
 
 ### Download-page discovery and command reference (latest pass)
 - `nupm i --from-page URL` fetches a download/release page, parses its links,
