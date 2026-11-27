@@ -544,6 +544,8 @@ foreach ($name in @('nupm', 'novium')) {
 Complete-Setup
 
 Write-Host ""
+& (Join-Path $binDir "nupm.cmd") daemon start *> $null
+
 Write-Host "nupm: installed successfully."
 Write-Host "  Launchers: $binDir\nupm.ps1, $binDir\nupm.cmd, $binDir\novium.ps1, $binDir\novium.cmd"
 Write-Host "             $binDir\novium-upm.ps1, $binDir\novium-upm.cmd"

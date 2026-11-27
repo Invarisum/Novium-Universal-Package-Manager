@@ -14,6 +14,7 @@ COMMANDS = frozenset({
     "clean",
     "completion",
     "config",
+    "daemon",
     "doctor",
     "download",
     "env",

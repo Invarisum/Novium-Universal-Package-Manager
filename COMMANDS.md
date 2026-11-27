@@ -32,6 +32,7 @@ Global flags go **before** the command, e.g. `nupm --yes setup`.
 | `nupm onboard` | Alias for `setup` |
 | `nupm bootstrap` | Alias for `setup` |
 | `nupm quickstart` | Friendly first-run check: manifest, tools, next steps |
+| `nupm daemon [start\|stop\|status]` | Control the persistent server used by the native fast client |
 | `nupm explain [command]` | Policy, audit history and tool recommendations |
 | `nupm benchmark` | Startup/latency medians and install verify throughput → ETA |
 

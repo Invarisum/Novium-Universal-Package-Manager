@@ -32,7 +32,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
 for _cmd in (
     "_add_common_install_flags", "_add_frozen_flag",
     "cmd_add", "cmd_audit", "cmd_b", "cmd_bundle", "cmd_cache", "cmd_ci",
-    "cmd_clean", "cmd_completion", "cmd_config", "cmd_doctor", "cmd_env",
+    "cmd_clean", "cmd_completion", "cmd_config", "cmd_daemon", "cmd_doctor", "cmd_env",
     "cmd_explain", "cmd_export", "cmd_export_cdeps", "cmd_fetch", "cmd_fix",
     "cmd_git", "cmd_harden", "cmd_help", "cmd_import", "cmd_index", "cmd_info",
     "cmd_init", "cmd_install", "cmd_job", "cmd_joke", "cmd_keygen",
@@ -119,6 +119,7 @@ __all__ = [
     "cmd_clean",
     "cmd_completion",
     "cmd_config",
+    "cmd_daemon",
     "cmd_doctor",
     "cmd_env",
     "cmd_explain",
@@ -512,6 +513,11 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_audit.set_defaults(func=cmd_audit)
 
     # doctor
+    p_daemon = subparsers.add_parser("daemon", help="Start/stop the persistent fast-command server")
+    p_daemon.add_argument("action", nargs="?", default="status",
+                          help="start | stop | status")
+    p_daemon.set_defaults(func=cmd_daemon)
+
     p_doc = subparsers.add_parser("doctor", help="Check cache, registry, toolchains, workspace")
     p_doc.add_argument("--repair", action="store_true",
                        help="Repair missing/corrupt packages after the diagnostic check")

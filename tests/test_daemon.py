@@ -1,0 +1,52 @@
+"""Persistent daemon protocol tests (no real long-lived server)."""
+from __future__ import annotations
+
+import socket
+
+from nupm import daemon
+
+
+def test_state_path_override(tmp_path, monkeypatch):
+    target = tmp_path / "daemon.txt"
+    monkeypatch.setenv("NOVIUM_DAEMON_FILE", str(target))
+    assert daemon.state_path() == target
+    assert daemon.status() == {"running": False}
+    assert daemon.stop() is False
+
+
+def test_status_reads_state(tmp_path, monkeypatch):
+    target = tmp_path / "daemon.txt"
+    target.write_text("54321 abc123\n", encoding="ascii")
+    monkeypatch.setenv("NOVIUM_DAEMON_FILE", str(target))
+    assert daemon.status() == {"running": True, "port": 54321, "token": "abc123"}
+
+
+def test_handle_runs_command_over_socket(monkeypatch):
+    left, right = socket.socketpair()
+    token = "secret"
+    payload = daemon.MAGIC
+    payload += len(token).to_bytes(4, "little") + token.encode()
+    args = ["joke"]
+    payload += len(args).to_bytes(4, "little")
+    for arg in args:
+        payload += len(arg).to_bytes(4, "little") + arg.encode()
+
+    # Patch cli.main imported inside handle.
+    import nupm.cli
+
+    def fake_main(argv):
+        print("JOKE")
+        return 0
+
+    monkeypatch.setattr(nupm.cli, "main", fake_main)
+
+    left.sendall(payload)
+    daemon.handle(right, token)
+    header = left.recv(8)
+    code = int.from_bytes(header[:4], "little", signed=True)
+    size = int.from_bytes(header[4:], "little")
+    out = b""
+    while len(out) < size:
+        out += left.recv(size - len(out))
+    assert code == 0 and b"JOKE" in out
+    left.close()

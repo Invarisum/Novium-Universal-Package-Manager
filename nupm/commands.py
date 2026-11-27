@@ -3986,6 +3986,48 @@ def cmd_explain(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_daemon(args: argparse.Namespace) -> int:
+    """Control the persistent NUPM server used by the native fast client."""
+    import subprocess as _subprocess
+
+    from . import daemon, theme
+
+    action = (getattr(args, "action", "") or "status").lower()
+    if action == "status":
+        info = daemon.status()
+        print(theme.status("ok" if info["running"] else "warn",
+                           "nupm daemon", "running" if info["running"] else "stopped"))
+        return 0
+    if action == "stop":
+        ok = daemon.stop()
+        print(theme.status("ok" if ok else "warn", "nupm daemon",
+                           "stop requested" if ok else "not running"))
+        return 0 if ok else 1
+    if action == "start":
+        info = daemon.status()
+        if info["running"]:
+            print(theme.status("ok", "nupm daemon", "already running"))
+            return 0
+        flags = 0
+        if sys.platform == "win32":
+            flags = getattr(_subprocess, "DETACHED_PROCESS", 0) | \
+                getattr(_subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        script = Path(__file__).resolve().parent / "daemon.py"
+        _subprocess.Popen([sys.executable, str(script)],
+                          stdout=_subprocess.DEVNULL, stderr=_subprocess.DEVNULL,
+                          creationflags=flags)
+        for _ in range(50):
+            info = daemon.status()
+            if info["running"]:
+                print(theme.status("ok", "nupm daemon", "started"))
+                return 0
+            time.sleep(0.1)
+        print(theme.status("error", "nupm daemon", "failed to start"), file=sys.stderr)
+        return 1
+    print(f"nupm daemon: unknown action '{action}'", file=sys.stderr)
+    return 2
+
+
 def cmd_fun(args: argparse.Namespace) -> int:
     """Boredom relief: easter eggs, playful jabs and tiny toys."""
     import json as _json

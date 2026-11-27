@@ -53,6 +53,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         args = [*command, "-O2", "-std=c++11", f"-D{define}", "-o", str(output),
                 str(SOURCE)]
+        if sys.platform == "win32":
+            args.append("-lws2_32")
     print("+", " ".join(args), flush=True)
     subprocess.run(args, cwd=ROOT, check=True)
     print(f"accelerator: built {output}")

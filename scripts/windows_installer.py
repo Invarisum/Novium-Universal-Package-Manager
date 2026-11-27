@@ -379,6 +379,10 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
         except Exception:
             pass
 
+    # Warm the persistent server so later commands are fast immediately.
+    subprocess.run([str(bin_dir / "nupm.cmd"), "daemon", "start"],
+                   capture_output=True, text=True, timeout=20, check=False)
+
     if not quiet:
         print(f"nupm setup: installed to {install_dir}")
         print("Open a new terminal, then run these essentials:")
