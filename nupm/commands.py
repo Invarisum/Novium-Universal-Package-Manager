@@ -4145,7 +4145,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
     else:
         print("\n" + theme.header(f"Proposed actions  ({len(plan)})"))
         for action in plan:
-            steps = [step.display for step in action["steps"]]
+            steps = action["steps"]
             detail = steps[0] if steps else ""
             print(theme.status("info", f"{action['kind']} {action['label']}", detail))
     if dry_run:
