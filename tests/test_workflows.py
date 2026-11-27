@@ -64,6 +64,14 @@ class TestGithubActionsContexts(unittest.TestCase):
 
 
 class TestRunnerSelection(unittest.TestCase):
+    def test_parallel_runner_setup_documented(self):
+        root = Path(__file__).resolve().parent.parent
+        script = root / "scripts" / "setup_multiple_runners.ps1"
+        doc = root / "docs" / "CI.md"
+        assert script.is_file() and doc.is_file()
+        text = script.read_text(encoding="utf-8")
+        assert "-Count" in text and "--labels" in text and "svc.cmd install" in text
+
     def test_no_unconditional_bash_steps_on_windows_runner(self):
         import yaml
 

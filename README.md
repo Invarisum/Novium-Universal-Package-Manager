@@ -392,7 +392,8 @@ nupm i --global uv              # machine-wide launchers
 Override locations with `NOVIUM_TOOLS_DIR`. Downloads can be pinned to an exact
 SHA-256 via the engine API (`nupm.engine.install(..., sha256=...)`).
 
-For a full command reference see [COMMANDS.md](COMMANDS.md).
+For a full command reference see [COMMANDS.md](COMMANDS.md); for CI setup and
+parallel self-hosted runners see [docs/CI.md](docs/CI.md).
 
 **Install anything from a URL** using the same engine — no recipe required:
 
