@@ -4091,12 +4091,33 @@ def cmd_setup(args: argparse.Namespace) -> int:
     json_out = bool(getattr(args, "json", False))
     include_optional = bool(getattr(args, "with_optional", False))
 
-    spinner = theme.Spinner("Scanning this machine")
-    with (contextlib.nullcontext() if (json_out or dry_run) else spinner):
+    started = time.monotonic()
+    joke_index = [0]
+
+    def show_progress(done: int, total: int) -> None:
+        if json_out or dry_run or ux.flag("quiet") or not sys.stderr.isatty():
+            return
+        from . import troll
+
+        pct = int(done / total * 100) if total else 100
+        width = 20
+        filled = int(width * pct / 100)
+        bar = "#" * filled + "-" * (width - filled)
+        elapsed = max(0.1, time.monotonic() - started)
+        eta = (elapsed / done * (total - done)) if done else 0
+        joke = troll._TROLL_JOKES[joke_index[0] % len(troll._TROLL_JOKES)]
+        joke_index[0] += 1
+        sys.stderr.write(
+            f"\r  [{bar}] {pct:3d}% ({done}/{total}) ~{eta:.0f}s  {joke[:52]:<52}")
+        sys.stderr.flush()
+        if done >= total:
+            sys.stderr.write("\n")
+
+    with contextlib.nullcontext():
         result = onboard.run_setup(
             scope=scope, only=only, include_optional=include_optional,
             yes=yes, dry_run=dry_run, no_register=bool(getattr(args, "no_register", False)),
-            shells=shells, simulate_fresh=simulate_fresh,
+            shells=shells, simulate_fresh=simulate_fresh, progress=show_progress,
         )
     if json_out:
         print(_json.dumps(result, indent=2, sort_keys=True))

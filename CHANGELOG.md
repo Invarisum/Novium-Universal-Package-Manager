@@ -40,6 +40,16 @@ All notable changes to the Novium Universal Package Manager are documented here.
   `FORCE_COLOR` is set explicitly. NUPM no longer switches conhost into VT mode
   and assumes it renders — that produced raw `\\x1b[31m` text in PowerShell 5.1.
 
+### Performance & installer UX pass
+- Pre-parse typo fast path using a static command index: unknown commands now
+  resolve in ~145 ms instead of ~800+ ms (no parser/command imports on typo).
+- `nupm setup` shows a live progress bar with percentage, step count, ETA and
+  rotating jokes during installs, so it never looks stuck.
+- Windows zip extraction uses the OS `tar.exe` (faster than Python zipfile for
+  the embedded Python runtime), with a zipfile fallback.
+- Installers now keep the PowerShell window open and print the essential
+  commands (`nupm --version`, `doctor`, `i python …`, `setup --dry-run`, `help all`).
+
 ### v1.4-rc7 fixes
 - CI no longer assumes `bash` exists on the self-hosted Windows runner: the
   cache-path export, e2e cleanup check and PowerShell syntax check now use

@@ -260,7 +260,17 @@ def extract(archive: Path, destination: Path, *, kind: str = "zip") -> Path:
     if kind == "zip":
         with zipfile.ZipFile(archive) as bundle:
             members = bundle.namelist()
-            _validate_members(members, root)
+        _validate_members(members, root)
+        # Windows ships tar.exe, which extracts large embedded Python zips
+        # noticeably faster than Python's zipfile.
+        if WINDOWS and shutil.which("tar"):
+            result = subprocess.run(
+                ["tar", "-xf", str(archive), "-C", str(destination)],
+                capture_output=True, text=True, check=False,
+            )
+            if result.returncode == 0:
+                return destination
+        with zipfile.ZipFile(archive) as bundle:
             bundle.extractall(destination)
     else:
         with tarfile.open(archive, mode="r:*") as bundle:

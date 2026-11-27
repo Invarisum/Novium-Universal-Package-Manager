@@ -366,8 +366,12 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
 
     if not quiet:
         print(f"nupm setup: installed to {install_dir}")
-        print("Open a new terminal, then run: nupm --version ; novium --version")
-        print("Run `nupm setup` any time to scan and repair missing tools.")
+        print("Open a new terminal, then run these essentials:")
+        print("  nupm --version              # verify NUPM")
+        print("  nupm doctor                 # check tools, PATH and shell integration")
+        print("  nupm i python 3.13.2        # install a pinned tool")
+        print("  nupm setup --dry-run        # preview missing dependencies")
+        print("  nupm help all               # every command")
     return 0
 
 

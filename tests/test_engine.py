@@ -29,6 +29,27 @@ def test_extract_rejects_traversal(tmp_path):
         engine.extract(archive, tmp_path / "out")
 
 
+def test_extract_uses_system_tar_on_windows(tmp_path, monkeypatch):
+    archive = tmp_path / "tool.zip"
+    archive.write_bytes(b"zip")
+    out = tmp_path / "out"
+
+    def fake_which(name):
+        return "tar" if name == "tar" else None
+
+    def fake_run(argv, **kwargs):
+        (out / "python.exe").write_bytes(b"PY")
+        return type("P", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(engine, "WINDOWS", True)
+    monkeypatch.setattr(engine.shutil, "which", fake_which)
+    monkeypatch.setattr(engine.subprocess, "run", fake_run)
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("python.exe", b"PY")
+    engine.extract(archive, out)
+    assert (out / "python.exe").is_file()
+
+
 def test_extract_and_find_executables(tmp_path):
     archive = tmp_path / "tool.zip"
     with zipfile.ZipFile(archive, "w") as bundle:

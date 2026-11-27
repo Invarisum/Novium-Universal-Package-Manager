@@ -462,13 +462,17 @@ def steps_for_version(req: Requirement, platform: str, scope: str,
 
 def apply_plan(
     actions: Iterable[Action], *, yes: bool = False, scope: str = "user",
-    dry_run: bool = False, confirm: Any = None,
+    dry_run: bool = False, confirm: Any = None, progress: Any = None,
 ) -> dict[str, Any]:
     """Apply a plan. ``confirm`` defaults to :func:`nupm.ux.confirm`."""
     from . import ux  # imported lazily so onboarding works from a frozen exe
 
     ask = confirm or ux.confirm
     result: dict[str, Any] = {"applied": [], "skipped": [], "failed": [], "scope": scope}
+    planned = sum(len(action.steps) for action in actions)
+    completed = 0
+    if progress:
+        progress(0, planned)
     for action in actions:
         if action.kind == "optional" or not action.steps:
             continue
@@ -497,15 +501,24 @@ def apply_plan(
                 except Exception as exc:
                     result["failed"].append({"key": action.key, "error": str(exc)})
                     ux.warn(f"engine install failed for {step.engine_key}: {exc}")
+                completed += 1
+                if progress:
+                    progress(completed, planned)
                 continue
             if not step.command:
                 ux.note(f"  manual: {step.note}")
                 result["skipped"].append(action.key)
+                completed += 1
+                if progress:
+                    progress(completed, planned)
                 continue
             argv, needs_admin = _prepare(step, scope)
             if needs_admin:
                 ux.warn(f"elevation required for {action.label}; run as admin: {step.display}")
                 result["skipped"].append(action.key)
+                completed += 1
+                if progress:
+                    progress(completed, planned)
                 continue
             ux.note(f"  -> {shlex.join(argv)}")
             try:
@@ -513,13 +526,22 @@ def apply_plan(
             except OSError as exc:
                 result["failed"].append({"key": action.key, "error": str(exc)})
                 ux.warn(f"could not {detail}: {exc}")
+                completed += 1
+                if progress:
+                    progress(completed, planned)
                 break
             if proc.returncode != 0:
                 result["failed"].append({"key": action.key, "code": proc.returncode})
                 ux.warn(f"command failed with exit code {proc.returncode}: {step.display}")
+                completed += 1
+                if progress:
+                    progress(completed, planned)
                 break
             result["applied"].append(action.key)
             refresh_path()
+            completed += 1
+            if progress:
+                progress(completed, planned)
     return result
 
 
@@ -836,12 +858,13 @@ def run_setup(
     *, scope: str = "user", only: Iterable[str] | None = None,
     include_optional: bool = False, yes: bool = False, dry_run: bool = False,
     no_register: bool = False, shells: Iterable[str] | None = None,
-    simulate_fresh: bool = False,
+    simulate_fresh: bool = False, progress: Any = None,
 ) -> dict[str, Any]:
     found = scan(only=only, include_optional=include_optional,
                  simulate_fresh=simulate_fresh)
     plan = build_plan(found, scope=scope, include_optional=include_optional)
-    applied = apply_plan(plan, yes=yes, scope=scope, dry_run=dry_run)
+    applied = apply_plan(plan, yes=yes, scope=scope, dry_run=dry_run,
+                         progress=progress)
     registered: dict[str, Any] = {}
     if not no_register:
         registered = register(scope=scope, shells=shells, yes=yes, dry_run=dry_run)

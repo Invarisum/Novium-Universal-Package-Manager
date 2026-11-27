@@ -1339,6 +1339,54 @@ def main(argv: list[str] | None = None) -> int:
     _PARSER_ARGV = list(fast_argv)
     _PARSER_CORRECTION = None
     _PARSER_JOKE = ""
+
+    # Fast typo path: avoid building the full parser (which imports every
+    # command module) when the first non-flag token isn't a command at all.
+    from .commands_index import COMMANDS as _KNOWN_COMMANDS
+
+    suspect = ""
+    skip_value = False
+    for token in fast_argv:
+        if skip_value:
+            skip_value = False
+            continue
+        if token.startswith("-"):
+            skip_value = token == "--registry"
+            continue
+        suspect = token
+        break
+    if suspect and suspect not in _KNOWN_COMMANDS:
+        suggestion = difflib.get_close_matches(suspect, _KNOWN_COMMANDS, n=1,
+                                               cutoff=0.5)
+        guess = suggestion[0] if suggestion else ""
+        print(_render_error_line("nupm", f"unknown command '{suspect}'", suspect),
+              file=sys.stderr)
+        notes = [f"Did you mean {ux.yellow(repr(guess))}?"] if guess else []
+        for note in notes:
+            print(f"   {note}", file=sys.stderr)
+        rest = " ".join(item for item in fast_argv[1:]
+                        if not item.startswith("-") and item != suspect)
+        print(f"   {ux.cyan('Try:')} nupm {guess or 'help all'} {rest}".strip(),
+              file=sys.stderr)
+        if guess and _interactive():
+            try:
+                sys.stderr.write(theme.prompt(
+                    f"Run 'nupm {guess}' instead?", default=True))
+                sys.stderr.flush()
+                answer = sys.stdin.readline()
+                accepted = answer.strip().lower() in ("", "y", "yes") if answer else False
+            except (EOFError, KeyboardInterrupt):
+                accepted = False
+            if accepted:
+                after = fast_argv[fast_argv.index(suspect) + 1:]
+                return main([guess, *after])
+        joke = _joke_for(suspect, guess)
+        if joke:
+            from . import troll
+
+            print(troll.line(joke), file=sys.stderr)
+        raise SystemExit(2)
+
     parser = build_parser()
     try:
         args = parser.parse_args(argv)
