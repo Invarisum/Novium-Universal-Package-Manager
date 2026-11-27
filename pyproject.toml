@@ -80,4 +80,4 @@ skip_covered = true
 # Python 3.10-3.13 CI matrix; raise it as the suite grows (78% before the
 # install-engine, platform/security and command-handler coverage passes).
 fail_under = 97
-exclude_lines = ["pragma: no cover", "if TYPE_CHECKING:", "raise NotImplementedError"]
+exclude_lines = ["pragma: no cover", "if TYPE_CHECKING:", "raise NotImplementedError", "if __name__ == .__main__.:"]
