@@ -36,5 +36,22 @@ def test_daemon_start_when_running(capsys):
     assert "already running" in capsys.readouterr().out
 
 
+def test_daemon_start_spawns_server(monkeypatch, capsys):
+    statuses = [{"running": False}, {"running": True, "port": 1, "token": "x"}]
+    monkeypatch.setattr("nupm.daemon.status", lambda: statuses.pop(0))
+    monkeypatch.setattr("nupm.commands.time.sleep", lambda _n: None)
+    with mock.patch("nupm.commands.subprocess.Popen") as popen:
+        assert commands.cmd_daemon(_args("start")) == 0
+    assert popen.called
+    assert "started" in capsys.readouterr().out
+
+
+def test_daemon_start_failure(monkeypatch, capsys):
+    monkeypatch.setattr("nupm.daemon.status", lambda: {"running": False})
+    monkeypatch.setattr("nupm.commands.time.sleep", lambda _n: None)
+    with mock.patch("nupm.commands.subprocess.Popen"):
+        assert commands.cmd_daemon(_args("start")) == 1
+
+
 def test_daemon_unknown(capsys):
     assert commands.cmd_daemon(_args("bogus")) == 2

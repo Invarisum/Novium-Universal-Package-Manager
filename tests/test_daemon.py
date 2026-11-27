@@ -53,6 +53,37 @@ def test_serve_writes_state_and_exits(tmp_path, monkeypatch):
     assert not target.exists()  # state written then cleaned up on exit
 
 
+def test_handle_rejects_bad_magic_and_token():
+    left, right = socket.socketpair()
+    left.sendall(b"BAD!" + b"\x00\x00\x00\x00")
+    daemon.handle(right, "secret")
+    left.close()
+
+    left, right = socket.socketpair()
+    payload = daemon.MAGIC + (4).to_bytes(4, "little") + b"wrong"
+    left.sendall(payload)
+    daemon.handle(right, "secret")
+    left.close()
+
+
+def test_handle_survives_command_error(monkeypatch):
+    import nupm.cli
+
+    def boom(_argv):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(nupm.cli, "main", boom)
+    left, right = socket.socketpair()
+    payload = daemon.MAGIC + (6).to_bytes(4, "little") + b"secret"
+    payload += (1).to_bytes(4, "little")
+    payload += (1).to_bytes(4, "little") + b"x"
+    left.sendall(payload)
+    daemon.handle(right, "secret")
+    header = left.recv(8)
+    assert int.from_bytes(header[:4], "little", signed=True) == 1
+    left.close()
+
+
 def test_handle_runs_command_over_socket(monkeypatch):
     left, right = socket.socketpair()
     token = "secret"
