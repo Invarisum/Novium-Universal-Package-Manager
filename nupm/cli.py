@@ -1356,9 +1356,9 @@ def main(argv: list[str] | None = None) -> int:
         suspect = token
         break
     if suspect and suspect not in _KNOWN_COMMANDS:
-        suggestion = difflib.get_close_matches(suspect, _KNOWN_COMMANDS, n=1,
-                                               cutoff=0.5)
-        guess = suggestion[0] if suggestion else ""
+        fast_matches = difflib.get_close_matches(suspect, _KNOWN_COMMANDS, n=1,
+                                                 cutoff=0.5)
+        guess = fast_matches[0] if fast_matches else ""
         print(_render_error_line("nupm", f"unknown command '{suspect}'", suspect),
               file=sys.stderr)
         notes = [f"Did you mean {ux.yellow(repr(guess))}?"] if guess else []

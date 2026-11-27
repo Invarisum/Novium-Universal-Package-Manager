@@ -23,6 +23,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parent.parent
 APP_NAME = "Novium"
 PKG_DIR = "NUPM"
 BIN_DIR = "bin"
@@ -280,6 +281,9 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
     python_exe = provision_python(install_dir, quiet)
     shutil.copytree(payload, install_dir, dirs_exist_ok=True)
     bin_dir.mkdir(parents=True, exist_ok=True)
+    built_fast = ROOT / "dist" / "windows" / "nupm-fast.exe"
+    if built_fast.is_file():
+        shutil.copy2(built_fast, bin_dir / "nupm-fast.exe")
 
     for name, entry in (("nupm", "novium-upm.py"), ("novium", "novium.py")):
         source = root / "bin" / f"{name}.exe"
@@ -297,7 +301,18 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
             if python_exe:
                 # Absolute path from a bundled/provisioned interpreter: never
                 # rely on a bare `python` being on PATH later.
-                cmd = (f'@echo off\r\n"{python_exe}" "{script}" %*\r\n'
+                fast = bin_dir / "nupm-fast.exe"
+                fast_block = ""
+                if fast.is_file():
+                    fast_block = (
+                        'if exist "%~dp0nupm-fast.exe" (\r\n'
+                        '  "%~dp0nupm-fast.exe" %*\r\n'
+                        '  if errorlevel 3 goto python\r\n'
+                        '  exit /b %ERRORLEVEL%\r\n'
+                        ')\r\n'
+                    )
+                cmd = ('@echo off\r\n' + fast_block + ':python\r\n'
+                       f'"{python_exe}" "{script}" %*\r\n'
                        'exit /b %ERRORLEVEL%\r\n')
                 ps = (f'& "{python_exe}" "{script}" @args\r\n'
                       'exit $LASTEXITCODE\r\n')

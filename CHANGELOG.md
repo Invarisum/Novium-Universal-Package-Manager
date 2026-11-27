@@ -40,6 +40,13 @@ All notable changes to the Novium Universal Package Manager are documented here.
   `FORCE_COLOR` is set explicitly. NUPM no longer switches conhost into VT mode
   and assumes it renders — that produced raw `\\x1b[31m` text in PowerShell 5.1.
 
+### Native fast path and deeper perf (this pass)
+- Optional C++ helper (`cpp/fastcli.cpp`, built by `scripts/build_accelerator.py`)
+  handles `--version` and typo correction before Python starts; launchers fall
+  through to Python with exit code 3 for everything else. CI builds and ships
+  `nupm-fast.exe` when a compiler is available; without it, nothing changes.
+- Static command index makes in-Python typo correction ~145 ms.
+
 ### Performance & installer UX pass
 - Pre-parse typo fast path using a static command index: unknown commands now
   resolve in ~145 ms instead of ~800+ ms (no parser/command imports on typo).

@@ -72,6 +72,10 @@ jobs:
         env:
           NOVIUM_BUILD_CACHE: "1"
 
+      - name: Build optional native fast-path helper
+        shell: powershell
+        run: python scripts/build_accelerator.py
+
       - name: Install WiX Toolset (per-user, no SDK/admin)
         shell: powershell
         run: ./scripts/install_wix.ps1

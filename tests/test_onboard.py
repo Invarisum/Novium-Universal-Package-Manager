@@ -208,6 +208,16 @@ def test_prepare_elevation(monkeypatch):
     assert onboard._prepare(step, "global") == (step.command, False)
 
 
+def test_apply_plan_reports_progress(monkeypatch):
+    step = onboard.InstallStep(("winget", "install", "Git.Git"))
+    action = onboard.Action("git", "git", "install", "missing", "present", "why", (step,))
+    monkeypatch.setattr(onboard.subprocess, "run",
+                        lambda *a, **kw: _Proc())
+    seen = []
+    onboard.apply_plan([action], yes=True, progress=lambda d, t: seen.append((d, t)))
+    assert (0, 1) in seen and (1, 1) in seen
+
+
 def test_apply_plan_runs_approved_step_and_reports_failure(monkeypatch):
     step = onboard.InstallStep(("winget", "install", "Git.Git"))
     action = onboard.Action("git", "git", "install", "missing", "present", "why", (step,))
