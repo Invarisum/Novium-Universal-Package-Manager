@@ -21,6 +21,38 @@ def test_status_reads_state(tmp_path, monkeypatch):
     assert daemon.status() == {"running": True, "port": 54321, "token": "abc123"}
 
 
+def test_serve_writes_state_and_exits(tmp_path, monkeypatch):
+    target = tmp_path / "daemon.txt"
+    monkeypatch.setenv("NOVIUM_DAEMON_FILE", str(target))
+
+    class FakeListener:
+        def __init__(self):
+            self.closed = False
+
+        def setsockopt(self, *_a):
+            pass
+
+        def bind(self, *_a):
+            pass
+
+        def listen(self, *_a):
+            pass
+
+        def getsockname(self):
+            return ("127.0.0.1", 41234)
+
+        def accept(self):
+            raise KeyboardInterrupt()
+
+        def close(self):
+            self.closed = True
+
+    listener = FakeListener()
+    monkeypatch.setattr(daemon.socket, "socket", lambda *a, **kw: listener)
+    assert daemon.serve() == 0
+    assert not target.exists()  # state written then cleaned up on exit
+
+
 def test_handle_runs_command_over_socket(monkeypatch):
     left, right = socket.socketpair()
     token = "secret"

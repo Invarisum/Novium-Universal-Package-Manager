@@ -65,6 +65,19 @@ def main(argv: list[str] | None = None) -> int:
     _pyinstaller(*common, "--name", "nupm", "novium-upm.py")
     _pyinstaller(*common, "--name", "novium", "novium.py")
 
+    # The native fast client is part of the installer package, not an option.
+    # Python stays as the fallback for commands the helper doesn't handle.
+    from scripts import build_accelerator
+
+    if build_accelerator.main([]) != 0:
+        print("Build failed: native fast helper could not be built.", file=sys.stderr)
+        return 1
+    fast_exe = DIST / "nupm-fast.exe"
+    if not fast_exe.is_file():
+        print("Build failed: nupm-fast.exe missing after accelerator build.",
+              file=sys.stderr)
+        return 1
+
     payload = [
         "--add-data", f"{ROOT / 'nupm'};payload/nupm",
         "--add-data", f"{ROOT / 'novium.py'};payload",
@@ -72,6 +85,7 @@ def main(argv: list[str] | None = None) -> int:
         "--add-data", f"{ROOT / 'pyproject.toml'};payload",
         "--add-data", f"{DIST / 'nupm.exe'};bin",
         "--add-data", f"{DIST / 'novium.exe'};bin",
+        "--add-data", f"{fast_exe};bin",
     ]
     # Optional fully-offline Python: point NOVIUM_PYTHON_DIR at an extracted
     # embeddable runtime and it is embedded in the setup EXE. Without it, the

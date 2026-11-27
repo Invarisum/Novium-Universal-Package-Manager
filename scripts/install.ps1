@@ -334,6 +334,15 @@ function Fetch-Frozen {
         }
         if (-not (Test-Path -LiteralPath $target)) { return $false }
     }
+    # The native fast client is bundled in releases; if a tag predates it,
+    # Python remains the fallback.
+    try {
+        $fast = Join-Path $installDir 'nupm-fast.exe'
+        Invoke-WebRequest -Uri "$base/nupm-fast.exe" -OutFile $fast -TimeoutSec 60 `
+            -ErrorAction Stop -UseBasicParsing
+    } catch {
+        Write-Warning "nupm: native fast client unavailable; using Python fallback."
+    }
     Write-Host "nupm: downloaded self-contained executables -> $installDir"
     return $true
 }
@@ -345,13 +354,24 @@ function Write-Launchers {
     param([string]$Name, [string]$EntryPath, [string]$ExePath = "")
 
     if ($ExePath) {
+        $fastPrefix = ""
+        if (Test-Path -LiteralPath (Join-Path $binDir "nupm-fast.exe")) {
+            $fastPrefix = @"
+if exist "%~dp0nupm-fast.exe" (
+  "%~dp0nupm-fast.exe" %*
+  if errorlevel 3 goto python
+  exit /b %ERRORLEVEL%
+)
+:python
+"@
+        }
         $psShim = @"
 & "$ExePath" @args
 exit `$LASTEXITCODE
 "@
         $cmdShim = @"
 @echo off
-"$ExePath" %*
+$fastPrefix"$ExePath" %*
 exit /b %ERRORLEVEL%
 "@
     } else {
@@ -382,6 +402,10 @@ function Create-Shim {
         $noviumExe = Join-Path $binDir "novium.exe"
         Copy-Item -LiteralPath (Join-Path $installDir "nupm.exe") -Destination $nupmExe -Force
         Copy-Item -LiteralPath (Join-Path $installDir "novium.exe") -Destination $noviumExe -Force
+        $fastSrc = Join-Path $installDir "nupm-fast.exe"
+        if (Test-Path -LiteralPath $fastSrc) {
+            Copy-Item -LiteralPath $fastSrc -Destination (Join-Path $binDir "nupm-fast.exe") -Force
+        }
         Write-Launchers -Name "nupm"       -EntryPath "" -ExePath $nupmExe
         Write-Launchers -Name "novium"     -EntryPath "" -ExePath $noviumExe
         Write-Launchers -Name "novium-upm" -EntryPath "" -ExePath $nupmExe

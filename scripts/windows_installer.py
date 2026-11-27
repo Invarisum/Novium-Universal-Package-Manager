@@ -281,9 +281,13 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
     python_exe = provision_python(install_dir, quiet)
     shutil.copytree(payload, install_dir, dirs_exist_ok=True)
     bin_dir.mkdir(parents=True, exist_ok=True)
+    # The fast client is bundled inside nupm-setup.exe; a locally built copy is
+    # only a development fallback.
+    bundled_fast = root / "bin" / "nupm-fast.exe"
     built_fast = ROOT / "dist" / "windows" / "nupm-fast.exe"
-    if built_fast.is_file():
-        shutil.copy2(built_fast, bin_dir / "nupm-fast.exe")
+    fast_source = bundled_fast if bundled_fast.is_file() else built_fast
+    if fast_source.is_file():
+        shutil.copy2(fast_source, bin_dir / "nupm-fast.exe")
 
     for name, entry in (("nupm", "novium-upm.py"), ("novium", "novium.py")):
         source = root / "bin" / f"{name}.exe"
