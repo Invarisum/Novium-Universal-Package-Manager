@@ -55,6 +55,28 @@ def test_state_path_override(tmp_path, monkeypatch):
     assert daemon.stop() is False
 
 
+def test_state_path_default(monkeypatch):
+    monkeypatch.delenv("NOVIUM_DAEMON_FILE", raising=False)
+    assert daemon.state_path().name == "novium-daemon.txt"
+
+
+def test_handle_catches_system_exit(monkeypatch):
+    import nupm.cli
+
+    def exiting(_argv):
+        raise SystemExit(7)
+
+    monkeypatch.setattr(nupm.cli, "main", exiting)
+    left, right = socket.socketpair()
+    payload = daemon.MAGIC + (6).to_bytes(4, "little") + b"secret"
+    payload += (1).to_bytes(4, "little")
+    payload += (1).to_bytes(4, "little") + b"x"
+    left.sendall(payload)
+    daemon.handle(right, "secret")
+    assert int.from_bytes(left.recv(4), "little", signed=True) == 7
+    left.close()
+
+
 def test_status_ignores_malformed_state(tmp_path, monkeypatch):
     target = tmp_path / "daemon.txt"
     target.write_text("not-a-port\n", encoding="ascii")
@@ -90,12 +112,17 @@ def test_serve_writes_state_and_exits(tmp_path, monkeypatch):
             return ("127.0.0.1", 41234)
 
         def accept(self):
+            if not hasattr(self, "served"):
+                self.served = True
+                return prepared_server, ("127.0.0.1", 1234)
             raise KeyboardInterrupt()
 
         def close(self):
             self.closed = True
 
     listener = FakeListener()
+    prepared_client, prepared_server = socket.socketpair()
+    prepared_client.close()
     monkeypatch.setattr(daemon.socket, "socket", lambda *a, **kw: listener)
     assert daemon.serve() == 0
     assert not target.exists()  # state written then cleaned up on exit

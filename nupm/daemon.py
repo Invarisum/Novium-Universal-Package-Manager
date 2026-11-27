@@ -36,10 +36,6 @@ def _read_exact(conn: socket.socket, size: int) -> bytes:
     return b"".join(chunks)
 
 
-def _send(conn: socket.socket, payload: bytes) -> None:
-    conn.sendall(len(payload).to_bytes(4, "little") + payload)
-
-
 def handle(conn: socket.socket, token: str) -> None:
     try:
         if _read_exact(conn, 4) != MAGIC:
