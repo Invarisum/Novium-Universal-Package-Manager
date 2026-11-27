@@ -6,12 +6,60 @@ import socket
 from nupm import daemon
 
 
+def test_read_exact_raises_on_disconnect():
+    left, right = socket.socketpair()
+    left.close()
+    try:
+        daemon._read_exact(right, 4)
+    except ConnectionError:
+        pass
+    else:
+        raise AssertionError("expected ConnectionError")
+    right.close()
+
+
+def test_stop_sends_magic(monkeypatch):
+    monkeypatch.setattr(daemon, "status", lambda: {"running": True, "port": 12345})
+    sent = []
+
+    class FakeConn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return None
+
+        def sendall(self, data):
+            sent.append(data)
+
+    monkeypatch.setattr(daemon.socket, "create_connection", lambda *a, **kw: FakeConn())
+    assert daemon.stop() is True
+    assert sent == [daemon.MAGIC]
+
+
+def test_stop_handles_connection_error(monkeypatch):
+    monkeypatch.setattr(daemon, "status", lambda: {"running": True, "port": 12345})
+
+    def fail(*_a, **_kw):
+        raise OSError("offline")
+
+    monkeypatch.setattr(daemon.socket, "create_connection", fail)
+    assert daemon.stop() is False
+
+
 def test_state_path_override(tmp_path, monkeypatch):
     target = tmp_path / "daemon.txt"
     monkeypatch.setenv("NOVIUM_DAEMON_FILE", str(target))
     assert daemon.state_path() == target
     assert daemon.status() == {"running": False}
     assert daemon.stop() is False
+
+
+def test_status_ignores_malformed_state(tmp_path, monkeypatch):
+    target = tmp_path / "daemon.txt"
+    target.write_text("not-a-port\n", encoding="ascii")
+    monkeypatch.setenv("NOVIUM_DAEMON_FILE", str(target))
+    assert daemon.status() == {"running": False}
 
 
 def test_status_reads_state(tmp_path, monkeypatch):
