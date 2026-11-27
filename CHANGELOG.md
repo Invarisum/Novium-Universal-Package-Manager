@@ -2,7 +2,7 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
-## [1.4.0rc6] — v1.4-rc6 — Pure compatibility, fast startup, clear errors
+## [1.4.0rc7] — v1.4-rc7 — Pure compatibility, fast startup, clear errors
 
 ### Download-page discovery and command reference (latest pass)
 - `nupm i --from-page URL` fetches a download/release page, parses its links,
@@ -39,6 +39,11 @@ All notable changes to the Novium Universal Package Manager are documented here.
   terminal processing enabled (Windows Terminal, VS Code, PowerShell 7) or when
   `FORCE_COLOR` is set explicitly. NUPM no longer switches conhost into VT mode
   and assumes it renders — that produced raw `\\x1b[31m` text in PowerShell 5.1.
+
+### v1.4-rc7 fixes
+- CI no longer assumes `bash` exists on the self-hosted Windows runner: the
+  cache-path export, e2e cleanup check and PowerShell syntax check now use
+  PowerShell; the POSIX `bash -n` check is skipped on Windows.
 
 ### v1.4-rc6 fixes
 - Python installs no longer 404 when a patch version isn't published: NUPM

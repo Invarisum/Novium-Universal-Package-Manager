@@ -60,10 +60,21 @@ class TestGithubActionsContexts(unittest.TestCase):
         header = text.split("jobs:", 1)[0]
         self.assertNotIn("runner.", header)
         self.assertIn("RUNNER_TEMP_DIR: ${{ runner.temp }}", text)
-        self.assertIn('>> "$GITHUB_ENV"', text)
+        self.assertIn(">> $env:GITHUB_ENV", text)
 
 
 class TestRunnerSelection(unittest.TestCase):
+    def test_no_unconditional_bash_steps_on_windows_runner(self):
+        import yaml
+
+        root = Path(__file__).resolve().parent.parent / ".github" / "workflows"
+        for name in ("ci.yml", "release.yml"):
+            data = yaml.safe_load((root / name).read_text(encoding="utf-8"))
+            for job in data["jobs"].values():
+                for step in job.get("steps", []):
+                    if step.get("shell") == "bash":
+                        assert "if" in step, f"unconditional bash step in {name}"
+
     def test_both_workflows_use_self_hosted_runner(self):
         root = Path(__file__).resolve().parent.parent / ".github" / "workflows"
         for name in ("ci.yml", "release.yml"):

@@ -8,7 +8,7 @@
 # Install pixi: https://pixi.sh  (pixi install && pixi run test)
 [project]
 name = "novium-upm"
-version = "1.4.0rc6"
+version = "1.4.0rc7"
 description = "Novium Universal Package Manager — unified package, dependency and asset manager for the Novium stack"
 channels = ["conda-forge"]
 platforms = ["win-64", "linux-64", "osx-64", "osx-arm64"]

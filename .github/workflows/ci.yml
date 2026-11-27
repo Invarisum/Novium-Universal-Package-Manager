@@ -27,10 +27,12 @@ jobs:
       # `runner` is not available in workflow-level `env`, so derive the cache
       # path in a step and export it for all following steps.
       - name: Configure NUPM cache path
-        shell: bash
+        shell: powershell
         env:
           RUNNER_TEMP_DIR: ${{ runner.temp }}
-        run: echo "NOVIUM_CACHE_DIR=${RUNNER_TEMP_DIR}/novium-cache" >> "$GITHUB_ENV"
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP_DIR 'novium-cache'
+          "NOVIUM_CACHE_DIR=$dir" >> $env:GITHUB_ENV
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v6
@@ -66,7 +68,9 @@ jobs:
       - name: Validate pre-commit config
         run: pre-commit validate-config .pre-commit-config.yaml
 
+      # The self-hosted runner has no bash; validate on POSIX runners only.
       - name: Validate POSIX installer syntax
+        if: runner.os != 'Windows'
         shell: bash
         run: bash -n scripts/install.sh
 
@@ -98,11 +102,9 @@ jobs:
       - name: Bundled offline registry
         run: python novium-upm.py --registry registry search
 
-      # `test` is not a PowerShell command, so this check used to fail on the
-      # windows-latest leg of the matrix. Force bash on every runner.
       - name: Verify e2e artifacts cleaned up
-        shell: bash
+        shell: powershell
         run: |
-          if [ -d "${NOVIUM_CACHE_DIR}" ]; then
-            echo "nupm: cache dir still present after e2e tests: ${NOVIUM_CACHE_DIR}"
-          fi
+          if (Test-Path -LiteralPath $env:NOVIUM_CACHE_DIR) {
+            Write-Host "nupm: cache dir still present after e2e tests: $env:NOVIUM_CACHE_DIR"
+          }
