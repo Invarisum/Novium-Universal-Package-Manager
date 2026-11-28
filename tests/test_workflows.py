@@ -105,11 +105,11 @@ class TestReleaseWorkflow(unittest.TestCase):
         release = (root / "release.yml").read_text(encoding="utf-8")
         assert "concurrency:" in release
         assert "cancel-in-progress: true" in release
-        assert "actions/upload-artifact@v5" in release
-        assert "actions/download-artifact@v5" in release
+        assert "actions/cache@v5" in release
+        assert "softprops/action-gh-release@v2" in release
         assert "id: pycheck" in release
         assert "actions/cache@v5" in release
-        assert "nupm-python-" in release
+        assert "python-runtime" in release
         assert "--cache" in release
 
     def test_node24_env_and_artifact_timeouts(self):
@@ -120,14 +120,13 @@ class TestReleaseWorkflow(unittest.TestCase):
             data = yaml.safe_load((root / name).read_text(encoding="utf-8"))
             assert data["env"]["FORCE_JAVASCRIPT_ACTIONS_TO_NODE24"] is True
         data = yaml.safe_load((root / "release.yml").read_text(encoding="utf-8"))
-        assert data["jobs"]["build-unix"]["timeout-minutes"] >= 60
-        assert data["jobs"]["build-windows"]["timeout-minutes"] >= 60
-        for job in ("build-windows", "build-unix"):
-            steps = data["jobs"][job]["steps"]
-            uploads = [s for s in steps if str(s.get("uses", "")).startswith(
-                "actions/upload-artifact")]
-            assert uploads and all(s["with"].get("compression-level") == 9
-                                   for s in uploads)
+        assert set(data["jobs"]) == {"release"}  # one job: no artifact transfers
+        assert data["jobs"]["release"]["timeout-minutes"] >= 120
+        steps = data["jobs"]["release"]["steps"]
+        cache = [s for s in steps if "actions/cache@" in str(s.get("uses", ""))]
+        assert cache and "dist/windows" in cache[0]["with"]["path"]
+        uploads = [s for s in steps if "actions/upload-artifact@" in str(s.get("uses", ""))]
+        assert not uploads  # release uploads files directly from the workspace
 
     def test_release_job_timeout_allows_slow_artifacts(self):
         import yaml

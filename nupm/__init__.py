@@ -13,7 +13,7 @@ A unified, multi-domain package manager engineered for the entire Novium softwar
 
 import os
 
-_FALLBACK_VERSION = "1.4.0rc8"
+_FALLBACK_VERSION = "1.4.0rc9"
 
 
 def _source_version() -> str:

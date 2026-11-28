@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "novium-upm"
-version = "1.4.0rc8"
+version = "1.4.0rc9"
 description = "Novium Universal Package Manager v1.4 (wip.1) for the entire Novium software stack"
 readme = "README.md"
 requires-python = ">=3.10"

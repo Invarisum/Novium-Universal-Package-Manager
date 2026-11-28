@@ -1,7 +1,6 @@
 name: Release
 
-# Force-pushing the same tag retriggers this workflow. Keep only the newest
-# run so older jobs don't sit in the self-hosted runner's queue.
+# Force-pushing the same tag retriggers this workflow. Keep only the newest run.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: true
@@ -10,139 +9,19 @@ on:
   push:
     tags: [ "v*" ]
 
-# Opt into Node 24 explicitly so GitHub stops warning about actions that still
-# declare Node 20 internally.
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
+# One job builds everything in the same workspace. Separate jobs would upload
+# and download ~GB artifacts across a slow self-hosted network (the old 2h
+# builds). Cached outputs make unchanged rebuilds nearly instant.
 jobs:
-  build-windows:
-    runs-on: self-hosted
-    # Action downloads on a slow self-hosted network can retry several times.
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v5
-
-      # Avoid the flaky codeload download when the self-hosted runner already
-      # has a suitable Python. This also removes a Node-version warning.
-      - name: Check for system Python
-        id: pycheck
-        shell: powershell
-        run: |
-          $needed = "1"
-          if (Get-Command python -ErrorAction SilentlyContinue) {
-            & python -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
-            if ($LASTEXITCODE -eq 0) { $needed = "0" }
-          }
-          "needed=$needed" >> $env:GITHUB_OUTPUT
-
-      - name: Set up Python
-        if: steps.pycheck.outputs.needed == '1'
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
-          cache: pip
-          cache-dependency-path: pyproject.toml
-
-      - name: Install PyInstaller and package metadata
-        # PyInstaller's --copy-metadata novium-upm needs the distribution
-        # installed; without it the build exits 1.
-        run: |
-          python -m pip install --upgrade pip pyinstaller
-          python -m pip install -e . --no-deps
-
-      - name: Cache embedded Python runtime
-        id: python-cache
-        uses: actions/cache@v5
-        with:
-          path: .cache/python-runtime
-          key: nupm-python-${{ runner.os }}-${{ env.NOVIUM_PYTHON_VERSION || '3.12.9' }}
-
-      - name: Fetch embeddable Python for bundling
-        shell: powershell
-        run: |
-          $version = if ($env:NOVIUM_PYTHON_VERSION) { $env:NOVIUM_PYTHON_VERSION } else { '3.12.9' }
-          $url = "https://www.python.org/ftp/python/$version/python-$version-embed-amd64.zip"
-          $dir = Join-Path (Get-Location) '.cache\python-runtime'
-          if (-not (Test-Path (Join-Path $dir 'python.exe'))) {
-            New-Item -ItemType Directory -Force -Path $dir | Out-Null
-            $zip = Join-Path (Get-Location) '.cache\python-embed.zip'
-            Invoke-WebRequest -Uri $url -OutFile $zip -TimeoutSec 300
-            Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
-          }
-          "NOVIUM_PYTHON_DIR=$dir" >> $env:GITHUB_ENV
-
-      - name: Build Windows EXEs
-        run: python scripts/build_windows_installer.py --cache
-        env:
-          NOVIUM_BUILD_CACHE: "1"
-
-      - name: Install WiX Toolset (per-user, no SDK/admin)
-        shell: powershell
-        run: ./scripts/install_wix.ps1
-
-      - name: Build Windows MSI
-        shell: powershell
-        run: python scripts/build_windows_msi.py
-
-      - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v5
-        with:
-          name: windows-installers
-          path: |
-            dist/windows/*.exe
-            dist/windows/*.msi
-          if-no-files-found: error
-          compression-level: 9
-          retention-days: 1
-
-  build-unix:
-    runs-on: self-hosted
-    # Artifact upload on the self-hosted network can be very slow.
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v5
-      - name: Check for system Python
-        id: pycheck
-        shell: powershell
-        run: |
-          $needed = "1"
-          if (Get-Command python -ErrorAction SilentlyContinue) {
-            & python -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
-            if ($LASTEXITCODE -eq 0) { $needed = "0" }
-          }
-          "needed=$needed" >> $env:GITHUB_OUTPUT
-      - name: Set up Python
-        if: steps.pycheck.outputs.needed == '1'
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - name: Build portable Unix packages
-        run: python scripts/build_linux_packages.py
-      - name: Upload Unix artifacts
-        uses: actions/upload-artifact@v5
-        with:
-          name: unix-packages
-          path: dist/unix/*
-          if-no-files-found: error
-          compression-level: 9
-          retention-days: 1
-
   release:
-    needs: [build-windows, build-unix]
     runs-on: self-hosted
-    # Self-hosted runners can have very slow artifact downloads; 15m was not
-    # enough for the ~12 MB compressed installer artifact.
-    timeout-minutes: 90
-    permissions:
-      contents: write
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5
 
-      # Avoid the flaky codeload download when the self-hosted runner already
-      # has a suitable Python. This also removes a Node-version warning.
       - name: Check for system Python
         id: pycheck
         shell: powershell
@@ -169,20 +48,71 @@ jobs:
           $pyVersion = (python -c "import tomllib, pathlib; print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version'])").Trim()
           python scripts/check_release_version.py ${{ github.ref_name }} $pyVersion
 
-      - name: Download Windows installers
-        uses: actions/download-artifact@v5
+      - name: Cache built artifacts
+        id: build-cache
+        uses: actions/cache@v5
         with:
-          name: windows-installers
-          path: dist/windows
+          path: |
+            dist/windows
+            dist/unix
+            .cache/python-runtime
+          key: nupm-build-${{ runner.os }}-${{ hashFiles('nupm/**', 'novium.py', 'novium-upm.py', 'pyproject.toml', 'cpp/**', 'scripts/build_*.py', 'scripts/windows_installer.py') }}
 
-      - name: Download Unix packages
-        uses: actions/download-artifact@v5
-        with:
-          name: unix-packages
-          path: dist/unix
+      - name: Install build dependencies
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        shell: powershell
+        run: |
+          python -m pip install --upgrade pip pyinstaller
+          python -m pip install -e . --no-deps
 
-      # One release action with all assets: repeated invocations used to
-      # overwrite the generated release notes/body.
+      - name: Fetch embeddable Python for bundling
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        shell: powershell
+        run: |
+          $version = if ($env:NOVIUM_PYTHON_VERSION) { $env:NOVIUM_PYTHON_VERSION } else { '3.12.9' }
+          $url = "https://www.python.org/ftp/python/$version/python-$version-embed-amd64.zip"
+          $dir = Join-Path (Get-Location) '.cache\python-runtime'
+          if (-not (Test-Path (Join-Path $dir 'python.exe'))) {
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            $zip = Join-Path (Get-Location) '.cache\python-embed.zip'
+            Invoke-WebRequest -Uri $url -OutFile $zip -TimeoutSec 300
+            Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+          }
+          "NOVIUM_PYTHON_DIR=$dir" >> $env:GITHUB_ENV
+
+      - name: Build Windows EXEs (includes native fast client)
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        shell: powershell
+        run: python scripts/build_windows_installer.py --cache
+        env:
+          NOVIUM_BUILD_CACHE: "1"
+
+      - name: Install WiX Toolset
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        shell: powershell
+        run: ./scripts/install_wix.ps1
+
+      - name: Build Windows MSI
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        shell: powershell
+        run: python scripts/build_windows_msi.py
+
+      - name: Build portable Unix packages
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        shell: powershell
+        run: python scripts/build_linux_packages.py
+
+      - name: Verify artifacts exist
+        shell: powershell
+        run: |
+          $required = @(
+            'dist/windows/nupm.exe', 'dist/windows/novium.exe',
+            'dist/windows/nupm-setup.exe', 'dist/windows/nupm-fast.exe'
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path -LiteralPath $file)) { throw "missing artifact: $file" }
+          }
+
       - name: Create GitHub release and upload installers
         uses: softprops/action-gh-release@v2
         with:
@@ -198,5 +128,6 @@ jobs:
             dist/windows/nupm.exe
             dist/windows/novium.exe
             dist/windows/nupm-setup.exe
+            dist/windows/nupm-fast.exe
             dist/windows/nupm-*.msi
             dist/unix/*
