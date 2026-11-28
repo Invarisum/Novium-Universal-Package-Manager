@@ -38,6 +38,11 @@ def test_main_writes_github_output(tmp_path, monkeypatch):
     assert "version=1.4.0rc2" in content
 
 
+def test_main_rejects_unparseable_tag():
+    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+        assert crv.main(["not-a-version", "1.4.0rc11"]) == 2
+
+
 def test_main_rejects_mismatch():
     with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
         assert crv.main(["v1.5-rc2", "1.4.0rc2"]) == 1

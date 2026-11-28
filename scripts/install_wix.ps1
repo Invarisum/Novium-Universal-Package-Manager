@@ -14,7 +14,21 @@ $zip = Join-Path $env:TEMP "wix-$Version.zip"
 $stage = Join-Path $env:TEMP "wix-$Version-extract"
 
 Write-Host "nupm: downloading WiX $Version ..."
-Invoke-WebRequest -Uri $url -OutFile $tmp -UseBasicParsing -TimeoutSec 300
+$downloaded = $false
+foreach ($attempt in 1..3) {
+    try {
+        Invoke-WebRequest -Uri $url -OutFile $tmp -UseBasicParsing -TimeoutSec 300 -ErrorAction Stop
+        if ((Test-Path $tmp) -and ((Get-Item $tmp).Length -gt 0)) { $downloaded = $true }
+    } catch {
+        if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
+            & curl.exe -fL --max-time 300 -o $tmp $url 2>$null
+            if ((Test-Path $tmp) -and ((Get-Item $tmp).Length -gt 0)) { $downloaded = $true }
+        }
+    }
+    if ($downloaded) { break }
+    Start-Sleep -Seconds (5 * $attempt)
+}
+if (-not $downloaded) { throw "nupm: could not download WiX $Version from $url" }
 Copy-Item $tmp $zip -Force
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 Expand-Archive -Path $zip -DestinationPath $stage -Force

@@ -112,6 +112,8 @@ class TestReleaseWorkflow(unittest.TestCase):
         assert "python-runtime" in release
         assert "--cache" in release
         assert "ilammy/msvc-dev-cmd@v1" in release
+        wix = (root.parent.parent / "scripts" / "install_wix.ps1").read_text(encoding="utf-8")
+        assert "curl.exe" in wix and "foreach ($attempt in 1..3)" in wix
         assert "NOVIUM_PYTHON_URL" in release
         assert "curl.exe" in release
         assert "could not fetch embeddable Python" in release

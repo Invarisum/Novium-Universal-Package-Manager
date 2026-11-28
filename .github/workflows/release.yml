@@ -119,7 +119,7 @@ jobs:
       - name: Install WiX Toolset
         if: steps.build-cache.outputs.cache-hit != 'true'
         shell: powershell
-        run: ./scripts/install_wix.ps1
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install_wix.ps1
 
       - name: Build Windows MSI
         if: steps.build-cache.outputs.cache-hit != 'true'

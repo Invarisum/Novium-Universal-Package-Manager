@@ -32,7 +32,12 @@ def main(argv: list[str] | None = None) -> int:
         print("usage: check_release_version.py TAG PYPROJECT_VERSION", file=sys.stderr)
         return 2
     tag, py_version = args
-    if canonical(tag) != canonical(py_version):
+    try:
+        tag_key, py_key = canonical(tag), canonical(py_version)
+    except ValueError as exc:
+        print(f"nupm: {exc}", file=sys.stderr)
+        return 2
+    if tag_key != py_key:
         print(f"tag {tag} does not match pyproject version {py_version}", file=sys.stderr)
         return 1
     output = os.environ.get("GITHUB_OUTPUT", "")
