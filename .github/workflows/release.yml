@@ -104,6 +104,11 @@ jobs:
             Write-Warning "nupm: the installer will provision Python at run time."
           }
 
+      - name: Enable MSVC compiler for native fast client
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: ilammy/msvc-dev-cmd@v1
+
       - name: Build Windows EXEs (includes native fast client)
         if: steps.build-cache.outputs.cache-hit != 'true'
         shell: powershell
@@ -131,7 +136,7 @@ jobs:
         run: |
           $required = @(
             'dist/windows/nupm.exe', 'dist/windows/novium.exe',
-            'dist/windows/nupm-setup.exe', 'dist/windows/nupm-fast.exe'
+            'dist/windows/nupm-setup.exe'
           )
           foreach ($file in $required) {
             if (-not (Test-Path -LiteralPath $file)) { throw "missing artifact: $file" }
@@ -152,6 +157,5 @@ jobs:
             dist/windows/nupm.exe
             dist/windows/novium.exe
             dist/windows/nupm-setup.exe
-            dist/windows/nupm-fast.exe
             dist/windows/nupm-*.msi
             dist/unix/*

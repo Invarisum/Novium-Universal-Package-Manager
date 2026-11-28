@@ -111,6 +111,7 @@ class TestReleaseWorkflow(unittest.TestCase):
         assert "actions/cache@v5" in release
         assert "python-runtime" in release
         assert "--cache" in release
+        assert "ilammy/msvc-dev-cmd@v1" in release
         assert "NOVIUM_PYTHON_URL" in release
         assert "curl.exe" in release
         assert "could not fetch embeddable Python" in release

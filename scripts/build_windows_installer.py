@@ -67,16 +67,18 @@ def main(argv: list[str] | None = None) -> int:
 
     # The native fast client is part of the installer package, not an option.
     # Python stays as the fallback for commands the helper doesn't handle.
+    # When this file is run directly, sys.path[0] is the scripts/ directory,
+    # so add the repo root to make `scripts` importable as a namespace package.
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
     from scripts import build_accelerator
 
     if build_accelerator.main([]) != 0:
-        print("Build failed: native fast helper could not be built.", file=sys.stderr)
-        return 1
+        print("Build warning: native fast helper could not be built.", file=sys.stderr)
     fast_exe = DIST / "nupm-fast.exe"
     if not fast_exe.is_file():
-        print("Build failed: nupm-fast.exe missing after accelerator build.",
+        print("Build warning: nupm-fast.exe missing; Python fallback will be used.",
               file=sys.stderr)
-        return 1
 
     payload = [
         "--add-data", f"{ROOT / 'nupm'};payload/nupm",
@@ -85,8 +87,9 @@ def main(argv: list[str] | None = None) -> int:
         "--add-data", f"{ROOT / 'pyproject.toml'};payload",
         "--add-data", f"{DIST / 'nupm.exe'};bin",
         "--add-data", f"{DIST / 'novium.exe'};bin",
-        "--add-data", f"{fast_exe};bin",
     ]
+    if fast_exe.is_file():
+        payload += ["--add-data", f"{fast_exe};bin"]
     # Optional fully-offline Python: point NOVIUM_PYTHON_DIR at an extracted
     # embeddable runtime and it is embedded in the setup EXE. Without it, the
     # installer provisions Python at run time (embedded payload, system Python

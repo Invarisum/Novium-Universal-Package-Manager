@@ -2,7 +2,7 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
-## [1.4.0rc10] — v1.4-rc10 — Pure compatibility, fast startup, clear errors
+## [1.4.0rc11] — v1.4-rc11 — Pure compatibility, fast startup, clear errors
 
 ### Download-page discovery and command reference (latest pass)
 - `nupm i --from-page URL` fetches a download/release page, parses its links,
@@ -39,6 +39,13 @@ All notable changes to the Novium Universal Package Manager are documented here.
   terminal processing enabled (Windows Terminal, VS Code, PowerShell 7) or when
   `FORCE_COLOR` is set explicitly. NUPM no longer switches conhost into VT mode
   and assumes it renders — that produced raw `\\x1b[31m` text in PowerShell 5.1.
+
+### v1.4-rc11 build fix
+- Fixed `ModuleNotFoundError: scripts` when `build_windows_installer.py` is run
+  as a file (repo root is now added to sys.path).
+- CI enables MSVC via `ilammy/msvc-dev-cmd@v1` so the native fast client can be
+  compiled and bundled; if no compiler is available the build warns and ships
+  with the Python fallback instead of failing.
 
 ### v1.4-rc10 CI resilience
 - Embeddable Python fetch retries 3× across `NOVIUM_PYTHON_URL`, www.python.org
