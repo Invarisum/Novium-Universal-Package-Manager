@@ -112,6 +112,23 @@ class TestReleaseWorkflow(unittest.TestCase):
         assert "nupm-python-" in release
         assert "--cache" in release
 
+    def test_node24_env_and_artifact_timeouts(self):
+        import yaml
+
+        root = Path(__file__).resolve().parent.parent / ".github" / "workflows"
+        for name in ("ci.yml", "release.yml"):
+            data = yaml.safe_load((root / name).read_text(encoding="utf-8"))
+            assert data["env"]["FORCE_JAVASCRIPT_ACTIONS_TO_NODE24"] is True
+        data = yaml.safe_load((root / "release.yml").read_text(encoding="utf-8"))
+        assert data["jobs"]["build-unix"]["timeout-minutes"] >= 60
+        assert data["jobs"]["build-windows"]["timeout-minutes"] >= 60
+        for job in ("build-windows", "build-unix"):
+            steps = data["jobs"][job]["steps"]
+            uploads = [s for s in steps if str(s.get("uses", "")).startswith(
+                "actions/upload-artifact")]
+            assert uploads and all(s["with"].get("compression-level") == 9
+                                   for s in uploads)
+
     def test_release_job_timeout_allows_slow_artifacts(self):
         import yaml
 

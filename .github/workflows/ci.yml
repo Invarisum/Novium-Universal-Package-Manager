@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main, master]
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
 # Cancel superseded runs on the same branch/PR instead of burning matrix jobs.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}

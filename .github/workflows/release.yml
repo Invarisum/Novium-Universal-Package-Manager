@@ -10,6 +10,11 @@ on:
   push:
     tags: [ "v*" ]
 
+# Opt into Node 24 explicitly so GitHub stops warning about actions that still
+# declare Node 20 internally.
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
 jobs:
   build-windows:
     runs-on: self-hosted
@@ -88,10 +93,13 @@ jobs:
             dist/windows/*.exe
             dist/windows/*.msi
           if-no-files-found: error
+          compression-level: 9
+          retention-days: 1
 
   build-unix:
     runs-on: self-hosted
-    timeout-minutes: 20
+    # Artifact upload on the self-hosted network can be very slow.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
       - name: Check for system Python
@@ -119,6 +127,8 @@ jobs:
           name: unix-packages
           path: dist/unix/*
           if-no-files-found: error
+          compression-level: 9
+          retention-days: 1
 
   release:
     needs: [build-windows, build-unix]

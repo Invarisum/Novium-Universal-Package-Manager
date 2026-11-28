@@ -811,6 +811,11 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                                "stress-*.json in <workspace>/stress-artifacts)")
     p_stress.add_argument("--extra-args", default="", help="Extra args appended to novium_stress")
     p_stress.add_argument("--software", help="Run the workspace member's suite (name or path)")
+    p_stress.add_argument("--baseline", default="", metavar="REPORT_JSON",
+                          help="Compare against this stress report and fail on new findings")
+    p_stress.add_argument("--gate-severity", default="", metavar="LEVEL",
+                          choices=["info", "low", "med", "high", "critical"],
+                          help="Minimum finding severity that fails the baseline gate")
     p_stress.set_defaults(func=cmd_stress)
 
     # --- tiny memorable commands: b / r / t / up / i ---
@@ -845,6 +850,9 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_t.add_argument("--only", default="")
     p_t.add_argument("--extra-args", default="")
     p_t.add_argument("--software", help="Test a workspace member (name or path)")
+    p_t.add_argument("--baseline", default="", metavar="REPORT_JSON")
+    p_t.add_argument("--gate-severity", default="", metavar="LEVEL",
+                     choices=["info", "low", "med", "high", "critical"])
     p_t.set_defaults(func=cmd_t)
 
     p_test = subparsers.add_parser("test", help="Alias for `t`")
@@ -852,6 +860,9 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_test.add_argument("--only", default="")
     p_test.add_argument("--extra-args", default="")
     p_test.add_argument("--software", help="Test a workspace member (name or path)")
+    p_test.add_argument("--baseline", default="", metavar="REPORT_JSON")
+    p_test.add_argument("--gate-severity", default="", metavar="LEVEL",
+                        choices=["info", "low", "med", "high", "critical"])
     p_test.set_defaults(func=cmd_t)
 
     # lint: run the project/member's declared lint task

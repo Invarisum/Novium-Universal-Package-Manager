@@ -2464,6 +2464,19 @@ def cmd_stress(args: argparse.Namespace) -> int:
               file=sys.stderr)
         return 1
     cmd = [sys.executable, "-m", "universal_stress", "--tier", args.tier]
+    # Baseline gating: the framework validates that both flags are present, so
+    # reject a half-specified gate here with a clearer message. Resolve the
+    # report path against the caller's cwd because the framework runs from tf_dir.
+    baseline = (getattr(args, "baseline", "") or "").strip()
+    gate_severity = (getattr(args, "gate_severity", "") or "").strip()
+    if bool(baseline) != bool(gate_severity):
+        print("nupm stress: --baseline and --gate-severity must be used together", file=sys.stderr)
+        return 2
+    if baseline:
+        baseline_path = Path(baseline)
+        if not baseline_path.is_absolute():
+            baseline_path = (Path.cwd() / baseline_path).resolve()
+        cmd += ["--baseline", str(baseline_path), "--gate-severity", gate_severity]
     if getattr(args, "changed", False):
         cmd.append("--changed")
         base = (getattr(args, "base", "") or "").strip()

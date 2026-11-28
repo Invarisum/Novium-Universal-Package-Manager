@@ -2,7 +2,7 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
-## [1.4.0rc7] — v1.4-rc7 — Pure compatibility, fast startup, clear errors
+## [1.4.0rc8] — v1.4-rc8 — Pure compatibility, fast startup, clear errors
 
 ### Download-page discovery and command reference (latest pass)
 - `nupm i --from-page URL` fetches a download/release page, parses its links,
@@ -39,6 +39,12 @@ All notable changes to the Novium Universal Package Manager are documented here.
   terminal processing enabled (Windows Terminal, VS Code, PowerShell 7) or when
   `FORCE_COLOR` is set explicitly. NUPM no longer switches conhost into VT mode
   and assumes it renders — that produced raw `\\x1b[31m` text in PowerShell 5.1.
+
+### v1.4-rc8 CI fixes
+- Explicit `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true` in both workflows removes
+  the Node 20 deprecation warnings.
+- `build-unix` timeout raised from 20 → 90 minutes; artifact uploads use
+  maximum compression and 1-day retention to avoid slow transfers.
 
 ### Native fast path and persistent daemon (this pass)
 - `nupm daemon start|stop|status` runs a loopback server that keeps the CLI
