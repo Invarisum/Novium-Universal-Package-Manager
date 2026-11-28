@@ -2,7 +2,7 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
-## [1.4.0rc9] — v1.4-rc9 — Pure compatibility, fast startup, clear errors
+## [1.4.0rc10] — v1.4-rc10 — Pure compatibility, fast startup, clear errors
 
 ### Download-page discovery and command reference (latest pass)
 - `nupm i --from-page URL` fetches a download/release page, parses its links,
@@ -39,6 +39,11 @@ All notable changes to the Novium Universal Package Manager are documented here.
   terminal processing enabled (Windows Terminal, VS Code, PowerShell 7) or when
   `FORCE_COLOR` is set explicitly. NUPM no longer switches conhost into VT mode
   and assumes it renders — that produced raw `\\x1b[31m` text in PowerShell 5.1.
+
+### v1.4-rc10 CI resilience
+- Embeddable Python fetch retries 3× across `NOVIUM_PYTHON_URL`, www.python.org
+  and python.org, falling back to curl.exe, then degrades gracefully: the
+  release still builds and the installer provisions Python at run time.
 
 ### v1.4-rc9 build speed
 - Release is now a **single job**: builds Windows EXEs/MSI and Unix packages in

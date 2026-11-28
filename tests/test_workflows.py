@@ -111,6 +111,9 @@ class TestReleaseWorkflow(unittest.TestCase):
         assert "actions/cache@v5" in release
         assert "python-runtime" in release
         assert "--cache" in release
+        assert "NOVIUM_PYTHON_URL" in release
+        assert "curl.exe" in release
+        assert "could not fetch embeddable Python" in release
 
     def test_node24_env_and_artifact_timeouts(self):
         import yaml
