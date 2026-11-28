@@ -2,7 +2,7 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
-## [1.4.0rc12] — v1.4-rc12 — Pure compatibility, fast startup, clear errors
+## [1.4.0rc13] — v1.4-rc13 — Pure compatibility, fast startup, clear errors
 
 ### Download-page discovery and command reference (latest pass)
 - `nupm i --from-page URL` fetches a download/release page, parses its links,
@@ -39,6 +39,12 @@ All notable changes to the Novium Universal Package Manager are documented here.
   terminal processing enabled (Windows Terminal, VS Code, PowerShell 7) or when
   `FORCE_COLOR` is set explicitly. NUPM no longer switches conhost into VT mode
   and assumes it renders — that produced raw `\\x1b[31m` text in PowerShell 5.1.
+
+### v1.4-rc13 release permissions
+- Restored `permissions: contents: write` on the merged release job (the 403
+  "Resource not accessible by integration" cause).
+- Disabled `generate_release_notes` to avoid the separate release-notes API call
+  that also returned 403.
 
 ### v1.4-rc12 audit fixes
 - `check_release_version.py` reports invalid tags cleanly instead of a traceback.

@@ -2,7 +2,7 @@
 
 > **The unified package, dependency, and asset manager engineered for everything in the Novium Software Stack.**
 >
-> **Release:** NUPM **v1.4-rc12** (`novium_upm` 1.4.0rc12 / edition 2024)
+> **Release:** NUPM **v1.4-rc13** (`novium_upm` 1.4.0rc13 / edition 2024)
 > **Install once, use everywhere:** one-line installers on GitHub releases, then `nupm --version` works on any machine.
 
 ```

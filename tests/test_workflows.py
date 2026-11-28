@@ -127,6 +127,8 @@ class TestReleaseWorkflow(unittest.TestCase):
             assert data["env"]["FORCE_JAVASCRIPT_ACTIONS_TO_NODE24"] is True
         data = yaml.safe_load((root / "release.yml").read_text(encoding="utf-8"))
         assert set(data["jobs"]) == {"release"}  # one job: no artifact transfers
+        assert data["jobs"]["release"]["permissions"]["contents"] == "write"
+        assert "generate_release_notes: true" not in (root / "release.yml").read_text(encoding="utf-8")
         assert data["jobs"]["release"]["timeout-minutes"] >= 120
         steps = data["jobs"]["release"]["steps"]
         cache = [s for s in steps if "actions/cache@" in str(s.get("uses", ""))]
