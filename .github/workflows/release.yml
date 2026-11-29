@@ -23,6 +23,12 @@ jobs:
     timeout-minutes: 7
     permissions:
       contents: read
+    # Optional code signing: set these two repository secrets to remove the
+    # "unknown publisher" SmartScreen warning. Use an EV certificate for the
+    # SmartScreen reputation check.
+    env:
+      NOVIUM_SIGN_PFX: ${{ secrets.NOVIUM_CODESIGN_PFX }}
+      NOVIUM_SIGN_PASSWORD: ${{ secrets.NOVIUM_CODESIGN_PASSWORD }}
     steps:
       - uses: actions/checkout@v5
 
@@ -96,7 +102,7 @@ jobs:
         timeout-minutes: 2
         shell: powershell
         run: |
-          $version = if ($env:NOVIUM_PYTHON_VERSION) { $env:NOVIUM_PYTHON_VERSION } else { '3.12.9' }
+          $version = if ($env:NOVIUM_PYTHON_VERSION) { $env:NOVIUM_PYTHON_VERSION } else { '3.13.17' }
           $urls = @()
           if ($env:NOVIUM_PYTHON_URL) { $urls += $env:NOVIUM_PYTHON_URL }
           $urls += "https://www.python.org/ftp/python/$version/python-$version-embed-amd64.zip"
@@ -141,6 +147,17 @@ jobs:
         run: python scripts/build_windows_installer.py --cache
         env:
           NOVIUM_BUILD_CACHE: "1"
+
+      - name: Sign Windows executables (when a certificate is configured)
+        if: env.NOVIUM_SIGN_PFX != ''
+        shell: powershell
+        run: |
+          .\scripts\sign_windows_exes.ps1 `
+            -PfxBase64 $env:NOVIUM_SIGN_PFX `
+            -Password $env:NOVIUM_SIGN_PASSWORD `
+            -Files @('dist\windows\nupm.exe','dist\windows\novium.exe',
+                     'dist\windows\nupm-setup.exe','dist\windows\nupm-fast.exe')
+          exit 0
 
       - name: Stage Windows artifacts on this host
         shell: powershell

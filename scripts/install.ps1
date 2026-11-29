@@ -436,8 +436,8 @@ function Install-Python {
         $approve = [string]::IsNullOrWhiteSpace($answer) -or $answer -match '^(y|yes)$'
     }
     if (-not $approve) { return $false }
-    Write-Host "nupm: installing Python 3.12 (user scope)..."
-    & winget install --id Python.Python.3.12 --scope user --silent `
+    Write-Host "nupm: installing Python 3.13 (user scope)..."
+    & winget install --id Python.Python.3.13 --scope user --silent `
         --accept-package-agreements --accept-source-agreements
     if ($LASTEXITCODE -ne 0) {
         Write-Warning "nupm: winget could not install Python."
@@ -457,7 +457,7 @@ Enable-ProfileScripts
 # has none, download the official embeddable runtime next to the installation
 # and use its absolute path everywhere — no bare `python`, no PATH dependency.
 function Install-BundledPython {
-    $version = if ($env:NOVIUM_PYTHON_VERSION) { $env:NOVIUM_PYTHON_VERSION } else { "3.12.9" }
+    $version = if ($env:NOVIUM_PYTHON_VERSION) { $env:NOVIUM_PYTHON_VERSION } else { "3.13.17" }
     $url = "https://www.python.org/ftp/python/$version/python-$version-embed-amd64.zip"
     $dest = Join-Path $installDir "Python"
     $tmp = Join-Path $env:TEMP ("nupm-python-" + [guid]::NewGuid().ToString("N") + ".zip")
@@ -629,6 +629,8 @@ function Fetch-Git {
 # launcher pair that can work with absolutely nothing preinstalled.
 function Fetch-Frozen {
     Write-Host "nupm: no Python found; downloading self-contained executables..."
+    Write-Host "nupm: if SmartScreen warns, click 'More info' -> 'Run anyway' once."
+    Write-Host "nupm: future commands use script shims, so you will not see this again."
     # Pin the URL to the release tag so the download cache cannot serve a
     # stale EXE after NUPM upgrades.
     $frozenTag = ""

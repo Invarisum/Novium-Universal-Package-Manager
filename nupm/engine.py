@@ -81,7 +81,7 @@ RECIPES: dict[str, Recipe] = {
     "python": Recipe(
         "python", "Python",
         "https://www.python.org/ftp/python/{version}/python-{version}-embed-{arch}.zip",
-        "zip", ("python.exe", "python3", "python"), "3.12.9",
+        "zip", ("python.exe", "python3", "python"), "3.13.17",
         "https://www.python.org/",
     ),
     "uv": Recipe(
@@ -182,7 +182,8 @@ def _powershell_download(url: str, target: Path, timeout: float) -> bool:
 
 
 def download(url: str, destination: Path, *, sha256: str = "",
-             timeout: float = 180.0, retries: int = 2) -> Path:
+             timeout: float = 180.0, retries: int = 2,
+              progress: Any = None) -> Path:
     """Download ``url`` to ``destination`` atomically, optionally verifying SHA-256.
 
     On Windows, a certificate-chain failure retries with the OS-provided
@@ -213,7 +214,18 @@ def download(url: str, destination: Path, *, sha256: str = "",
                 return urllib.request.urlopen(req, timeout=timeout)
 
             with fetch() as response, partial.open("wb") as out:
-                shutil.copyfileobj(response, out, 1 << 20)
+                headers = getattr(response, "headers", None) or {}
+                declared = headers.get("Content-Length")
+                total = int(declared) if declared and declared.isdigit() else None
+                done = 0
+                while True:
+                    chunk = response.read(1 << 20)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    done += len(chunk)
+                    if progress is not None:
+                        progress(done, total)
             if sha256:
                 digest = hashlib.sha256(partial.read_bytes()).hexdigest()
                 if digest.lower() != sha256.lower():
@@ -430,9 +442,22 @@ def install(key: str, version: str = "", *, scope: str = "user",
         return {**existing, "url": url, "cached": True}
     if target.exists():
         shutil.rmtree(target)
-    with tempfile.TemporaryDirectory() as temp:
-        archive = download(url, Path(temp) / f"{key}.{recipe.archive}", sha256=sha256)
-        extract(archive, target, kind=recipe.archive)
+    from . import progress as _progress
+    from .ux import Progress
+
+    interactive = sys.stderr.isatty()
+    reporter = Progress(f"fetch {key}") if interactive else None
+    try:
+        with tempfile.TemporaryDirectory() as temp:
+            archive = download(url, Path(temp) / f"{key}.{recipe.archive}",
+                               sha256=sha256, progress=reporter)
+            # Even the fast tar.exe extraction gets a heartbeat: a single long
+            # unpack must never look hung to a user staring at the console.
+            with _progress.LiveProgress(f"extract {key}", 1, enabled=interactive):
+                extract(archive, target, kind=recipe.archive)
+    finally:
+        if reporter is not None:
+            reporter.finish()
     exes = find_executables(target, recipe.executables)
     if not exes:
         raise RuntimeError(f"no executable found in {recipe.label} archive: {recipe.executables}")

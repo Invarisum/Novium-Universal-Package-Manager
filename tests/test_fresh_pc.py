@@ -26,7 +26,7 @@ def test_install_ps1_fresh_pc_guards():
     assert "(Get-Command $py).Source" in text  # absolute interpreter in shims
     assert "Set-ExecutionPolicy" in text
     assert "Enable-ProfileScripts" in text
-    assert "Install-Python" in text and "winget install --id Python.Python.3.12" in text
+    assert "Install-Python" in text and "winget install --id Python.Python.3.13" in text
     assert "--scope user" in text
     assert "[switch]$NoPause" in text
     assert text.index("Enable-ProfileScripts\n[void](Find-Python)") > 0

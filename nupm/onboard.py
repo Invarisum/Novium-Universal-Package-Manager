@@ -178,8 +178,8 @@ def requirements() -> dict[str, Requirement]:
         engine_key="python",
         installers={
             "windows": {
-                "user": (_winget("Python.Python.3.12", "user"),),
-                "global": (_winget("Python.Python.3.12", "global"),
+                "user": (_winget("Python.Python.3.13", "user"),),
+                "global": (_winget("Python.Python.3.13", "global"),
                            _choco("python")),
             },
             "linux": {
@@ -188,8 +188,8 @@ def requirements() -> dict[str, Requirement]:
                 "global": (_apt("python3"),),
             },
             "darwin": {
-                "user": (_brew("python@3.12"),),
-                "global": (_brew("python@3.12"),),
+                "user": (_brew("python@3.13"),),
+                "global": (_brew("python@3.13"),),
             },
         },
     )

@@ -2,6 +2,17 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
+## [Unreleased] — Python 3.13.17 default, progress, optional signing
+
+- Default private/bundled Python is now **3.13.17** everywhere (installer,
+  `nupm engine`, `nupm setup`, setup EXE payload and release workflow).
+- `nupm engine install` now shows a live bar/percentage/ETA during download and
+  a heartbeat during extraction.
+- Added optional Authenticode signing (`scripts/sign_windows_exes.ps1`) driven
+  by repository secrets `NOVIUM_CODESIGN_PFX` / `NOVIUM_CODESIGN_PASSWORD`.
+  Without an EV certificate SmartScreen will still warn; the installer now
+  explains the one-time "More info → Run anyway" step.
+
 ## [1.4.0rc14] — v1.4-rc14 — Fast commands, reliable installer, 10-minute release
 
 All of the sections below (performance, installer UX, caching, C++ accelerator,

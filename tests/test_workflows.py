@@ -124,6 +124,20 @@ class TestReleaseWorkflow(unittest.TestCase):
         # WindowsApps `python` stubs can exit 9009; pycheck must not fail the job.
         assert "exit 0" in release
 
+    def test_default_python_and_optional_signing(self):
+        from nupm import engine
+
+        root = Path(__file__).resolve().parent.parent
+        assert engine.RECIPES["python"].default_version == "3.13.17"
+        assert "3.13.17" in (root / "scripts" / "install.ps1").read_text(
+            encoding="utf-8")
+        assert "3.13.17" in (root / ".github" / "workflows" / "release.yml").read_text(
+            encoding="utf-8")
+        assert "NOVIUM_CODESIGN_PFX" in (root / ".github" / "workflows" / "release.yml").read_text(
+            encoding="utf-8")
+        signer = root / "scripts" / "sign_windows_exes.ps1"
+        assert signer.is_file() and "signtool" in signer.read_text(encoding="utf-8")
+
     def test_node24_env_and_artifact_timeouts(self):
         import yaml
 

@@ -228,7 +228,7 @@ def provision_python(install_dir: Path, quiet: bool) -> str:
         if found:
             return found
 
-    version = os.environ.get("NOVIUM_PYTHON_VERSION", "3.12.9").strip()
+    version = os.environ.get("NOVIUM_PYTHON_VERSION", "3.13.17").strip()
     url = f"https://www.python.org/ftp/python/{version}/python-{version}-embed-amd64.zip"
     approve = True
     if not quiet and sys.stdin.isatty():
