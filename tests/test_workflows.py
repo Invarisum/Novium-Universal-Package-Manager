@@ -4,12 +4,16 @@ import contextlib
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from nupm.cli import main
+
+# Never depend on a bare `python` being on PATH (it isn't on many Windows PCs).
+PY_VERSION_CMD = f'"{sys.executable}" --version'
 
 
 def _run(argv, cwd: Path) -> tuple[int, str]:
@@ -129,7 +133,7 @@ class TestReleaseWorkflow(unittest.TestCase):
         assert set(data["jobs"]) == {"release"}  # one job: no artifact transfers
         assert data["jobs"]["release"]["permissions"]["contents"] == "write"
         assert "generate_release_notes: true" not in (root / "release.yml").read_text(encoding="utf-8")
-        assert data["jobs"]["release"]["timeout-minutes"] >= 120
+        assert data["jobs"]["release"]["timeout-minutes"] <= 10  # 10-minute release budget
         steps = data["jobs"]["release"]["steps"]
         cache = [s for s in steps if "actions/cache@" in str(s.get("uses", ""))]
         assert cache and "dist/windows" in cache[0]["with"]["path"]
@@ -141,7 +145,7 @@ class TestReleaseWorkflow(unittest.TestCase):
 
         path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml"
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        assert data["jobs"]["release"]["timeout-minutes"] >= 60
+        assert data["jobs"]["release"]["timeout-minutes"] <= 10
 
     def test_release_tag_validation_normalizes_pep440(self):
         path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml"
@@ -189,10 +193,10 @@ class TestTaskDispatch(unittest.TestCase):
         from nupm.smart import declared_task
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
-            _write_manifest(d, eco={"nupm": {"lint": "python --version",
-                                             "test": "python --version"}})
-            self.assertEqual(declared_task(d, "lint"), "python --version")
-            self.assertEqual(declared_task(d, "test"), "python --version")
+            _write_manifest(d, eco={"nupm": {"lint": PY_VERSION_CMD,
+                                             "test": PY_VERSION_CMD}})
+            self.assertEqual(declared_task(d, "lint"), PY_VERSION_CMD)
+            self.assertEqual(declared_task(d, "test"), PY_VERSION_CMD)
             self.assertEqual(declared_task(d, "clean"), "")
 
     def test_lint_runs_declared_member_task(self):
@@ -201,10 +205,10 @@ class TestTaskDispatch(unittest.TestCase):
             _write_workspace(root, {"m1": {"path": "m1"}})
             m1 = root / "m1"
             m1.mkdir()
-            _write_manifest(m1, name="m1", eco={"nupm": {"lint": "python --version"}})
+            _write_manifest(m1, name="m1", eco={"nupm": {"lint": PY_VERSION_CMD}})
             rc, out = _run(["lint", "--software", "m1"], root)
             self.assertEqual(rc, 0)
-            self.assertIn("python --version", out)
+            self.assertIn(PY_VERSION_CMD, out)
 
     def test_lint_absent_is_noop(self):
         with tempfile.TemporaryDirectory() as td:
@@ -220,10 +224,10 @@ class TestTaskDispatch(unittest.TestCase):
             _write_workspace(root, {"m1": {"path": "m1"}})
             m1 = root / "m1"
             m1.mkdir()
-            _write_manifest(m1, name="m1", eco={"nupm": {"clean": "python --version"}})
+            _write_manifest(m1, name="m1", eco={"nupm": {"clean": PY_VERSION_CMD}})
             rc, out = _run(["clean", "--software", "m1"], root)
             self.assertEqual(rc, 0)
-            self.assertIn("python --version", out)
+            self.assertIn(PY_VERSION_CMD, out)
 
 
 class TestLicensePolicyFile(unittest.TestCase):

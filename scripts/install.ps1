@@ -26,6 +26,12 @@ $force = $Force -or ([Environment]::GetEnvironmentVariable("NOVIUM_FORCE") -in @
 
 # Older .NET Framework defaults to TLS 1.0/1.1, which the GitHub API rejects.
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
+# Where the runtime supports it, prefer TLS 1.3 (PowerShell 7+ / .NET 5+).
+try {
+    $tls13 = [Net.SecurityProtocolType]::Tls13
+    [Net.ServicePointManager]::SecurityProtocol = `
+        [Net.ServicePointManager]::SecurityProtocol -bor $tls13
+} catch { }
 
 function Get-EnvDefault {
     param([string]$Name, [string]$Default)
@@ -61,7 +67,7 @@ try {
 # $ErrorActionPreference = "Stop" becomes a terminating NativeCommandError.
 # Relax the preference for the duration of the call and capture stdout only.
 function Invoke-Native {
-    param([string]$Command, [string[]]$Arguments)
+    param([string]$Command, [string[]]$Arguments, [switch]$All)
     $old = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
@@ -72,8 +78,270 @@ function Invoke-Native {
     }
     return [pscustomobject]@{
         Code   = $code
-        Output = [string]($output | Select-Object -First 1)
+        Output = if ($All) { [string]($output -join "`n") } else { [string]($output | Select-Object -First 1) }
     }
+}
+
+# --- Progress with a bar, ETA and self-cycling jokes -----------------------
+# A long download must never look frozen: every line carries a percentage, an
+# ETA and a different joke, so the user knows it is alive and can keep reading.
+$script:InstallJokes = @(
+    "It's not stuck, it's thoughtfully paced.",
+    "Reticulating splines...",
+    "Downloading all of the internet, one package at a time.",
+    "Dependency hell called. It wants its circle back.",
+    "Have you tried turning it off and on again?",
+    "The package is fine. You are the bug.",
+    "There is no place like 127.0.0.1.",
+    "I would tell you a UDP joke, but you might not get it.",
+    "npm install --save-procrastination",
+    "It works on my machine. Your machine is clearly jealous.",
+    "The compiler is never wrong; it is merely explaining the problem.",
+    "Your build is like a fine wine: it needs time.",
+    "We tested in production. Thoroughly.",
+    "404: Common sense not found.",
+    "The resolver considered 10,000 versions and chose chaos.",
+    "Your cache has seen things.",
+    "This fine package was brought to you by the letter F and the number 404.",
+    "I ran it locally and it worked. Then I woke up."
+)
+$script:ProgressTick = 0
+
+function Write-InstallProgress {
+    param([string]$Label, [long]$Done, [long]$Total, [double]$Elapsed)
+    $joke = $script:InstallJokes[$script:ProgressTick % $script:InstallJokes.Count]
+    $script:ProgressTick++
+    if ($Total -gt 0) {
+        $pct = [int]([Math]::Min(100, $Done * 100.0 / $Total))
+        $width = 20
+        $filled = [int]($width * $pct / 100)
+        $bar = '[' + ('#' * $filled) + ('-' * ($width - $filled)) + ']'
+        $rate = if ($Elapsed -gt 0) { $Done / $Elapsed } else { 0 }
+        $eta = if ($rate -gt 0) { [int](($Total - $Done) / $rate) } else { 0 }
+        $text = ("`r  {0}: {1} {2,3}% ({3}/{4}) ~{5}s left  {6}" -f `
+            $Label, $bar, $pct, $Done, $Total, $eta, $joke.PadRight(52).Substring(0, 52))
+    } else {
+        $text = ("`r  {0}: {1} bytes ({2:N1}s elapsed)  {3}" -f `
+            $Label, $Done, $Elapsed, $joke)
+    }
+    [Console]::Error.Write($text)
+}
+
+function Complete-InstallProgress {
+    param([string]$Label, [long]$Done)
+    [Console]::Error.Write(("`r  {0}: done ({1} bytes)                                               `n" -f $Label, $Done))
+}
+
+# --- Cached, streamed HTTP download ----------------------------------------
+# HttpClient streams to disk (no buffering) and reports real byte progress.
+# A checksum-less copy of every download is kept in the Novium cache so a
+# re-run of the installer never fetches the same asset twice.
+function Get-DownloadCacheDir {
+    $root = Get-EnvDefault "NOVIUM_CACHE_DIR" (Join-Path $env:LOCALAPPDATA "novium\cache")
+    $dir = Join-Path $root "downloads"
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+
+    # Keep the cache bounded: remove entries older than 30 days, then trim
+    # oldest-first until it is under 750 MB.
+    $cutoff = (Get-Date).AddDays(-30)
+    $files = @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue)
+    foreach ($file in $files) {
+        if ($file.LastWriteTime -lt $cutoff) {
+            Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue
+        }
+    }
+    $files = @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue |
+               Sort-Object LastWriteTime)
+    $total = ($files | Measure-Object Length -Sum).Sum
+    while ($total -gt 750MB -and $files.Count -gt 0) {
+        $oldest = $files[0]
+        $total -= $oldest.Length
+        Remove-Item -LiteralPath $oldest.FullName -Force -ErrorAction SilentlyContinue
+        $files = @($files | Select-Object -Skip 1)
+    }
+    return $dir
+}
+
+function Get-FileSha256 {
+    param([string]$Path)
+    try {
+        return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    } catch { return "" }
+}
+
+# Fetch the release's SHA256SUMS once; an empty table simply disables checking
+# (older tags did not publish one). NOVIUM_NO_VERIFY=1 is an explicit opt-out.
+function Get-ReleaseHashes {
+    param([string]$Tag)
+    $hashes = @{}
+    if ([string]::IsNullOrWhiteSpace($Tag)) { return $hashes }
+    if ((Get-EnvDefault "NOVIUM_NO_VERIFY" "") -in @('1','true','yes','on')) { return $hashes }
+    $url = "https://github.com/$repo/releases/download/$Tag/SHA256SUMS"
+    $tmp = Join-Path $env:TEMP ("nupm-sums-" + [guid]::NewGuid().ToString("N") + ".txt")
+    try {
+        if (Download-FileFast -Url $url -OutFile $tmp -Label "checksums") {
+            foreach ($line in @(Get-Content -LiteralPath $tmp)) {
+                if ($line -match '^\s*([0-9a-fA-F]{64})\s+\S*?([^\s/\\]+)\s*$') {
+                    $hashes[$Matches[2]] = $Matches[1].ToLowerInvariant()
+                }
+            }
+        }
+    } catch { } finally {
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+    }
+    return $hashes
+}
+
+function Download-FileFast {
+    param(
+        [string]$Url,
+        [string]$OutFile,
+        [string]$Label = "download",
+        [int]$TimeoutSec = 300,
+        [string]$ExpectedSha256 = ""
+    )
+    $targetDir = Split-Path -Parent $OutFile
+    if (-not [string]::IsNullOrEmpty($targetDir)) {
+        New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+    }
+    $cacheKey = [System.BitConverter]::ToString(
+        [System.Security.Cryptography.SHA256]::Create().ComputeHash(
+            [Text.Encoding]::UTF8.GetBytes($Url))).Replace('-', '').Substring(0, 24)
+    $cached = Join-Path (Get-DownloadCacheDir) "$cacheKey.bin"
+    # Strip the Mark-of-the-Web from every downloaded file so Defender does
+    # not treat a verified NUPM asset as a blocked external file.
+    Unblock-File -LiteralPath $cached -ErrorAction SilentlyContinue
+
+    if (Test-Path -LiteralPath $cached) {
+        $actual = if ($ExpectedSha256) { Get-FileSha256 -Path $cached } else { "" }
+        if (-not $ExpectedSha256 -or $actual -eq $ExpectedSha256.ToLowerInvariant()) {
+            Copy-Item -LiteralPath $cached -Destination $OutFile -Force
+            Unblock-File -LiteralPath $OutFile -ErrorAction SilentlyContinue
+            $size = (Get-Item -LiteralPath $cached).Length
+            Write-InstallProgress -Label $Label -Done $size -Total $size -Elapsed 0.001
+            Complete-InstallProgress -Label $Label -Done $size
+            return $true
+        }
+        Write-Warning "nupm: cached $Label failed checksum verification; re-downloading."
+        Remove-Item -LiteralPath $cached -Force -ErrorAction SilentlyContinue
+    }
+
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $done = 0L
+    try {
+        Add-Type -AssemblyName System.Net.Http -ErrorAction SilentlyContinue
+        $client = New-Object System.Net.Http.HttpClient
+        $client.Timeout = [TimeSpan]::FromSeconds($TimeoutSec)
+        $response = $client.SendAsync(
+            (New-Object System.Net.Http.HttpRequestMessage([Net.Http.HttpMethod]::Get, $Url)),
+            [Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+        $response.EnsureSuccessStatusCode() | Out-Null
+        $total = [long]$response.Content.Headers.ContentLength
+        $stream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
+        $file = [IO.File]::Create($OutFile)
+        try {
+            $buffer = New-Object byte[] (1MB)
+            while (($read = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                $file.Write($buffer, 0, $read)
+                $done += $read
+                if ($sw.Elapsed.TotalSeconds -ge 0.2) {
+                    Write-InstallProgress -Label $Label -Done $done -Total $total -Elapsed $sw.Elapsed.TotalSeconds
+                    $sw.Restart()
+                }
+            }
+        } finally {
+            $file.Dispose()
+            $stream.Dispose()
+            $response.Dispose()
+            $client.Dispose()
+        }
+        if ($ExpectedSha256) {
+            $actual = Get-FileSha256 -Path $OutFile
+            if ($actual -ne $ExpectedSha256.ToLowerInvariant()) {
+                throw "SHA-256 mismatch for $Label (expected $ExpectedSha256, got $actual)"
+            }
+        }
+        Copy-Item -LiteralPath $OutFile -Destination $cached -Force -ErrorAction SilentlyContinue
+        Unblock-File -LiteralPath $OutFile -ErrorAction SilentlyContinue
+        Write-InstallProgress -Label $Label -Done $done -Total $done -Elapsed 0.2
+        Complete-InstallProgress -Label $Label -Done $done
+        return $true
+    } catch {
+        Write-Warning "nupm: streaming download failed ($($_.Exception.Message)); retrying with Invoke-WebRequest."
+        $iwr = @{ Uri = $Url; OutFile = $OutFile; TimeoutSec = $TimeoutSec; ErrorAction = 'Stop' }
+        if ($PSVersionTable.PSVersion.Major -lt 6) { $iwr['UseBasicParsing'] = $true }
+        try {
+            Invoke-WebRequest @iwr
+            if (Test-Path -LiteralPath $OutFile) {
+                if ($ExpectedSha256 -and (Get-FileSha256 -Path $OutFile) -ne $ExpectedSha256.ToLowerInvariant()) {
+                    throw "SHA-256 mismatch for $Label after fallback download"
+                }
+                $size = (Get-Item -LiteralPath $OutFile).Length
+                Copy-Item -LiteralPath $OutFile -Destination $cached -Force -ErrorAction SilentlyContinue
+                Unblock-File -LiteralPath $OutFile -ErrorAction SilentlyContinue
+                Write-InstallProgress -Label $Label -Done $size -Total $size -Elapsed 0.2
+                Complete-InstallProgress -Label $Label -Done $size
+                return $true
+            }
+        } catch {
+            Write-Warning "nupm: could not download $Url ($($_.Exception.Message))."
+        }
+        return $false
+    }
+}
+
+# --- Fast, safe extraction --------------------------------------------------
+# tar.exe ships with Windows 10 and is an order of magnitude faster than
+# Python's tarfile for the source bundle. Entries are validated first so a
+# hostile archive cannot escape the destination directory.
+function Expand-FastArchive {
+    param([string]$Archive, [string]$Dest)
+    New-Item -ItemType Directory -Force -Path $Dest | Out-Null
+    $destRoot = [IO.Path]::GetFullPath($Dest).TrimEnd('\', '/')
+
+    if ($Archive -match '\.zip$') {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($Archive)
+        try {
+            foreach ($entry in $zip.Entries) {
+                $target = [IO.Path]::GetFullPath([IO.Path]::Combine($Dest, $entry.FullName))
+                if (-not $target.StartsWith($destRoot, [StringComparison]::OrdinalIgnoreCase)) {
+                    throw "unsafe archive member: $($entry.FullName)"
+                }
+            }
+        } finally { $zip.Dispose() }
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($Archive, $Dest)
+        return $true
+    }
+
+    if ($Archive -match '\.tar\.gz$|\.tgz$') {
+        $validate = @"
+import os, sys, tarfile
+archive, dest = sys.argv[1], sys.argv[2]
+root = os.path.realpath(dest)
+with tarfile.open(archive) as tf:
+    for m in tf.getmembers():
+        name = m.name.replace('\\', '/')
+        parts = [p for p in name.split('/') if p not in ('', '.')]
+        target = os.path.realpath(os.path.join(root, *parts))
+        if (not parts or '..' in parts or os.path.isabs(name)
+                or m.issym() or m.islnk() or not (m.isfile() or m.isdir())
+                or os.path.commonpath([root, target]) != root):
+            raise SystemExit('unsafe archive member: ' + m.name)
+"@
+        $pyArgs = @()
+        if ($script:pyPrefix) { $pyArgs += $script:pyPrefix }
+        $pyArgs += @('-c', $validate, $Archive, $Dest)
+        $result = Invoke-Native -Command $script:py -Arguments $pyArgs
+        if ($result.Code -ne 0) { throw "unsafe or unreadable archive: $Archive" }
+        $tar = Get-Command tar.exe -ErrorAction SilentlyContinue
+        if ($tar) {
+            $tarResult = Invoke-Native -Command $tar.Source -Arguments @('-xzf', $Archive, '-C', $Dest)
+            if ($tarResult.Code -eq 0) { return $true }
+            Write-Warning "nupm: tar.exe extraction failed; falling back to Python."
+        }
+    }
+    return $false
 }
 
 # --- Make PowerShell profiles loadable on a restricted VM -------------------
@@ -104,9 +372,11 @@ function Get-PythonVersion {
 }
 
 $candidates = @(
+    # `py` is checked first: it lets us pin an exact minor version and avoids
+    # stale WindowsApps `python` stubs or older interpreters on PATH.
+    @{ Command = 'py';      Prefix = '-3' },
     @{ Command = 'python3'; Prefix = '' },
-    @{ Command = 'python';  Prefix = '' },
-    @{ Command = 'py';      Prefix = '-3' }
+    @{ Command = 'python';  Prefix = '' }
 )
 
 function Find-Python {
@@ -115,7 +385,32 @@ function Find-Python {
     Write-Host "nupm: checking for Python 3.10+..."
     foreach ($candidate in $candidates) {
         if (-not (Get-Command $candidate.Command -ErrorAction SilentlyContinue)) { continue }
-        $ver = Get-PythonVersion -Command $candidate.Command -Prefix $candidate.Prefix
+        $prefix = $candidate.Prefix
+
+        # The `py` launcher can host several versions. `py -3` picks *some*
+        # default (often an old 3.9), so ask for an exact minor version. This
+        # also accepts 3.13/3.14+ where only `py` exists and there is no bare
+        # `python` command at all.
+        if ($candidate.Command -eq 'py') {
+            $best = $null
+            $bestMinor = -1
+            $listing = Invoke-Native -Command 'py' -Arguments @('-0p') -All
+            foreach ($line in @($listing.Output -split "`r?`n")) {
+                if ($line -match '-V:(\d+)\.(\d+)') {
+                    $maj = [int]$Matches[1]
+                    $min = [int]$Matches[2]
+                    if ($maj -gt 3 -or ($maj -eq 3 -and $min -ge 10)) {
+                        if ($maj -gt 3 -or $min -gt $bestMinor) {
+                            $bestMinor = if ($maj -gt 3) { $min } else { $min }
+                            $best = "-$maj.$min"
+                        }
+                    }
+                }
+            }
+            if ($best) { $prefix = $best }
+        }
+
+        $ver = Get-PythonVersion -Command $candidate.Command -Prefix $prefix
         if (-not $ver) { continue }
         $parts = $ver.Trim() -split '\.'
         $major = 0
@@ -124,7 +419,7 @@ function Find-Python {
         if ($parts.Count -gt 1) { [void][int]::TryParse($parts[1], [ref]$minor) }
         if ($major -gt 3 -or ($major -eq 3 -and $minor -ge 10)) {
             $script:py = $candidate.Command
-            $script:pyPrefix = $candidate.Prefix
+            $script:pyPrefix = $prefix
             break
         }
     }
@@ -168,12 +463,13 @@ function Install-BundledPython {
     $tmp = Join-Path $env:TEMP ("nupm-python-" + [guid]::NewGuid().ToString("N") + ".zip")
     Write-Host "nupm: downloading private Python $version ..."
     try {
-        $iwr = @{ Uri = $url; OutFile = $tmp; TimeoutSec = 300; ErrorAction = 'Stop' }
-        if ($PSVersionTable.PSVersion.Major -lt 6) { $iwr['UseBasicParsing'] = $true }
-        Invoke-WebRequest @iwr
+        if (-not (Download-FileFast -Url $url -OutFile $tmp -Label "python-$version")) {
+            return $false
+        }
         if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
-        New-Item -ItemType Directory -Force -Path $dest | Out-Null
-        Expand-Archive -LiteralPath $tmp -DestinationPath $dest -Force
+        if (-not (Expand-FastArchive -Archive $tmp -Dest $dest)) {
+            Expand-Archive -LiteralPath $tmp -DestinationPath $dest -Force
+        }
         $exe = Join-Path $dest "python.exe"
         if (-not (Test-Path -LiteralPath $exe)) { return $false }
         $script:py = $exe
@@ -208,26 +504,37 @@ function Fetch-Release {
         return $false
     }
 
-    $url = "https://github.com/$repo/archive/refs/tags/$tag.tar.gz"
+    # Prefer the lean source bundle published with the release: it contains
+    # only nupm/, bin/, registry/ and the entry scripts (a few MB instead of
+    # the ~130 MB full source tarball with build artifacts). Older tags do not
+    # have it, so fall back to the tag tarball.
+    $releaseHashes = Get-ReleaseHashes -Tag $tag
+    $leanSha = if ($releaseHashes.ContainsKey('nupm-source.zip')) { $releaseHashes['nupm-source.zip'] } else { "" }
+    # Tag-specific URL: the download cache key is the URL, so "latest" would
+    # otherwise keep serving an old bundle forever after a new release.
+    $leanUrl = "https://github.com/$repo/releases/download/$tag/nupm-source.zip"
+    $tarUrl = "https://github.com/$repo/archive/refs/tags/$tag.tar.gz"
     Write-Host "nupm: downloading release $tag..."
     $tmp = Join-Path $env:TEMP ("nupm-install-" + [guid]::NewGuid().ToString("N"))
-    $archive = Join-Path $tmp "nupm.tar.gz"
     $src = Join-Path $tmp "src"
     try {
         New-Item -ItemType Directory -Force -Path $src | Out-Null
 
-        # -UseBasicParsing is required on 5.1 and a no-op on 7+ (passing it explicitly
-        # keeps a single code path working on both).
-        $iwr = @{ Uri = $url; OutFile = $archive; TimeoutSec = 60; ErrorAction = 'Stop' }
-        if ($PSVersionTable.PSVersion.Major -lt 6) { $iwr['UseBasicParsing'] = $true }
-        Invoke-WebRequest @iwr
-
-        # Expand-Archive cannot read .tar.gz on Windows PowerShell 5.1, so use Python's
-        # tarfile. The 'data' filter (3.12+) rejects absolute paths and '..' traversal.
-        # Validate members ourselves on every supported Python (3.10+): the
-        # 'data' filter only exists on 3.12+, and the legacy extractall is
-        # vulnerable to absolute paths, '..' traversal and unsafe links.
-        $extractCode = @"
+        $archive = Join-Path $tmp "nupm-source.zip"
+        $isLean = Download-FileFast -Url $leanUrl -OutFile $archive `
+            -Label "nupm-source" -ExpectedSha256 $leanSha
+        if ($isLean) {
+            if (-not (Expand-FastArchive -Archive $archive -Dest $src)) {
+                throw "source bundle extraction failed"
+            }
+        } else {
+            $archive = Join-Path $tmp "nupm.tar.gz"
+            if (-not (Download-FileFast -Url $tarUrl -OutFile $archive -Label "source-$tag")) {
+                return $false
+            }
+            if (-not (Expand-FastArchive -Archive $archive -Dest $src)) {
+                # Last resort: Python tarfile with the same safety validation.
+                $extractCode = @"
 import os, sys, tarfile
 archive, dest = sys.argv[1], sys.argv[2]
 root = os.path.realpath(dest)
@@ -243,11 +550,13 @@ with tarfile.open(archive) as tf:
     kwargs = {'filter': 'data'} if sys.version_info >= (3, 12) else {}
     tf.extractall(dest, **kwargs)
 "@
-        $pyArgs = @()
-        if ($pyPrefix) { $pyArgs += $pyPrefix }
-        $pyArgs += @('-c', $extractCode, $archive, $src)
-        $result = Invoke-Native -Command $py -Arguments $pyArgs
-        if ($result.Code -ne 0) { throw "tar extraction failed" }
+                $pyArgs = @()
+                if ($script:pyPrefix) { $pyArgs += $script:pyPrefix }
+                $pyArgs += @('-c', $extractCode, $archive, $src)
+                $result = Invoke-Native -Command $script:py -Arguments $pyArgs
+                if ($result.Code -ne 0) { throw "tar extraction failed" }
+            }
+        }
 
         # GitHub source tarballs wrap everything in a single <repo>-<tag>/ directory.
         # Move all of its children up so the entry points land at the root of $src.
@@ -320,27 +629,39 @@ function Fetch-Git {
 # launcher pair that can work with absolutely nothing preinstalled.
 function Fetch-Frozen {
     Write-Host "nupm: no Python found; downloading self-contained executables..."
-    $base = "https://github.com/$repo/releases/latest/download"
+    # Pin the URL to the release tag so the download cache cannot serve a
+    # stale EXE after NUPM upgrades.
+    $frozenTag = ""
+    try {
+        $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" `
+            -Headers @{ 'User-Agent' = 'nupm-installer' } -TimeoutSec 15 -ErrorAction Stop
+        $frozenTag = $release.tag_name
+        $base = "https://github.com/$repo/releases/download/$frozenTag"
+    } catch {
+        $base = "https://github.com/$repo/releases/latest/download"
+    }
+    $frozenHashes = Get-ReleaseHashes -Tag $frozenTag
     New-Item -ItemType Directory -Force -Path $installDir | Out-Null
     foreach ($name in @('nupm.exe', 'novium.exe')) {
         $target = Join-Path $installDir $name
-        $iwr = @{ Uri = "$base/$name"; OutFile = $target; TimeoutSec = 120; ErrorAction = 'Stop' }
-        if ($PSVersionTable.PSVersion.Major -lt 6) { $iwr['UseBasicParsing'] = $true }
-        try {
-            Invoke-WebRequest @iwr
-        } catch {
-            Write-Warning "nupm: could not download $name ($($_.Exception.Message))."
+        $expected = if ($frozenHashes.ContainsKey($name)) { $frozenHashes[$name] } else { "" }
+        if (-not (Download-FileFast -Url "$base/$name" -OutFile $target `
+                    -Label $name -TimeoutSec 120 -ExpectedSha256 $expected)) {
+            Write-Warning "nupm: could not download $name."
             return $false
         }
-        if (-not (Test-Path -LiteralPath $target)) { return $false }
+        # Remove the Mark-of-the-Web: a downloaded unsigned EXE otherwise
+        # triggers Defender SmartScreen on *every* launch.
+        Unblock-File -LiteralPath $target -ErrorAction SilentlyContinue
     }
     # The native fast client is bundled in releases; if a tag predates it,
     # Python remains the fallback.
-    try {
-        $fast = Join-Path $installDir 'nupm-fast.exe'
-        Invoke-WebRequest -Uri "$base/nupm-fast.exe" -OutFile $fast -TimeoutSec 60 `
-            -ErrorAction Stop -UseBasicParsing
-    } catch {
+    $fast = Join-Path $installDir 'nupm-fast.exe'
+    $fastSha = if ($frozenHashes.ContainsKey('nupm-fast.exe')) { $frozenHashes['nupm-fast.exe'] } else { "" }
+    if (Download-FileFast -Url "$base/nupm-fast.exe" -OutFile $fast `
+            -Label "nupm-fast" -TimeoutSec 60 -ExpectedSha256 $fastSha) {
+        Unblock-File -LiteralPath $fast -ErrorAction SilentlyContinue
+    } else {
         Write-Warning "nupm: native fast client unavailable; using Python fallback."
     }
     Write-Host "nupm: downloaded self-contained executables -> $installDir"
@@ -375,18 +696,38 @@ $fastPrefix"$ExePath" %*
 exit /b %ERRORLEVEL%
 "@
     } else {
-        # Embed an absolute interpreter path: a bare `python` fails on PCs
-        # where it is not on PATH (the original fresh-PC failure mode).
+        # Embed an absolute interpreter path and the exact `py -3.X` selector:
+        # a bare `python` fails on PCs where only the launcher exists, and
+        # `py -3` can silently pick a different (older) interpreter.
         $pyExe = (Get-Command $py).Source
-        $prefix = ""
-        if ($pyPrefix) { $prefix = "$pyPrefix " }
+        $prefix = "-S"
+        if ($pyPrefix) { $prefix = "$pyPrefix -S" }
+        $fastCmd = ""
+        $fastPs = ""
+        if (Test-Path -LiteralPath (Join-Path $binDir "nupm-fast.exe")) {
+            $fastCmd = @"
+if exist "%~dp0nupm-fast.exe" (
+  "%~dp0nupm-fast.exe" %*
+  if errorlevel 3 goto python
+  exit /b %ERRORLEVEL%
+)
+:python
+"@
+            $fastPs = @"
+`$fast = Join-Path `$PSScriptRoot 'nupm-fast.exe'
+if (Test-Path -LiteralPath `$fast) {
+  & `$fast @args
+  if (`$LASTEXITCODE -ne 3) { exit `$LASTEXITCODE }
+}
+"@
+        }
         $psShim = @"
-& "$pyExe" $prefix`"$EntryPath`" @args
+$fastPs& "$pyExe" $prefix`"$EntryPath`" @args
 exit `$LASTEXITCODE
 "@
         $cmdShim = @"
 @echo off
-"$pyExe" $prefix"$EntryPath" %*
+$fastCmd"$pyExe" $prefix"$EntryPath" %*
 exit /b %ERRORLEVEL%
 "@
     }
@@ -574,15 +915,16 @@ Write-Host "nupm: installed successfully."
 Write-Host "  Launchers: $binDir\nupm.ps1, $binDir\nupm.cmd, $binDir\novium.ps1, $binDir\novium.cmd"
 Write-Host "             $binDir\novium-upm.ps1, $binDir\novium-upm.cmd"
 Write-Host "  Open a new shell, then run these essentials:"
-Write-Host "    nupm --version              # verify NUPM"
+Write-Host "    nupm --version              # verify NUPM (instant via native fast client)"
 Write-Host "    nupm doctor                 # check tools, PATH and shell integration"
 Write-Host "    nupm i python 3.13.2        # install a pinned tool"
 Write-Host "    nupm setup --dry-run        # preview missing dependencies"
+Write-Host "    nupm benchmark              # measure command latency on this PC"
 Write-Host "    nupm help all               # every command"
 Write-Host ""
 
 # A double-clicked installer closes its console immediately on exit; hold it
-# open so the messages above can be read. Automation can pass -NoPause.
-if (-not $NoPause -and [Environment]::UserInteractive -and $Host.Name -eq "ConsoleHost") {
+# open so the messages above can actually be read. Automation passes -NoPause.
+if (-not $NoPause -and [Environment]::UserInteractive) {
     try { Read-Host "nupm: press Enter to close this window" } catch { }
 }

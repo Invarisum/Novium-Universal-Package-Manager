@@ -8,10 +8,11 @@ best match automatically.
 
 from __future__ import annotations
 
-import difflib
 import sys
 from collections.abc import Iterable
 from typing import Any
+
+from .fastmatch import closest
 
 
 def candidate_names(available_packages: dict[str, dict[str, Any]]) -> list[str]:
@@ -41,8 +42,7 @@ def suggest_corrections(misspelled: str, candidates: Iterable[str],
     """
     if not misspelled:
         return []
-    return difflib.get_close_matches(
-        misspelled, list(candidates), n=n, cutoff=cutoff)
+    return closest(misspelled, candidates, n=n, cutoff=cutoff)
 
 
 def prompt_install_correction(misspelled: str, suggestions: list[str],

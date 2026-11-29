@@ -1600,6 +1600,9 @@ def _execute_install_inner(
             try:
                 # Never put user-controlled package names in a path: derive a
                 # fixed-length digest instead (prevents .. / absolute traversal).
+                # The file is kept after install so a re-install hits the
+                # checksum fast path in downloader.download() instead of the
+                # network.
                 safe_name = hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
                 tmp_dest = cache.downloads_dir / f"{safe_name}.download"
                 path = _download_with_retry(
@@ -1629,7 +1632,10 @@ def _execute_install_inner(
                 print("nupm install: aborting on failed fetch(es)", file=sys.stderr)
                 return 1
 
+    from . import progress as _progress
+
     total_nodes = len(plan.nodes)
+    progress_enabled = not json_out and sys.stderr.isatty()
     for idx, node in enumerate(plan.nodes, 1):
         info = artifacts[node.key]
         print(f"[{idx}/{total_nodes}] Installing [{node.kind}] {node.name} "
@@ -1637,9 +1643,12 @@ def _execute_install_inner(
 
         try:
             if info["source"]:
-                # No prebuilt binary for this host: compile from source.
-                ok = _install_from_source(node, cache, registry, info["url"],
-                                          info["sha256"], info.get("signature"))
+                # No prebuilt binary for this host: compile from source. A
+                # heartbeat keeps the bar and jokes moving during a long build.
+                with _progress.LiveProgress(f"build {node.name}", 1,
+                                            enabled=progress_enabled):
+                    ok = _install_from_source(node, cache, registry, info["url"],
+                                              info["sha256"], info.get("signature"))
                 if not ok:
                     if _graceful():
                         print(f"     warning: degraded: skipping {node.name} "
@@ -1659,7 +1668,9 @@ def _execute_install_inner(
                             cache.store_archive_file(node.name, node.version,
                                                      payload, kind=node.kind,
                                                      metadata=node.options)
-                            payload.unlink(missing_ok=True)  # temp file consumed
+                            # Keep the checksum-addressed download: the next
+                            # install/repair of this exact artifact is a cache
+                            # hit. `nupm cache clean --all` removes it.
                         except Exception as exc:
                             if _graceful():
                                 print(f"     warning: degraded: skipping {node.name} "
@@ -1691,7 +1702,8 @@ def _execute_install_inner(
             # Serialize project-store writes so concurrent `nupm` processes
             # cannot interleave rtree + extract and corrupt the project store.
             proj_lock = install_dir / ".novium" / ".nupm-project.lock"
-            with FileLock(proj_lock):
+            with FileLock(proj_lock), _progress.LiveProgress(
+                    f"install {node.name}", 1, enabled=progress_enabled):
                 handler.install(node, install_dir, cache)
 
             # Record the *actually chosen* artifact so the lockfile is platform-true.
@@ -1711,6 +1723,11 @@ def _execute_install_inner(
                       file=sys.stderr)
                 continue
             raise
+
+    if progress_enabled and total_nodes:
+        sys.stderr.write("\r  " + _progress.bar(100.0) + " 100% "
+                         f"({total_nodes}/{total_nodes}) installed\n")
+        sys.stderr.flush()
 
     # Execute post-install hooks across domain handlers (degraded-safe).
     for handler in [get_handler(k) for k in ("cabi", "lang", "model", "dataset", "crate", "python", "skill", "hardware")]:

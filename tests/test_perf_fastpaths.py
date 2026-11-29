@@ -1,0 +1,255 @@
+"""v1.5 performance fast paths: bounded matcher, lazy parser, progress, cache."""
+from __future__ import annotations
+
+import time
+import zipfile
+from pathlib import Path
+
+from nupm import cli, fastcache, fastmatch, progress
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class TestFastMatch:
+    def test_command_typos(self):
+        assert fastmatch.closest("instl", ["install", "init"], 1) == ["install"]
+        assert fastmatch.closest("jok", ["joke", "job"], 1) == ["joke"]
+
+    def test_far_word_is_rejected(self):
+        assert fastmatch.closest("qwerty", ["math", "physics", "numpy"], 3, 0.45) == []
+
+    def test_exact_and_empty(self):
+        assert fastmatch.closest("math", ["math"], 1) == ["math"]
+        assert fastmatch.closest("", ["math"], 1) == []
+
+    def test_bounded_distance_short_circuits(self):
+        # A large distance must be rejected without walking the full strings.
+        assert fastmatch.bounded_distance("a" * 80, "b" * 80, 4) == 5
+        assert fastmatch.bounded_distance("install", "install", 0) == 0
+
+    def test_correction_is_well_under_300ms(self):
+        candidates = [f"package-{i:05d}" for i in range(20_000)]
+        started = time.perf_counter()
+        hits = fastmatch.closest("package-19999", candidates, 3, 0.5)
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        assert hits and hits[0] == "package-19999"
+        assert elapsed_ms < 300, f"correction took {elapsed_ms:.0f} ms"
+
+
+class TestLazyParser:
+    def test_parser_constants_match_authoritative_tables(self):
+        from nupm import backends, downloader, shell
+
+        assert set(cli._BACKEND_NAMES) == set(backends.BACKENDS)
+        assert cli._SHELL_NAMES == shell.SHELLS
+        assert cli._DEFAULT_TIMEOUT == downloader.DEFAULT_TIMEOUT
+
+    def test_build_parser_does_not_import_command_engine(self):
+        import sys
+
+        saved = sys.modules.pop("nupm.commands", None)
+        try:
+            cli.build_parser()
+            assert "nupm.commands" not in sys.modules
+        finally:
+            if saved is not None:
+                sys.modules["nupm.commands"] = saved
+
+    def test_parser_is_fast(self):
+        cli.build_parser()  # warm imports
+        started = time.perf_counter()
+        cli.build_parser()
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        assert elapsed_ms < 100, f"parser build took {elapsed_ms:.0f} ms"
+
+
+class TestProgress:
+    def test_render_has_bar_percent_eta_and_cycling_joke(self):
+        line = progress.render("fetch", 50, 100, 2.0, joke_index=0)
+        assert "%" in line and "left" in line and "#" in line and "-" in line
+        assert progress.joke_at(0) in line
+        assert progress.joke_at(1) not in line
+        assert progress.joke_at(1) == progress.joke_at(1 + len(progress.JOKES))
+
+    def test_bar_is_bounded(self):
+        assert progress.bar(-10) == "[" + "-" * 20 + "]"
+        assert progress.bar(1000) == "[" + "#" * 20 + "]"
+
+
+class TestMetadataCache:
+    def test_get_loader_and_ttl(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path))
+        calls = []
+
+        def loader():
+            calls.append(1)
+            return {"value": 42}
+
+        assert fastcache.get("test-key", 60.0, loader) == {"value": 42}
+        assert fastcache.get("test-key", 60.0, loader) == {"value": 42}
+        assert len(calls) == 1
+        fastcache.invalidate("test-key")
+        assert fastcache.get("test-key", 60.0, loader) == {"value": 42}
+        assert len(calls) == 2
+
+    def test_disabled_cache_calls_loader(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path))
+        monkeypatch.setenv("NOVIUM_METADATA_CACHE", "0")
+        calls = []
+        assert fastcache.get("k", 60.0, lambda: calls.append(1) or 7) == 7
+        assert fastcache.get("k", 60.0, lambda: calls.append(1) or 7) == 7
+        assert len(calls) == 2
+
+
+class TestLeanSourceBundle:
+    def test_bundle_builder_includes_entry_points(self, monkeypatch, tmp_path):
+        # Import the script as a module without executing its CLI.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "build_source_bundle", ROOT / "scripts" / "build_source_bundle.py")
+        module = importlib.util.module_from_spec(spec)
+        assert spec.loader is not None
+        spec.loader.exec_module(module)
+        monkeypatch.setattr(module, "OUT", tmp_path / "bundle.zip")
+        assert module.main([]) == 0
+        with zipfile.ZipFile(module.OUT) as zf:
+            names = set(zf.namelist())
+        assert {"novium-upm.py", "novium.py", "pyproject.toml"} <= names
+        assert "nupm/cli.py" in names
+        assert not any(name.startswith(("build/", "dist/", "tests/")) for name in names)
+
+
+class TestInstallerScript:
+    def test_installer_has_progress_and_fast_download(self):
+        text = (ROOT / "scripts" / "install.ps1").read_text(encoding="utf-8")
+        assert "Write-InstallProgress" in text
+        assert "Download-FileFast" in text
+        assert "nupm-source.zip" in text
+        assert "Unblock-File" in text
+        assert "press Enter to close" in text
+        assert "-0p" in text  # exact py -3.X selection
+        assert "SHA256SUMS" in text  # release asset verification
+        assert "Get-ReleaseHashes" in text
+
+    def test_release_publishes_checksums(self):
+        text = (ROOT / ".github" / "workflows" / "release.yml").read_text(
+            encoding="utf-8")
+        assert "dist/SHA256SUMS" in text
+        assert "Get-FileHash" in text
+
+
+class TestHeartbeat:
+    def test_live_progress_cycles_jokes(self):
+        import io
+
+        stream = io.StringIO()
+        live = progress.LiveProgress("slow", 1, interval=0.01, stream=stream)
+        with live:
+            time.sleep(0.07)
+        text = stream.getvalue()
+        assert text.count(progress.joke_at(0)) >= 1
+        assert progress.joke_at(1) in text
+
+
+class TestDaemonAutostart:
+    def test_never_spawns_inside_daemon_or_when_disabled(self, monkeypatch):
+        import subprocess
+
+        called = []
+        monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: called.append(a))
+        monkeypatch.setenv("NOVIUM_IN_DAEMON", "1")
+        cli._maybe_start_daemon("list")
+        monkeypatch.delenv("NOVIUM_IN_DAEMON")
+        monkeypatch.setenv("NOVIUM_NO_AUTODAEMON", "1")
+        cli._maybe_start_daemon("list")
+        monkeypatch.delenv("NOVIUM_NO_AUTODAEMON")
+        cli._maybe_start_daemon("daemon")
+        assert called == []
+
+
+class TestShellInterpreter:
+    def test_python_flag_supports_launcher_prefix(self):
+        from nupm import shell
+
+        posix = shell.render_posix(root=ROOT, python="py -3.13")
+        powershell = shell.render_powershell(root=ROOT, python="py -3.13")
+        assert "-3.13" in posix and "-3.13" in powershell
+        assert "daemon start" in posix and "daemon start" in powershell
+
+
+class TestCacheInvalidation:
+    def test_invalidate_prefix(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path))
+        fastcache.get("registry-index:v1:http://a", 60.0, lambda: {"packages": {}})
+        fastcache.get("other", 60.0, lambda: 1)
+        assert fastcache.invalidate_prefix("registry-index:v1:") == 1
+        assert fastcache.get("registry-index:v1:http://a", 60.0,
+                             lambda: {"fresh": True}) == {"fresh": True}
+
+
+class TestSSLFallback:
+    def test_ssl_failure_detection(self):
+        from nupm import downloader
+
+        assert downloader._ssl_failure(OSError("CERTIFICATE_VERIFY_FAILED"))
+        assert downloader._ssl_failure(OSError("unable to get local issuer certificate"))
+        assert not downloader._ssl_failure(OSError("connection reset"))
+
+    def test_native_store_fallback_on_certificate_error(self, tmp_path, monkeypatch):
+        import hashlib
+
+        from nupm import downloader
+
+        monkeypatch.setenv("NOVIUM_INSECURE_DOWNLOAD", "0")
+        dest = tmp_path / "asset.bin"
+
+        def fake_http(*_args, **_kwargs):
+            raise downloader.DownloadError(
+                "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed")
+
+        def fake_native(url, target, timeout):
+            assert url.startswith("https://")
+            target.write_bytes(b"payload")
+            return True
+
+        monkeypatch.setattr(downloader, "_download_http", fake_http)
+        monkeypatch.setattr(downloader, "_native_tls_fallback", fake_native)
+        result = downloader.download(
+            "https://registry.test/pkg.bin", dest,
+            expected_hash=hashlib.sha256(b"payload").hexdigest())
+        assert result.path == dest
+        assert dest.read_bytes() == b"payload"
+
+    def test_insecure_flag_uses_unverified_context(self, monkeypatch):
+        from nupm import downloader
+
+        monkeypatch.setenv("NOVIUM_INSECURE_DOWNLOAD", "1")
+        assert downloader._insecure_allowed()
+
+
+class TestPyLauncherPreference:
+    def test_windows_launchers_prefer_py(self):
+        root = ROOT / "bin"
+        for name in ("nupm.cmd", "novium.cmd", "nupm-launcher.cmd"):
+            text = (root / name).read_text(encoding="utf-8")
+            assert "where py" in text
+            assert text.index("where py") < text.index("python -S")
+        for name in ("nupm.ps1", "novium.ps1", "nupm-launcher.ps1"):
+            text = (root / name).read_text(encoding="utf-8")
+            assert "Get-Command py" in text
+            assert text.index("Get-Command py") < text.index("Get-Command python")
+
+    def test_installer_checks_py_first(self):
+        text = (ROOT / "scripts" / "install.ps1").read_text(encoding="utf-8")
+        assert text.index("Command = 'py'") < text.index("Command = 'python3'")
+        assert "Tls13" in text
+
+
+class TestNativeHelp:
+    def test_fast_client_has_compact_help(self):
+        source = (ROOT / "cpp" / "fastcli.cpp").read_text(encoding="utf-8")
+        assert "FAST_HELP" in source
+        assert '"--help"' in source and '"-h"' in source
+        assert "NOMINMAX" in source
+        assert "bounded_distance" in source

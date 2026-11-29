@@ -19,6 +19,12 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .argflags import (  # noqa: F401  (re-exported for legacy callers)
+    _add_common_install_flags,
+    _add_frozen_flag,
+    _add_signature_flags,
+)
+
 # Heavy collaborators are resolved on first use (PEP 562) instead of at import
 # time. There is no runtime module-level use of any of these names (the only
 # annotation, ``tuple[int, SemVer]``, is postponed), so every command now pays
@@ -205,13 +211,6 @@ def _signature_kwargs(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def _add_signature_flags(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--require-signature", action="store_true",
-                   help="Refuse to install from an unsigned/untrusted registry")
-    p.add_argument("--publisher-key", default="", metavar="B64",
-                   help="Pin an out-of-band Ed25519 publisher public key (base64)")
-
-
 def _install_flags(args: argparse.Namespace) -> dict[str, Any]:
     """Runtime + supply-chain flags shared by all install-family commands."""
     return {
@@ -230,36 +229,6 @@ def _install_flags(args: argparse.Namespace) -> dict[str, Any]:
         "target": getattr(args, "target", "") or "",
         **_signature_kwargs(args),
     }
-
-
-def _add_common_install_flags(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--dry-run", action="store_true",
-                   help="Resolve and print the plan without installing")
-    p.add_argument("--json", action="store_true",
-                   help="Emit machine-readable JSON (with --dry-run)")
-    p.add_argument("--offline", action="store_true",
-                   help="Never touch the network; install only from the local cache")
-    p.add_argument("--yes", "-y", action="store_true",
-                   help="Automatically install a suggested correction without prompting")
-    p.add_argument("--interactive", "-I", action="store_true",
-                   help="Prompt before installing each package / version choice")
-    p.add_argument("--missing-only", action="store_true",
-                   help="Skip packages already in the local cache; only fetch what's missing")
-    p.add_argument("--to", default="", metavar="PATH",
-                   help="Install packages into this directory instead of the default project store")
-    p.add_argument("--from-file", default="", metavar="FILE",
-                   help="Install multiple package specs, one per line, from this file")
-    p.add_argument("--reinstall", action="store_true",
-                   help="Force re-download and re-install, bypassing the cache")
-    p.add_argument("--target", default="", metavar="NAME",
-                   help="Build target (e.g. novium_n1); selects target-specific artifacts")
-    _add_signature_flags(p)
-
-
-def _add_frozen_flag(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--frozen", action="store_true",
-                   help="Install verbatim from the lockfile; no re-resolution, "
-                        "fail on drift or a cache miss")
 
 
 def cmd_add(args: argparse.Namespace) -> int:
@@ -4148,27 +4117,29 @@ def cmd_setup(args: argparse.Namespace) -> int:
 
     started = time.monotonic()
     joke_index = [0]
+    from . import progress
+
+    # A single slow installer step emits no callback; this heartbeat keeps the
+    # bar and jokes moving so the window never looks hung.
+    heartbeat = progress.LiveProgress(
+        "setup", 1,
+        enabled=not json_out and not dry_run and not ux.flag("quiet")
+        and sys.stderr.isatty())
 
     def show_progress(done: int, total: int) -> None:
+        heartbeat.set(done)
+        heartbeat.total = max(1, total)
         if json_out or dry_run or ux.flag("quiet") or not sys.stderr.isatty():
             return
-        from . import troll
-
-        pct = int(done / total * 100) if total else 100
-        width = 20
-        filled = int(width * pct / 100)
-        bar = "#" * filled + "-" * (width - filled)
         elapsed = max(0.1, time.monotonic() - started)
-        eta = (elapsed / done * (total - done)) if done else 0
-        joke = troll._TROLL_JOKES[joke_index[0] % len(troll._TROLL_JOKES)]
-        joke_index[0] += 1
-        sys.stderr.write(
-            f"\r  [{bar}] {pct:3d}% ({done}/{total}) ~{eta:.0f}s  {joke[:52]:<52}")
+        sys.stderr.write(progress.render("setup", done, total, elapsed,
+                                         joke_index=joke_index[0]))
         sys.stderr.flush()
+        joke_index[0] += 1
         if done >= total:
             sys.stderr.write("\n")
 
-    with contextlib.nullcontext():
+    with heartbeat:
         result = onboard.run_setup(
             scope=scope, only=only, include_optional=include_optional,
             yes=yes, dry_run=dry_run, no_register=bool(getattr(args, "no_register", False)),

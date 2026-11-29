@@ -29,6 +29,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -56,6 +57,8 @@ __all__ = [
     "max_bytes_default",
     "read_bytes",
 ]
+
+_INSECURE_WARNED = False
 
 USER_AGENT = f"novium-upm/{__version__}"
 DEFAULT_TIMEOUT = 30.0
@@ -138,13 +141,69 @@ class _SafeRedirect(urllib.request.HTTPRedirectHandler):
 _SAFE_OPENER = urllib.request.build_opener(_SafeRedirect())
 
 
+def _insecure_allowed() -> bool:
+    return os.environ.get("NOVIUM_INSECURE_DOWNLOAD", "").strip().lower() in (
+        "1", "true", "yes", "on")
+
+
+def _ssl_failure(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return ("certificate_verify_failed" in text
+            or "certificate verify failed" in text
+            or "unable to get local issuer" in text
+            or "cafile" in text)
+
+
 def _open(req, timeout: float):
     """Use the safe opener only when credentials are present on the request."""
     headers = getattr(req, "headers", None) or {}
+    if _insecure_allowed():
+        global _INSECURE_WARNED
+        if not _INSECURE_WARNED:
+            print("nupm: warning: TLS verification disabled by "
+                  "NOVIUM_INSECURE_DOWNLOAD", file=sys.stderr)
+            _INSECURE_WARNED = True
+        import ssl
+
+        context = ssl._create_unverified_context()
+        opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context))
+        return opener.open(req, timeout=timeout)
     if any(str(key).lower() in ("authorization", "proxy-authorization")
            for key in headers):
         return _SAFE_OPENER.open(req, timeout=timeout)
     return urllib.request.urlopen(req, timeout=timeout)
+
+
+def _native_tls_fallback(url: str, dest: Path, timeout: float) -> bool:
+    """Retry an HTTPS fetch with the OS certificate store (curl / PowerShell).
+
+    Corporate proxies often install a private CA in the Windows store, which
+    Python's bundled certifi does not see. Windows' own curl.exe and
+    Invoke-WebRequest *do* see it. Returns True only when a non-empty file was
+    written to ``dest``.
+    """
+    if sys.platform != "win32":
+        return False
+    commands: list[list[str]] = []
+    curl = shutil.which("curl") or shutil.which("curl.exe")
+    if curl:
+        commands.append([curl, "-fL", "--max-time", str(int(timeout)),
+                         "-o", str(dest), url])
+    powershell = shutil.which("powershell") or shutil.which("pwsh")
+    if powershell:
+        ps = ("Invoke-WebRequest -Uri '" + url.replace("'", "''")
+              + "' -OutFile '" + str(dest).replace("'", "''")
+              + f"' -TimeoutSec {int(timeout)} -UseBasicParsing")
+        commands.append([powershell, "-NoProfile", "-Command", ps])
+    for command in commands:
+        try:
+            result = subprocess.run(command, capture_output=True, text=True,
+                                    timeout=timeout + 30, check=False)
+            if result.returncode == 0 and dest.is_file() and dest.stat().st_size > 0:
+                return True
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return False
 
 
 def _scheme(url: str) -> str:
@@ -259,13 +318,56 @@ def download(
     scheme = _scheme(url)
     started = time.monotonic()
 
+    # Cache fast path: a previously downloaded archive that still matches its
+    # checksum needs no network round-trip at all (reinstalls / retries).
+    if destination.is_file() and (expected_hash or expected_size is not None):
+        size = destination.stat().st_size
+        digest = ""
+        if expected_hash:
+            hasher = hashlib.new(algorithm)
+            with destination.open("rb") as source:
+                for chunk in iter(lambda: source.read(4 << 20), b""):
+                    hasher.update(chunk)
+            digest = hasher.hexdigest()
+        if ((not expected_hash or digest.lower() == expected_hash.strip().lower())
+                and (expected_size is None or size == expected_size)):
+            return DownloadResult(url, destination, size, digest, algorithm,
+                                  resumed_from=size,
+                                  elapsed=time.monotonic() - started)
+
     if scheme in ("", "file"):
         part, digest, size, resumed = _download_local(
             url, destination, algorithm, cap, progress)
     elif scheme in ("http", "https"):
-        part, digest, size, resumed = _download_http(
-            url, destination, algorithm, cap, resume, timeout, retries,
-            headers, progress)
+        try:
+            part, digest, size, resumed = _download_http(
+                url, destination, algorithm, cap, resume, timeout, retries,
+                headers, progress)
+        except (DownloadError, urllib.error.URLError, OSError) as exc:
+            if not _ssl_failure(exc) or _insecure_allowed():
+                raise
+            # Python's cert store may miss a corporate CA that the OS trusts.
+            native = destination.with_name(destination.name + ".native")
+            native.parent.mkdir(parents=True, exist_ok=True)
+            if not _native_tls_fallback(url, native, timeout):
+                raise
+            hasher = hashlib.new(algorithm)
+            with native.open("rb") as source:
+                for chunk in iter(lambda: source.read(1 << 20), b""):
+                    hasher.update(chunk)
+            digest = hasher.hexdigest()
+            size = native.stat().st_size
+            if expected_hash and digest.lower() != expected_hash.strip().lower():
+                native.unlink(missing_ok=True)
+                raise ChecksumMismatch(
+                    f"checksum verification failed ({algorithm}) for {url}") from exc
+            if expected_size is not None and size != expected_size:
+                native.unlink(missing_ok=True)
+                raise DownloadError(f"{url}: size {size} != expected {expected_size}") from exc
+            os.replace(native, destination)
+            return DownloadResult(url, destination, size, digest, algorithm,
+                                  resumed_from=0,
+                                  elapsed=time.monotonic() - started)
     else:
         raise DownloadError(f"Unsupported URL scheme: {scheme!r}")
 

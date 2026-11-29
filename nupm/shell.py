@@ -95,6 +95,41 @@ def _env_items(envs: Iterable[str], root: Path | None) -> list[tuple[str, str]]:
     return list(out.items())
 
 
+def _python_parts(python: str) -> tuple[str, list[str]]:
+    """Split ``--python`` into an executable and optional launcher flags.
+
+    Windows PCs with only the ``py`` launcher need e.g. ``py -3.13``; treating
+    the whole string as one executable produced a broken shell profile.
+    """
+    parts = str(python).split()
+    if not parts:
+        return "python", []
+    return parts[0], parts[1:]
+
+
+def _python_command(python: str, target: str, *, posix: bool) -> str:
+    exe, prefix = _python_parts(python)
+    quote = _sh_q if posix else _ps_q
+    pieces = [quote(exe), *(quote(part) for part in prefix), quote(target)]
+    return " ".join(pieces)
+
+
+def _daemon_autostart(posix: bool) -> list[str]:
+    """Start the persistent server once per shell so commands stay <100 ms."""
+    if posix:
+        return [
+            "",
+            "# Keep short commands fast: start the persistent daemon in background.",
+            '[ -z "${NOVIUM_NO_AUTODAEMON:-}" ] && nupm daemon start '
+            '>/dev/null 2>&1 || true',
+        ]
+    return [
+        "",
+        "# Keep short commands fast: start the persistent daemon in background.",
+        "if (-not $env:NOVIUM_NO_AUTODAEMON) { nupm daemon start *> $null }",
+    ]
+
+
 def _header(shell: str, root: Path | None) -> list[str]:
     mode = f"checkout {root}" if root else "installed PATH shims"
     return [
@@ -154,9 +189,10 @@ def render_powershell(envs: Iterable[str] = (), root: Path | None = None,
                  "novium-upm": "novium-upm.py"}
         for name, script in entry.items():
             target = root / script
+            cmd = _python_command(python, str(target), posix=False)
             lines += [
                 f"function global:{name} {{",
-                f"    & {_ps_q(python)} {_ps_q(str(target))} @args",
+                f"    & {cmd} @args",
                 "}",
             ]
     else:
@@ -171,6 +207,7 @@ def render_powershell(envs: Iterable[str] = (), root: Path | None = None,
                 "}",
             ]
 
+    lines += _daemon_autostart(posix=False)
     lines += ["", END]
     return "\n".join(lines) + "\n"
 
@@ -198,10 +235,12 @@ def render_posix(envs: Iterable[str] = (), root: Path | None = None,
         entry = {"nupm": "novium-upm.py", "novium": "novium.py",
                  "novium-upm": "novium-upm.py"}
         for name, script in entry.items():
-            lines.append(f"{name}() {{ {_sh_q(python)} {_sh_q(str(root / script))} \"$@\"; }}")
+            cmd = _python_command(python, str(root / script), posix=True)
+            lines.append(f"{name}() {{ {cmd} \"$@\"; }}")
     else:
         for name in SHIMS:
             lines.append(f"{name}() {{ command {name} \"$@\"; }}")
+    lines += _daemon_autostart(posix=True)
     lines += ["", END]
     return "\n".join(lines) + "\n"
 

@@ -132,7 +132,20 @@ class PackageRegistry:
         if not self.url:
             return {"packages": {}}
 
+        # Persistent cache for unsigned HTTP indexes: repeated commands do not
+        # pay for a network round-trip. Signed indexes are always verified
+        # fresh (a cache would bypass the trust gate), and local files are
+        # already fast enough that a cache would only add staleness.
+        from . import fastcache
+
         parsed = urllib.parse.urlparse(self.url)
+        cache_key = f"registry-index:v1:{self.url}"
+        cacheable = parsed.scheme in ("http", "https") and not self.require_signature
+        if cacheable and fastcache.enabled():
+            cached = fastcache.get(cache_key, 60.0, lambda: None)
+            if isinstance(cached, dict) and "packages" in cached:
+                self._cached_index = cached
+                return cached
         # A Windows drive letter is not a URL scheme (urlparse reads "C:" as one).
         is_file_ref = parsed.scheme in ("", "file") or (
             len(parsed.scheme) == 1 and parsed.scheme.isalpha()
@@ -202,6 +215,8 @@ class PackageRegistry:
                     if isinstance(value, str) and _is_relative_ref(value):
                         entry[key] = urllib.parse.urljoin(base_url, value)
 
+        if cacheable and fastcache.enabled() and "signature" not in data:
+            fastcache.get(cache_key, 60.0, lambda: data)
         self._cached_index = data
         return data
 
@@ -370,6 +385,11 @@ class PackageRegistry:
                 tf.write(json.dumps(index, indent=2, sort_keys=True) + "\n")
                 temp_path = Path(tf.name)
             temp_path.replace(index_file)
+        # A published index may be served over HTTP; drop any cached copy so
+        # the next command sees the new package immediately.
+        from . import fastcache
+
+        fastcache.invalidate_prefix("registry-index:v1:")
         return meta
 
     @staticmethod

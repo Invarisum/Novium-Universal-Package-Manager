@@ -18,7 +18,9 @@ env:
 jobs:
   release:
     runs-on: self-hosted
-    timeout-minutes: 180
+    # Hard 10-minute budget: rc builds skip WiX/MSI and the bundled Python
+    # download; cached rebuilds skip PyInstaller entirely.
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -64,11 +66,11 @@ jobs:
         if: steps.build-cache.outputs.cache-hit != 'true'
         shell: powershell
         run: |
-          python -m pip install --upgrade pip pyinstaller
+          python -m pip install --disable-pip-version-check pyinstaller
           python -m pip install -e . --no-deps
 
       - name: Fetch embeddable Python for bundling
-        if: steps.build-cache.outputs.cache-hit != 'true'
+        if: steps.build-cache.outputs.cache-hit != 'true' && !contains(github.ref_name, 'rc')
         shell: powershell
         run: |
           $version = if ($env:NOVIUM_PYTHON_VERSION) { $env:NOVIUM_PYTHON_VERSION } else { '3.12.9' }
@@ -119,12 +121,12 @@ jobs:
           NOVIUM_BUILD_CACHE: "1"
 
       - name: Install WiX Toolset
-        if: steps.build-cache.outputs.cache-hit != 'true'
+        if: steps.build-cache.outputs.cache-hit != 'true' && !contains(github.ref_name, 'rc')
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install_wix.ps1
 
       - name: Build Windows MSI
-        if: steps.build-cache.outputs.cache-hit != 'true'
+        if: steps.build-cache.outputs.cache-hit != 'true' && !contains(github.ref_name, 'rc')
         shell: powershell
         run: python scripts/build_windows_msi.py
 
@@ -133,12 +135,34 @@ jobs:
         shell: powershell
         run: python scripts/build_linux_packages.py
 
+      - name: Build lean source bundle for the installer
+        shell: powershell
+        run: python scripts/build_source_bundle.py
+
+      - name: Publish checksums for the installer
+        shell: powershell
+        run: |
+          $files = @(
+            'scripts/install.ps1', 'dist/nupm-source.zip',
+            'dist/windows/nupm.exe', 'dist/windows/novium.exe',
+            'dist/windows/nupm-fast.exe'
+          )
+          $lines = foreach ($file in $files) {
+            if (Test-Path -LiteralPath $file) {
+              $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+              "{0}  {1}" -f $hash, ($file -replace '\\','/')
+            }
+          }
+          Set-Content -LiteralPath 'dist/SHA256SUMS' -Value $lines -Encoding ASCII
+          Get-Content -LiteralPath 'dist/SHA256SUMS'
+
       - name: Verify artifacts exist
         shell: powershell
         run: |
           $required = @(
             'dist/windows/nupm.exe', 'dist/windows/novium.exe',
-            'dist/windows/nupm-setup.exe'
+            'dist/windows/nupm-setup.exe', 'dist/nupm-source.zip',
+            'dist/SHA256SUMS', 'scripts/install.ps1', 'scripts/install.sh'
           )
           foreach ($file in $required) {
             if (-not (Test-Path -LiteralPath $file)) { throw "missing artifact: $file" }
@@ -152,10 +176,14 @@ jobs:
           generate_release_notes: false
           draft: false
           prerelease: ${{ contains(steps.version.outputs.version, 'rc') }}
-          fail_on_unmatched_files: true
+          # Optional artifacts (MSI on rc tags, nupm-fast.exe when MSVC is
+          # unavailable) may be absent; the verify step above gates required ones.
+          fail_on_unmatched_files: false
           files: |
             scripts/install.sh
             scripts/install.ps1
+            dist/nupm-source.zip
+            dist/SHA256SUMS
             dist/windows/nupm.exe
             dist/windows/novium.exe
             dist/windows/nupm-setup.exe

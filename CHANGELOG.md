@@ -2,6 +2,71 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
+## [1.4.0rc14] — v1.4-rc14 — Fast commands, reliable installer, 10-minute release
+
+All of the sections below (performance, installer UX, caching, C++ accelerator,
+Defender/`py`/TLS fixes and the green test suite) ship in this release. The
+release workflow now has a hard 10-minute budget and skips WiX/MSI plus the
+bundled-Python download for prerelease tags.
+
+## [Unreleased] — Defender / `py` / TLS follow-up
+
+- **Windows Defender**: every downloaded file now has its Mark-of-the-Web
+  removed (`Unblock-File`), the lean bundle and EXEs are verified against
+  `SHA256SUMS`, and script shims are preferred over unsigned EXEs whenever a
+  Python interpreter exists. (A SmartScreen reputation prompt can only be
+  eliminated by code-signing the EXEs with an EV certificate.)
+- **Python vs `py`**: `py` is now the first candidate in the installer and all
+  Windows launchers; the exact `-3.X` minor is pinned from `py -0p`, shell
+  profiles accept `--python "py -3.13"`, and bare `python` is only a fallback.
+- **TLS/SSL**: the installer enables TLS 1.3 where available (TLS 1.2 always);
+  the downloader now falls back to Windows' OS certificate store via
+  `curl.exe`/PowerShell on certificate-chain errors, and honours
+  `NOVIUM_INSECURE_DOWNLOAD` consistently with a loud warning.
+
+## [Unreleased] — Follow-up hardening (all 8 remaining improvements)
+
+- **Daemon auto-start**: `cli.main()` starts the server in the background after
+  a command (never inside the daemon or when `NOVIUM_NO_AUTODAEMON=1`), and
+  generated shell profiles start it once per shell — a reboot no longer means
+  every command pays Python startup.
+- **Checksums**: releases publish `dist/SHA256SUMS`; `install.ps1` verifies the
+  lean bundle and frozen EXEs against it (opt out with `NOVIUM_NO_VERIFY=1`).
+- **Heartbeat**: `nupm/progress.py::LiveProgress` redraws the bar, percent, ETA
+  and a rotating joke every 2 s during a single slow package build/handler
+  install or `nupm setup` step.
+- **Cache correctness**: registry index cache entries record their key and can
+  be invalidated by prefix after `publish_local`; the installer download cache
+  is GC'd (30 days / 750 MB).
+- **Native help**: `nupm --help` / `-h` is served by `nupm-fast` without Python.
+- **Build portability**: `scripts/build_accelerator.py` finds MSVC through
+  `vswhere` and supplies INCLUDE/LIB itself; supports `clang-cl`, `/EHsc`, `/O2`.
+- **Python policy**: one-time note for Python 3.14+ (untested backends) and
+  `--python "py -3.13"` now works in generated shell profiles; profiles start
+  the daemon.
+- **Green test suite**: fixed contradictory release-notes test, made workflow
+  task tests use `sys.executable`, made the workspace test self-contained.
+
+## [Unreleased] — Performance and installer UX
+
+- **Sub-100 ms commands**: the native `nupm-fast` client handles `--version`,
+  jokes/fun, typo correction and daemon-backed commands in ~10–25 ms; the
+  PowerShell/cmd launchers prefer it and fall back to Python. The daemon stop
+  protocol now really shuts the server down.
+- **Lazy CLI**: building the argument parser no longer imports command handlers
+  or the download stack (~200 ms -> ~25 ms). A bounded edit-distance matcher
+  (`nupm.fastmatch`) replaces `difflib` for every correction path.
+- **Installer**: streams HTTP downloads with a live bar/ETA/cycling jokes,
+  caches downloads by URL, prefers a lean `nupm-source.zip` release asset,
+  extracts with native `tar.exe`/ZIP APIs, unblocks downloaded EXEs, pins the
+  exact `py -3.X` interpreter (including 3.13/3.14+), keeps the window open and
+  prints the essential commands at the end.
+- **Installs/caching**: verified downloads skip the network when the cached
+  archive matches its checksum; unsigned HTTP registry indexes use a TTL cache
+  (`nupm.fastcache`); package install progress shows a bar/ETA/jokes too.
+- **C++**: rewritten bounded matcher with stack rows and early exit, socket
+  timeouts for stale daemon files, more native `fun` actions, C++17 build.
+
 ## [1.4.0rc13] — v1.4-rc13 — Pure compatibility, fast startup, clear errors
 
 ### Download-page discovery and command reference (latest pass)

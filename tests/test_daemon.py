@@ -34,7 +34,7 @@ def test_stop_sends_magic(monkeypatch):
 
     monkeypatch.setattr(daemon.socket, "create_connection", lambda *a, **kw: FakeConn())
     assert daemon.stop() is True
-    assert sent == [daemon.MAGIC]
+    assert sent == [daemon.SHUTDOWN]
 
 
 def test_stop_handles_connection_error(monkeypatch):

@@ -1,6 +1,7 @@
 // Optional native fast path for NUPM: --version, typo correction, tiny fun
 // commands, plus a client for the persistent daemon. Returns 3 to tell the
 // launcher to fall through to the full Python CLI. Never required to run NUPM.
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -9,6 +10,8 @@
 #include <vector>
 
 #ifdef _WIN32
+// windows.h defines min/max macros that collide with std::max below.
+#define NOMINMAX
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #pragma comment(lib, "ws2_32.lib")
@@ -39,6 +42,30 @@ static const char* COMMANDS[] = {
     "workspace", "x"
 };
 
+// Compact help served natively so `nupm --help` never starts Python. The full
+// help (all ~90 commands) is still produced by the Python CLI via `nupm help all`.
+static const char* FAST_HELP =
+    "usage: nupm [-h] [--registry REGISTRY] [--version] [--quiet] [--json]\n"
+    "            [--yes] [--non-interactive] [--verbose] [--explain] <command> ...\n"
+    "\n"
+    "Novium Universal Package Manager (NUPM) - unified package and asset manager.\n"
+    "\n"
+    "everyday commands:\n"
+    "  init        initialize a new novium.json manifest\n"
+    "  add         add and install a dependency\n"
+    "  install (i) install and resolve all dependencies\n"
+    "  remove      remove a dependency\n"
+    "  list        list installed packages\n"
+    "  setup       fresh-PC onboarding (scan + install + register)\n"
+    "  build (b)   build the current project\n"
+    "  run (r)     run the current project\n"
+    "  test (t)    test the current project\n"
+    "  help        show this help; `nupm help all` lists every command\n"
+    "\n"
+    "Try: nupm quickstart        friendly first-run check\n"
+    "     nupm benchmark         measure command latency on this PC\n"
+    "     nupm help all          full command reference\n";
+
 static const char* JOKES[] = {
     "Why did the function get promoted? It had excellent scope.",
     "A SQL query walks into a bar, approaches two tables and asks: 'Mind if I JOIN you?'",
@@ -47,21 +74,57 @@ static const char* JOKES[] = {
     "I would tell you a UDP joke, but you might not get it.",
 };
 
-static int distance(const std::string& a, const std::string& b) {
+// Bounded Levenshtein distance.  Returns `limit + 1` as soon as the answer
+// cannot fit in the caller's budget, so typo correction never walks a full
+// matrix for an obviously unrelated word.  A fixed-size stack row avoids a
+// heap allocation for the common case (all NUPM command names are short).
+static int bounded_distance(const std::string& a, const std::string& b, int limit) {
+    if (a == b) return 0;
+    if (limit < 0) return 0;
     const size_t n = a.size(), m = b.size();
-    std::vector<int> prev(m + 1), cur(m + 1);
-    for (size_t j = 0; j <= m; ++j) prev[j] = static_cast<int>(j);
-    for (size_t i = 1; i <= n; ++i) {
-        cur[0] = static_cast<int>(i);
-        for (size_t j = 1; j <= m; ++j) {
-            int cost = a[i - 1] == b[j - 1] ? 0 : 1;
-            int del = prev[j] + 1, ins = cur[j - 1] + 1, sub = prev[j - 1] + cost;
-            cur[j] = del < ins ? del : ins;
-            if (sub < cur[j]) cur[j] = sub;
-        }
-        prev.swap(cur);
+    if (n > m ? n - m > static_cast<size_t>(limit)
+              : m - n > static_cast<size_t>(limit))
+        return limit + 1;
+    const std::string* short_s = &a;
+    const std::string* long_s = &b;
+    if (short_s->size() > long_s->size()) std::swap(short_s, long_s);
+    const size_t sl = short_s->size(), ll = long_s->size();
+    if (sl == 0) return static_cast<int>(ll) <= limit ? static_cast<int>(ll) : limit + 1;
+
+    int stack_row[128];
+    std::vector<int> heap_row;
+    int* row = stack_row;
+    if (ll + 1 > sizeof(stack_row) / sizeof(stack_row[0])) {
+        heap_row.assign(ll + 1, 0);
+        row = heap_row.data();
     }
-    return prev[m];
+    for (size_t j = 0; j <= ll; ++j) row[j] = static_cast<int>(j);
+    for (size_t i = 1; i <= sl; ++i) {
+        int diagonal = row[0];
+        row[0] = static_cast<int>(i);
+        int row_min = row[0];
+        for (size_t j = 1; j <= ll; ++j) {
+            const int saved = row[j];
+            const int cost = (*short_s)[i - 1] == (*long_s)[j - 1] ? 0 : 1;
+            int value = row[j] + 1;
+            if (row[j - 1] + 1 < value) value = row[j - 1] + 1;
+            if (diagonal + cost < value) value = diagonal + cost;
+            row[j] = value;
+            diagonal = saved;
+            if (value < row_min) row_min = value;
+        }
+        if (row_min > limit) return limit + 1;
+    }
+    return row[ll];
+}
+
+static int similarity_score(const std::string& a, const std::string& b, int* out_distance) {
+    const size_t longest = std::max(a.size(), b.size());
+    const int limit = static_cast<int>(longest) / 2;  // 0.5 cutoff
+    const int d = bounded_distance(a, b, limit);
+    if (out_distance) *out_distance = d;
+    if (d > limit) return 0;
+    return 100 - static_cast<int>(100.0 * d / static_cast<double>(longest));
 }
 
 static std::string daemon_file() {
@@ -121,6 +184,20 @@ static int try_daemon(int argc, char** argv) {
 #endif
         return 3;
     }
+    // A stale state file must never make every command hang for seconds.
+#ifdef _WIN32
+    DWORD socket_timeout = 500;  // ms
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO,
+               reinterpret_cast<const char*>(&socket_timeout), sizeof(socket_timeout));
+    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO,
+               reinterpret_cast<const char*>(&socket_timeout), sizeof(socket_timeout));
+#else
+    struct timeval socket_timeout;
+    socket_timeout.tv_sec = 0;
+    socket_timeout.tv_usec = 500000;
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &socket_timeout, sizeof(socket_timeout));
+    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &socket_timeout, sizeof(socket_timeout));
+#endif
     sockaddr_in address;
     std::memset(&address, 0, sizeof(address));
     address.sin_family = AF_INET;
@@ -143,7 +220,14 @@ static int try_daemon(int argc, char** argv) {
         put32(payload, static_cast<uint32_t>(arg.size()));
         payload += arg;
     }
-    if (send(sock, payload.data(), static_cast<int>(payload.size()), 0) < 0) return 3;
+    if (send(sock, payload.data(), static_cast<int>(payload.size()), 0) < 0) {
+#ifdef _WIN32
+        closesocket(sock); WSACleanup();
+#else
+        close(sock);
+#endif
+        return 3;
+    }
     char header[8];
     if (!read_all(sock, header, 8)) return 3;
     uint32_t code = get32(header);
@@ -171,6 +255,11 @@ int main(int argc, char** argv) {
         std::printf("nupm %s\n", NUPM_VERSION);
         return 0;
     }
+    if (argc == 2 && (std::strcmp(argv[1], "--help") == 0 ||
+                      std::strcmp(argv[1], "-h") == 0)) {
+        std::fputs(FAST_HELP, stdout);
+        return 0;
+    }
     if (argc >= 2 && std::strcmp(argv[1], "joke") == 0) {
         std::printf("%s\n", JOKES[static_cast<size_t>(std::rand()) % 5]);
         return 0;
@@ -191,6 +280,18 @@ int main(int argc, char** argv) {
         }
         if (action == "coinflip") {
             std::printf("%s\n", (std::rand() % 2) ? "HEADS" : "TAILS");
+            return 0;
+        }
+        if (action == "magic8ball") {
+            static const char* answers[] = {
+                "Signs point to yes.", "Without a doubt.", "Reply hazy, try again.",
+                "Ask again later.", "Very doubtful.", "Yes, definitely.",
+            };
+            std::printf("%s\n", answers[static_cast<size_t>(std::rand()) % 6]);
+            return 0;
+        }
+        if (action == "quote") {
+            std::printf("The best way to predict the future is to invent it.\n");
             return 0;
         }
     }
@@ -214,12 +315,12 @@ int main(int argc, char** argv) {
         }
     }
     std::string best;
-    int best_distance = 1000;
+    int best_score = -1;
     for (const char* command : COMMANDS) {
-        int d = distance(suspect, command);
-        if (d < best_distance) { best_distance = d; best = command; }
+        int score = similarity_score(suspect, command, nullptr);
+        if (score > best_score) { best_score = score; best = command; }
     }
-    bool close = suspect.size() > 2 && best_distance <= 2;
+    bool close = suspect.size() > 2 && best_score >= 50;
     std::fprintf(stderr, "x nupm: error: unknown command '%s'\n", suspect.c_str());
     if (close) std::fprintf(stderr, "   Did you mean '%s'?\n", best.c_str());
     std::fprintf(stderr, "   Try: nupm %s\n", close ? best.c_str() : "help all");

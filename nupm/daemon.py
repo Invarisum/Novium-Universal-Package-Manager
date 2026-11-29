@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 
 MAGIC = b"NUPM"
+SHUTDOWN = b"NUPX"  # 4-byte out-of-band stop signal
+_stop_requested = False
 
 
 def state_path() -> Path:
@@ -37,8 +39,13 @@ def _read_exact(conn: socket.socket, size: int) -> bytes:
 
 
 def handle(conn: socket.socket, token: str) -> None:
+    global _stop_requested
     try:
-        if _read_exact(conn, 4) != MAGIC:
+        magic = _read_exact(conn, 4)
+        if magic == SHUTDOWN:
+            _stop_requested = True
+            return
+        if magic != MAGIC:
             return
         client_token = _read_exact(conn, int.from_bytes(
             _read_exact(conn, 4), "little")).decode("utf-8", "replace")
@@ -51,6 +58,9 @@ def handle(conn: socket.socket, token: str) -> None:
             argv.append(_read_exact(conn, size).decode("utf-8", "replace"))
         from .cli import main
 
+        # Commands executed *by* the daemon must never try to spawn another
+        # daemon. cli.main() checks this flag before its best-effort start.
+        os.environ["NOVIUM_IN_DAEMON"] = "1"
         out, err = io.StringIO(), io.StringIO()
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -79,10 +89,14 @@ def serve(*, host: str = "127.0.0.1", port: int = 0) -> int:
     listener.listen(16)
     actual_port = listener.getsockname()[1]
     state_path().write_text(f"{actual_port}\n{token}\n", encoding="ascii")
+    global _stop_requested
+    _stop_requested = False
     try:
         while True:
             conn, _ = listener.accept()
             handle(conn, token)
+            if _stop_requested:
+                break
     except KeyboardInterrupt:
         return 0
     finally:
@@ -107,7 +121,7 @@ def stop() -> bool:
         return False
     try:
         with socket.create_connection(("127.0.0.1", data["port"]), timeout=2) as conn:
-            conn.sendall(MAGIC)
+            conn.sendall(SHUTDOWN)
         return True
     except OSError:
         return False

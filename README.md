@@ -2,7 +2,7 @@
 
 > **The unified package, dependency, and asset manager engineered for everything in the Novium Software Stack.**
 >
-> **Release:** NUPM **v1.4-rc13** (`novium_upm` 1.4.0rc13 / edition 2024)
+> **Release:** NUPM **v1.4-rc14** (`novium_upm` 1.4.0rc14 / edition 2024)
 > **Install once, use everywhere:** one-line installers on GitHub releases, then `nupm --version` works on any machine.
 
 ```
@@ -57,10 +57,22 @@ iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases
 > Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 > ```
 
-The script installer downloads the latest release (falling back to a shallow
-git clone), installs NUPM under `~/.novium/nupm` (POSIX) or
+The script installer downloads a **lean source bundle** (`nupm-source.zip`, a
+few MB) instead of the full GitHub tarball (which includes ~130 MB of CI
+build artifacts), caches every download, streams it with a live progress bar /
+ETA / rotating jokes, and extracts it with the OS's native `tar.exe`/ZIP APIs.
+Downloads are verified against the release's `SHA256SUMS` and unblocked
+automatically; whenever a Python 3.10+ interpreter
+is available, the installer uses script shims rather than unsigned EXEs — so
+Defender SmartScreen should not interrupt every command. Interpreters are
+selected with the exact `py -3.X` version (3.13, 3.14 and newer included), not
+a bare `python`, which may not exist on the machine.
+
+It installs NUPM under `~/.novium/nupm` (POSIX) or
 `%LOCALAPPDATA%\.novium\nupm` (Windows), and drops `nupm`/`novium` shims on
-`~/.local/bin` (POSIX) or `%LOCALAPPDATA%\novium\bin` (Windows). Then:
+`~/.local/bin` (POSIX) or `%LOCALAPPDATA%\novium\bin` (Windows). The console
+stays open when finished (pass `-NoPause` for automation) and prints the
+essential next commands. Then:
 
 ```bash
 nupm --version
@@ -138,16 +150,25 @@ Sample output (Windows, warm file cache; your numbers will differ):
 
 ```
 +─ Benchmarks  (median of runs) ───────────────────────────────────────+
-|   cold CLI startup                   289.9 ms                       |
-|   parser build                        18.3 ms  (55 ops/s)           |
+|   cold CLI startup                    74.8 ms                       |
+|   parser build                        25.0 ms  (40 ops/s)           |
 |   tool scan (3 tools)                149.2 ms                       |
 |   registry index (local)               0.6 ms                       |
 |   install verify/copy (150 MB)       245 MB/s  ->  ETA 0.6 s         |
 +──────────────────────────────────────────────────────────────────────+
 ```
 
+For warm commands the native `nupm-fast` client talks to the persistent
+`nupm daemon` (started by the installer): `--version`, joke/fun commands,
+typo correction and all daemon-backed commands complete in ~10–25 ms on
+Windows — comfortably under the 100 ms target. The installer, generated shell
+profiles and the Python CLI itself start the daemon in the background, so it
+survives restarts without manual action (`nupm daemon start` still works, and
+`NOVIUM_NO_AUTODAEMON=1` disables auto-start). The Python CLI remains the
+fallback when the helper is unavailable.
+
 - **cold CLI startup** — a real subprocess imports the CLI and builds the
-  parser (v1.4's lazy imports removed ~40 eager module imports here).
+  parser (lazy handlers/helpers keep this near Python's own startup cost).
 - **parser build / tool scan / registry** — in-process medians; tool detection
   is disk-cached across processes (6 h TTL) so steady-state scans are cheaper
   than the number shown, which forces a refresh.

@@ -7,13 +7,42 @@ names are re-exported here for backwards compatibility.
 from __future__ import annotations
 
 import argparse
-import difflib
 import os
 import sys
 from typing import NoReturn
 
 from . import __version__ as _pkg_version
-from . import theme, ux
+from . import fastmatch
+
+
+class _LazyModule:
+    """Defer importing a helper module until an attribute is actually used."""
+
+    __slots__ = ("_module", "name")
+
+    def __init__(self, name: str) -> None:
+        object.__setattr__(self, "name", name)
+        object.__setattr__(self, "_module", None)
+
+    def _resolve(self):
+        module = object.__getattribute__(self, "_module")
+        if module is None:
+            from importlib import import_module
+
+            module = import_module("." + object.__getattribute__(self, "name"),
+                                   "nupm")
+            object.__setattr__(self, "_module", module)
+        return module
+
+    def __getattr__(self, name: str):
+        return getattr(self._resolve(), name)
+
+    def __setattr__(self, name: str, value) -> None:
+        setattr(self._resolve(), name, value)
+
+
+theme = _LazyModule("theme")
+ux = _LazyModule("ux")
 
 # Importing every command module up front made even ``nupm --version`` load
 # ~40 NUPM modules / 240 stdlib modules. Resolve the public CLI names on first
@@ -30,6 +59,9 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "trollify": (".troll", "trollify"),
 }
 for _cmd in (
+    # These two are called *while* building the parser, so they live in a
+    # dependency-free leaf module instead of pulling in every command handler.
+    # (They are overridden just below.)
     "_add_common_install_flags", "_add_frozen_flag",
     "cmd_add", "cmd_audit", "cmd_b", "cmd_bundle", "cmd_cache", "cmd_ci",
     "cmd_clean", "cmd_completion", "cmd_config", "cmd_daemon", "cmd_doctor", "cmd_env",
@@ -49,6 +81,48 @@ for _cmd in (
 ):
     _LAZY_IMPORTS[_cmd] = (".commands", _cmd)
 
+# Parser-time helpers must not import the command engine.
+for _flag_helper in ("_add_common_install_flags", "_add_frozen_flag"):
+    _LAZY_IMPORTS[_flag_helper] = (".argflags", _flag_helper)
+
+
+class _LazyCommand:
+    """Callable placeholder for a command handler.
+
+    ``build_parser()`` only needs *a callable* for ``set_defaults(func=...)``.
+    Resolving the real handler at call time keeps ``--help`` and argument
+    validation from importing every command module (and the install engine).
+    """
+
+    __slots__ = ("module", "name")
+
+    def __init__(self, module: str, name: str) -> None:
+        self.module = module
+        self.name = name
+
+    def resolve(self):
+        from importlib import import_module
+
+        func = getattr(import_module(self.module, "nupm"), self.name)
+        if self.name.startswith("cmd_"):
+            from . import commands
+
+            commands._ensure_handler_globals(func)
+        return func
+
+    def __call__(self, *args, **kwargs):
+        return self.resolve()(*args, **kwargs)
+
+    def __repr__(self) -> str:
+        return f"<lazy {self.module}:{self.name}>"
+
+
+# Install proxies for every lazily resolved callable.  ``setdefault`` keeps a
+# monkeypatch applied before the first parser build (tests rely on that).
+for _lazy_name, (_lazy_module, _lazy_attr) in tuple(_LAZY_IMPORTS.items()):
+    if _lazy_name not in ("BACKENDS", "DEFAULT_TIMEOUT", "SHELLS"):
+        globals().setdefault(_lazy_name, _LazyCommand(_lazy_module, _lazy_attr))
+
 
 def __getattr__(name: str):
     target = _LAZY_IMPORTS.get(name)
@@ -64,6 +138,14 @@ def __getattr__(name: str):
 def __dir__():
     return sorted(set(globals()) | set(_LAZY_IMPORTS))
 
+
+#: Static parser-time mirrors of the small tables in ``backends``, ``shell``
+#: and ``downloader``.  Importing those modules just to build argparse costs
+#: ~170 ms; the authoritative values are still resolved lazily on first
+#: attribute access and are asserted against these mirrors by the test suite.
+_BACKEND_NAMES = ("apt", "cargo", "go", "pip", "uv")
+_SHELL_NAMES = ("powershell", "pwsh", "bash", "zsh")
+_DEFAULT_TIMEOUT = 30.0
 
 #: Set by _HighlightParser.error() so main() does not also print its legacy
 #: (and frequently wrong) "unknown command" fallback for subparser errors.
@@ -86,25 +168,74 @@ def _interactive() -> bool:
                 or os.environ.get("NOVIUM_QUIET") or os.environ.get("NOVIUM_JSON"))
 
 
-def _bind_parser_names() -> None:
-    """Bind the handlers the parser references into module globals.
+_PYTHON_WARNED = False
 
-    Bare name lookups inside a function do not go through PEP 562, so the
-    parser's ``cmd_*`` references need real globals. The commands module is
-    cheap to import now; the other three are tiny leaf modules.
+
+def _warn_untested_python() -> None:
+    """One-time heads-up for Python versions newer than the tested matrix."""
+    import sys
+
+    global _PYTHON_WARNED
+    if _PYTHON_WARNED:
+        return
+    if sys.version_info < (3, 14) or os.environ.get("NOVIUM_NO_VERSION_WARN"):
+        return
+    if any(flag in sys.argv[1:] for flag in ("--quiet", "--json")):
+        return
+    _PYTHON_WARNED = True
+    print(
+        f"nupm: note: Python {sys.version_info.major}.{sys.version_info.minor} "
+        "is newer than the tested 3.10-3.13 range; some optional backends "
+        "may not have wheels yet. Set NOVIUM_NO_VERSION_WARN=1 to silence.",
+        file=sys.stderr,
+    )
+
+
+def _maybe_start_daemon(command: str) -> None:
+    """Best-effort background daemon start so later commands stay <100 ms.
+
+    Called after a command finishes. It never runs inside the daemon itself,
+    for the ``daemon`` command, for scripted runs that opted out, or when a
+    state file already says the server is alive.
     """
-    if "cmd_help" not in globals():
-        from importlib import import_module
+    if (os.environ.get("NOVIUM_IN_DAEMON")
+            or os.environ.get("NOVIUM_NO_AUTODAEMON")
+            or command == "daemon"):
+        return
+    try:
+        from . import daemon
 
-        commands = import_module(".commands", "nupm")
-        for name, (module, attr) in _LAZY_IMPORTS.items():
-            if module == ".commands":
-                # setdefault preserves any monkeypatch applied before the first
-                # parser build (e.g. tests patching joke_command).
-                globals().setdefault(name, getattr(commands, attr))
-        for name in ("BACKENDS", "DEFAULT_TIMEOUT", "SHELLS", "joke_command", "trollify"):
+        if daemon.status().get("running"):
+            return
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        script = Path(__file__).resolve().parent / "daemon.py"
+        flags = 0
+        if sys.platform == "win32":
+            flags = (getattr(subprocess, "DETACHED_PROCESS", 0)
+                     | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        subprocess.Popen([sys.executable, str(script)],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=flags, close_fds=True)
+    except Exception:
+        pass  # performance optimisation only; never fail a command for it
+
+
+def _bind_parser_names() -> None:
+    """Bind the handful of *values* the parser needs while being built.
+
+    Command handlers are lazy callables (see :class:`_LazyCommand`); only the
+    backend/shell tables and the download timeout are needed at parser-build
+    time, and those come from tiny leaf modules.
+    """
+    from importlib import import_module
+
+    for name in ("BACKENDS", "DEFAULT_TIMEOUT", "SHELLS"):
+        if name not in globals():
             module, attr = _LAZY_IMPORTS[name]
-            globals().setdefault(name, getattr(import_module(module, "nupm"), attr))
+            globals()[name] = getattr(import_module(module, "nupm"), attr)
 
 __all__ = [
     "build_parser",
@@ -210,7 +341,6 @@ EVERYDAY_COMMANDS: frozenset[str] = frozenset({
 
 
 def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
-    _bind_parser_names()
     parser = _HighlightParser(
         prog="nupm",
         formatter_class=_ThemeHelpFormatter,
@@ -322,7 +452,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     # remove
     p_remove = subparsers.add_parser("remove", help="Remove a dependency")
     p_remove.add_argument("package", help="Package name to remove")
-    p_remove.add_argument("--via", choices=sorted(BACKENDS), default="",
+    p_remove.add_argument("--via", choices=_BACKEND_NAMES, default="",
                           help="Delegate removal to pip/uv/cargo/go/apt")
     p_remove.add_argument("--background", action="store_true",
                           help="Run removal in the background; returns a job id immediately")
@@ -416,7 +546,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     _add_frozen_flag(p_install)
     p_install.add_argument("--estimate", action="store_true",
                            help="Preview packages, sizes and rough download time only")
-    p_install.add_argument("--via", choices=sorted(BACKENDS), default="",
+    p_install.add_argument("--via", choices=_BACKEND_NAMES, default="",
                            help="Delegate this operation to pip/uv/cargo/go/apt")
     p_install.set_defaults(func=cmd_install)
 
@@ -458,7 +588,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_list = subparsers.add_parser("list", help="List installed packages")
     p_list.add_argument("--kind", help="Filter by package kind")
     p_list.add_argument("--profile", help="Filter by profile name (dev, usual, custom)")
-    p_list.add_argument("--via", choices=sorted(BACKENDS), default="",
+    p_list.add_argument("--via", choices=_BACKEND_NAMES, default="",
                         help="List packages from pip/uv/cargo/go/apt")
     p_list.add_argument("--json", action="store_true",
                         help="Emit machine-readable JSON")
@@ -468,7 +598,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_search = subparsers.add_parser("search", help="Search registries for packages")
     p_search.add_argument("query", nargs="?", default="", help="Name/description/tag substring")
     p_search.add_argument("--kind", help="Filter by package kind")
-    p_search.add_argument("--via", choices=sorted(BACKENDS), default="",
+    p_search.add_argument("--via", choices=_BACKEND_NAMES, default="",
                           help="Search pip/uv/cargo/go/apt instead of NUPM registries")
     p_search.add_argument("--dry-run", action="store_true",
                           help="For --via: print the command without executing")
@@ -736,7 +866,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     )
     p_shell.add_argument("action", choices=["init", "prompt"],
                          help="init | prompt")
-    p_shell.add_argument("shell", nargs="?", choices=SHELLS,
+    p_shell.add_argument("shell", nargs="?", choices=_SHELL_NAMES,
                          help="powershell | pwsh | bash | zsh (for `init`)")
     p_shell.add_argument("--root", default="", metavar="DIR",
                          help="Source checkout to route shims to (default: discover)")
@@ -912,7 +1042,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                              choices=["sha256", "sha512", "sha1", "md5", "blake2b"],
                              help="Digest algorithm (default: sha256)")
         p_fetch.add_argument("--jobs", type=int, default=4, help="Parallel downloads")
-        p_fetch.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT)
+        p_fetch.add_argument("--timeout", type=float, default=_DEFAULT_TIMEOUT)
         p_fetch.add_argument("--max-bytes", type=int, default=0,
                              help="Per-file size cap (default: NOVIUM_MAX_DOWNLOAD_BYTES)")
         p_fetch.add_argument("--no-resume", action="store_true",
@@ -1051,7 +1181,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     _add_frozen_flag(p_i)
     p_i.add_argument("--estimate", action="store_true",
                      help="Preview packages, sizes and rough download time only")
-    p_i.add_argument("--via", choices=sorted(BACKENDS), default="",
+    p_i.add_argument("--via", choices=_BACKEND_NAMES, default="",
                      help="Delegate this operation to pip/uv/cargo/go/apt")
     p_i.set_defaults(func=cmd_install)
 
@@ -1168,7 +1298,7 @@ def _suggest_command(mistyped: str, parser: argparse.ArgumentParser) -> str | No
     if not subparsers_actions:
         return None
     choices = list(subparsers_actions[0].choices.keys())
-    matches = difflib.get_close_matches(mistyped, choices, n=1, cutoff=0.5)
+    matches = fastmatch.closest(mistyped, choices, n=1, cutoff=0.5)
     return matches[0] if matches else None
 
 
@@ -1315,7 +1445,7 @@ def _classify_error(
             opt for action in parser._actions for opt in getattr(action, "option_strings", [])
             if opt.startswith("-")
         ]
-        close = [item for item in difflib.get_close_matches(bad, options, n=2, cutoff=0.6)
+        close = [item for item in fastmatch.closest(bad, options, n=2, cutoff=0.6)
                  if item != bad]
         notes = []
         if bad.startswith("-") and close:
@@ -1348,6 +1478,7 @@ def main(argv: list[str] | None = None) -> int:
     # Fast path: `--version` needs no handlers, so skip building the full
     # parser (and importing every command module) entirely.
     fast_argv = list(argv if argv is not None else sys.argv[1:])
+    _warn_untested_python()
     if fast_argv in (["--version"], ["-V"]):
         print(f"nupm {_pkg_version}")
         raise SystemExit(0)
@@ -1373,8 +1504,7 @@ def main(argv: list[str] | None = None) -> int:
         suspect = token
         break
     if suspect and suspect not in _KNOWN_COMMANDS:
-        fast_matches = difflib.get_close_matches(suspect, _KNOWN_COMMANDS, n=1,
-                                                 cutoff=0.5)
+        fast_matches = fastmatch.closest(suspect, _KNOWN_COMMANDS, n=1, cutoff=0.5)
         guess = fast_matches[0] if fast_matches else ""
         print(_render_error_line("nupm", f"unknown command '{suspect}'", suspect),
               file=sys.stderr)
@@ -1452,6 +1582,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             from . import commands as _commands
 
+            if isinstance(args.func, _LazyCommand):
+                args.func = args.func.resolve()
             _commands._ensure_handler_globals(args.func)
             result = args.func(args)
             if ux.flag("explain"):
@@ -1477,3 +1609,5 @@ def main(argv: list[str] | None = None) -> int:
                 traceback.print_exc()
             ux.hint(_error_hint(e, getattr(args, "command", "")))
             return 1
+        finally:
+            _maybe_start_daemon(getattr(args, "command", ""))

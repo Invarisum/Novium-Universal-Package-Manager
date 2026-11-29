@@ -14,7 +14,7 @@ import time
 from collections.abc import Iterator
 from typing import Any
 
-from . import theme
+from . import progress, theme
 
 _DEFAULTS = {"quiet": False, "json": False, "yes": False,
              "non_interactive": False, "verbose": False, "explain": False}
@@ -269,16 +269,18 @@ class Progress:
     """
 
     def __init__(self, label: str, *, interval: float = 0.1,
-                 min_bytes: int = 1 << 20):
+                 min_bytes: int = 1 << 20, jokes: bool = True):
         self.label = label
         self.interval = interval
         self.min_bytes = min_bytes  # don't print a progress line for tiny files
+        self.jokes = jokes
         self._lock = threading.Lock()
         self._last = float("-inf")  # always emit the first update
         self._start = time.monotonic()
         self._done = 0
         self._total: int | None = None
         self._suppressed = False
+        self._joke_index = 0
 
     def __call__(self, chunk: int, total: int | None) -> None:
         if flag("quiet") or flag("json"):
@@ -295,17 +297,18 @@ class Progress:
                 return
             self._last = now
             done, total_value = self._done, self._total
+            joke_index = self._joke_index if self.jokes else -1
+            self._joke_index += 1
         elapsed = max(0.001, now - self._start)
-        rate = done / elapsed
-        if total_value and rate > 0:
-            pct = min(100.0, done / total_value * 100)
-            remaining = max(0, total_value - done)
-            eta = remaining / rate
-            message = (f"\r  {self.label}: {pct:5.1f}% "
-                       f"({human_bytes(done)}/{human_bytes(total_value)}, "
-                       f"~{duration(eta)} left)")
-        else:
-            message = f"\r  {self.label}: {human_bytes(done)} ({duration(elapsed)} elapsed)"
+        # Keep a human-readable byte count next to the percentage while the
+        # shared renderer supplies the bar, ETA and a joke that cycles on every
+        # update — a long install no longer looks frozen.
+        message = progress.render(self.label, done, total_value, elapsed,
+                                  joke_index=joke_index)
+        if total_value:
+            message = message.replace(
+                f"({done}/{total_value},",
+                f"({human_bytes(done)}/{human_bytes(total_value)},", 1)
         sys.stderr.write(message)
         sys.stderr.flush()
 
