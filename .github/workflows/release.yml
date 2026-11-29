@@ -328,6 +328,7 @@ jobs:
             nupm-source.zip
             dist/SHA256SUMS
             dist/windows/nupm.exe
+            dist/windows/nupm-fast.exe
             dist/windows/novium.exe
             dist/windows/nupm-setup.exe
             dist/windows/nupm-*.msi
