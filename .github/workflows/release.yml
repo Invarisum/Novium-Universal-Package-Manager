@@ -12,17 +12,17 @@ on:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
-# One job builds everything in the same workspace. Separate jobs would upload
-# and download ~GB artifacts across a slow self-hosted network (the old 2h
-# builds). Cached outputs make unchanged rebuilds nearly instant.
+# Independent build jobs run in parallel on the self-hosted runner pool; the
+# final release job waits for all of them and publishes one GitHub release.
+# Each job has its own workspace, so parallel builds cannot overwrite each
+# other. On a host with several runner processes they execute simultaneously;
+# with a single runner process GitHub queues them, but the graph is parallel.
 jobs:
-  release:
+  windows:
     runs-on: self-hosted
-    # Hard 10-minute budget: rc builds skip WiX/MSI and the bundled Python
-    # download; cached rebuilds skip PyInstaller entirely.
-    timeout-minutes: 10
+    timeout-minutes: 7
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v5
 
@@ -45,13 +45,6 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
-      - name: Validate release version against pyproject
-        id: version
-        shell: powershell
-        run: |
-          $pyVersion = (python -c "import tomllib, pathlib; print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version'])").Trim()
-          python scripts/check_release_version.py ${{ github.ref_name }} $pyVersion
-
       - name: Cache built artifacts
         id: build-cache
         uses: actions/cache@v5
@@ -69,8 +62,11 @@ jobs:
           python -m pip install --disable-pip-version-check pyinstaller
           python -m pip install -e . --no-deps
 
+      # Prereleases ship a smaller setup EXE: the installer provisions Python
+      # at run time. Stable tags embed it for a fully offline first run.
       - name: Fetch embeddable Python for bundling
         if: steps.build-cache.outputs.cache-hit != 'true' && !contains(github.ref_name, 'rc')
+        timeout-minutes: 2
         shell: powershell
         run: |
           $version = if ($env:NOVIUM_PYTHON_VERSION) { $env:NOVIUM_PYTHON_VERSION } else { '3.12.9' }
@@ -87,15 +83,15 @@ jobs:
             foreach ($attempt in 1..3) {
               if ($ok) { break }
               try {
-                Invoke-WebRequest -Uri $url -OutFile $zip -TimeoutSec 300 -ErrorAction Stop
+                Invoke-WebRequest -Uri $url -OutFile $zip -TimeoutSec 60 -ErrorAction Stop
                 if ((Test-Path $zip) -and ((Get-Item $zip).Length -gt 0)) { $ok = $true }
               } catch {
                 if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
-                  & curl.exe -fL --max-time 300 -o $zip $url 2>$null
+                  & curl.exe -fL --max-time 60 -o $zip $url 2>$null
                   if ((Test-Path $zip) -and ((Get-Item $zip).Length -gt 0)) { $ok = $true }
                 }
               }
-              if (-not $ok) { Start-Sleep -Seconds (5 * $attempt) }
+              if (-not $ok) { Start-Sleep -Seconds (2 * $attempt) }
             }
             if ($ok) { break }
           }
@@ -105,7 +101,6 @@ jobs:
             Write-Host "nupm: bundled Python runtime ready at $dir"
           } else {
             Write-Warning "nupm: could not fetch embeddable Python; continuing without it."
-            Write-Warning "nupm: the installer will provision Python at run time."
           }
 
       - name: Enable MSVC compiler for native fast client
@@ -120,24 +115,101 @@ jobs:
         env:
           NOVIUM_BUILD_CACHE: "1"
 
-      - name: Install WiX Toolset
-        if: steps.build-cache.outputs.cache-hit != 'true' && !contains(github.ref_name, 'rc')
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install_wix.ps1
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/windows/*
+          if-no-files-found: error
 
-      - name: Build Windows MSI
-        if: steps.build-cache.outputs.cache-hit != 'true' && !contains(github.ref_name, 'rc')
-        shell: powershell
-        run: python scripts/build_windows_msi.py
-
-      - name: Build portable Unix packages
-        if: steps.build-cache.outputs.cache-hit != 'true'
-        shell: powershell
-        run: python scripts/build_linux_packages.py
-
+  assets:
+    runs-on: self-hosted
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
       - name: Build lean source bundle for the installer
         shell: powershell
         run: python scripts/build_source_bundle.py
+      - name: Upload source bundle and install scripts
+        uses: actions/upload-artifact@v4
+        with:
+          name: assets
+          path: |
+            dist/nupm-source.zip
+            scripts/install.ps1
+            scripts/install.sh
+          if-no-files-found: error
+
+  unix:
+    runs-on: self-hosted
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Build portable Unix packages
+        shell: powershell
+        run: python scripts/build_linux_packages.py
+      - name: Upload Unix artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: unix
+          path: dist/unix/*
+          if-no-files-found: error
+
+  release:
+    needs: [windows, assets, unix]
+    runs-on: self-hosted
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check for system Python
+        id: pycheck
+        shell: powershell
+        run: |
+          $needed = "1"
+          if (Get-Command python -ErrorAction SilentlyContinue) {
+            & python -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
+            if ($LASTEXITCODE -eq 0) { $needed = "0" }
+          }
+          "needed=$needed" >> $env:GITHUB_OUTPUT
+
+      - name: Set up Python
+        if: steps.pycheck.outputs.needed == '1'
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Validate release version against pyproject
+        id: version
+        shell: powershell
+        run: |
+          $pyVersion = (python -c "import tomllib, pathlib; print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version'])").Trim()
+          python scripts/check_release_version.py ${{ github.ref_name }} $pyVersion
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Assemble release workspace
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path dist\windows, dist\unix | Out-Null
+          Copy-Item -Path artifacts\windows\* -Destination dist\windows -Recurse -Force
+          Copy-Item -Path artifacts\unix\* -Destination dist\unix -Recurse -Force
+          Copy-Item -Path artifacts\assets\* -Destination . -Recurse -Force
 
       - name: Publish checksums for the installer
         shell: powershell
@@ -176,8 +248,8 @@ jobs:
           generate_release_notes: false
           draft: false
           prerelease: ${{ contains(steps.version.outputs.version, 'rc') }}
-          # Optional artifacts (MSI on rc tags, nupm-fast.exe when MSVC is
-          # unavailable) may be absent; the verify step above gates required ones.
+          # Optional artifacts (MSI on rc tags, nupm-fast.exe without MSVC)
+          # may be absent; the verify step above gates required ones.
           fail_on_unmatched_files: false
           files: |
             scripts/install.sh

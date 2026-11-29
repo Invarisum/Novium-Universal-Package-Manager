@@ -130,15 +130,27 @@ class TestReleaseWorkflow(unittest.TestCase):
             data = yaml.safe_load((root / name).read_text(encoding="utf-8"))
             assert data["env"]["FORCE_JAVASCRIPT_ACTIONS_TO_NODE24"] is True
         data = yaml.safe_load((root / "release.yml").read_text(encoding="utf-8"))
-        assert set(data["jobs"]) == {"release"}  # one job: no artifact transfers
+        # Independent build jobs run in parallel; one publisher job fans them in.
+        assert set(data["jobs"]) == {"windows", "assets", "unix", "release"}
+        for name in ("windows", "assets", "unix"):
+            assert data["jobs"][name]["timeout-minutes"] <= 7
+        assert data["jobs"]["release"]["needs"] == ["windows", "assets", "unix"]
         assert data["jobs"]["release"]["permissions"]["contents"] == "write"
         assert "generate_release_notes: true" not in (root / "release.yml").read_text(encoding="utf-8")
-        assert data["jobs"]["release"]["timeout-minutes"] <= 10  # 10-minute release budget
-        steps = data["jobs"]["release"]["steps"]
-        cache = [s for s in steps if "actions/cache@" in str(s.get("uses", ""))]
+        total_budget = sum(
+            data["jobs"][name]["timeout-minutes"] for name in ("windows", "release")
+        )
+        assert total_budget <= 10  # 10-minute end-to-end release budget
+        cache = [s for s in data["jobs"]["windows"]["steps"]
+                 if "actions/cache@" in str(s.get("uses", ""))]
         assert cache and "dist/windows" in cache[0]["with"]["path"]
-        uploads = [s for s in steps if "actions/upload-artifact@" in str(s.get("uses", ""))]
-        assert not uploads  # release uploads files directly from the workspace
+        uploads = [s for job in ("windows", "assets", "unix")
+                   for s in data["jobs"][job]["steps"]
+                   if "actions/upload-artifact@" in str(s.get("uses", ""))]
+        assert {s["with"]["name"] for s in uploads} == {"windows", "assets", "unix"}
+        downloads = [s for s in data["jobs"]["release"]["steps"]
+                     if "actions/download-artifact@" in str(s.get("uses", ""))]
+        assert downloads and downloads[0]["with"]["path"] == "artifacts"
 
     def test_release_job_timeout_allows_slow_artifacts(self):
         import yaml
