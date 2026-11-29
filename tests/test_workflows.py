@@ -146,13 +146,17 @@ class TestReleaseWorkflow(unittest.TestCase):
         cache = [s for s in data["jobs"]["windows"]["steps"]
                  if "actions/cache@" in str(s.get("uses", ""))]
         assert cache and "dist/windows" in cache[0]["with"]["path"]
-        uploads = [s for job in ("windows", "assets", "unix")
-                   for s in data["jobs"][job]["steps"]
-                   if "actions/upload-artifact@" in str(s.get("uses", ""))]
-        assert {s["with"]["name"] for s in uploads} == {"windows", "assets", "unix"}
-        downloads = [s for s in data["jobs"]["release"]["steps"]
-                     if "actions/download-artifact@" in str(s.get("uses", ""))]
-        assert downloads and downloads[0]["with"]["path"] == "artifacts"
+        # Build jobs hand off through a local staging folder on the self-hosted
+        # machine; a 75 MB artifact download made the release job time out.
+        for job in ("windows", "assets", "unix"):
+            staged = [s for s in data["jobs"][job]["steps"]
+                      if "Stage " in str(s.get("name", ""))]
+            assert staged and "release-staging" in staged[0]["run"]
+        assembled = [s for s in data["jobs"]["release"]["steps"]
+                     if "Assemble release workspace" in str(s.get("name", ""))]
+        assert assembled and "release-staging" in assembled[0]["run"]
+        assert "actions/download-artifact@" not in (root / "release.yml").read_text(
+            encoding="utf-8")
 
     def test_release_job_timeout_allows_slow_artifacts(self):
         import yaml
