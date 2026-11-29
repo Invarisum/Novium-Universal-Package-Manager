@@ -140,12 +140,16 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
+      # These builders are stdlib-only: use the runner's own interpreter
+      # instead of setup-python (which races when several jobs run at once).
       - name: Build lean source bundle for the installer
         shell: powershell
-        run: python scripts/build_source_bundle.py
+        run: |
+          $py = Get-Command py -ErrorAction SilentlyContinue
+          if ($py) { & $py.Source -3 scripts/build_source_bundle.py }
+          else { & python scripts/build_source_bundle.py }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          exit 0
       - name: Upload source bundle and install scripts
         uses: actions/upload-artifact@v4
         with:
@@ -163,12 +167,14 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
       - name: Build portable Unix packages
         shell: powershell
-        run: python scripts/build_linux_packages.py
+        run: |
+          $py = Get-Command py -ErrorAction SilentlyContinue
+          if ($py) { & $py.Source -3 scripts/build_linux_packages.py }
+          else { & python scripts/build_linux_packages.py }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          exit 0
       - name: Upload Unix artifacts
         uses: actions/upload-artifact@v4
         with:
