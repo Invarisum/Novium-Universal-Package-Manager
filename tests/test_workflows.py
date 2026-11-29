@@ -121,6 +121,8 @@ class TestReleaseWorkflow(unittest.TestCase):
         assert "NOVIUM_PYTHON_URL" in release
         assert "curl.exe" in release
         assert "could not fetch embeddable Python" in release
+        # WindowsApps `python` stubs can exit 9009; pycheck must not fail the job.
+        assert "exit 0" in release
 
     def test_node24_env_and_artifact_timeouts(self):
         import yaml

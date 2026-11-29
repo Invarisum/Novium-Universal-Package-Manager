@@ -31,11 +31,22 @@ jobs:
         shell: powershell
         run: |
           $needed = "1"
-          if (Get-Command python -ErrorAction SilentlyContinue) {
+          # `py` is the reliable interpreter selector on Windows; a bare
+          # `python` may be a WindowsApps stub that exits 9009 and makes the
+          # whole step fail even when a valid Python is installed.
+          $py = Get-Command py -ErrorAction SilentlyContinue
+          if ($py) {
+            & $py.Source -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
+            if ($LASTEXITCODE -eq 0) { $needed = "0" }
+          } elseif (Get-Command python3 -ErrorAction SilentlyContinue) {
+            & python3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
+            if ($LASTEXITCODE -eq 0) { $needed = "0" }
+          } elseif (Get-Command python -ErrorAction SilentlyContinue) {
             & python -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
             if ($LASTEXITCODE -eq 0) { $needed = "0" }
           }
           "needed=$needed" >> $env:GITHUB_OUTPUT
+          exit 0
 
       - name: Set up Python
         if: steps.pycheck.outputs.needed == '1'
@@ -179,11 +190,22 @@ jobs:
         shell: powershell
         run: |
           $needed = "1"
-          if (Get-Command python -ErrorAction SilentlyContinue) {
+          # `py` is the reliable interpreter selector on Windows; a bare
+          # `python` may be a WindowsApps stub that exits 9009 and makes the
+          # whole step fail even when a valid Python is installed.
+          $py = Get-Command py -ErrorAction SilentlyContinue
+          if ($py) {
+            & $py.Source -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
+            if ($LASTEXITCODE -eq 0) { $needed = "0" }
+          } elseif (Get-Command python3 -ErrorAction SilentlyContinue) {
+            & python3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
+            if ($LASTEXITCODE -eq 0) { $needed = "0" }
+          } elseif (Get-Command python -ErrorAction SilentlyContinue) {
             & python -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
             if ($LASTEXITCODE -eq 0) { $needed = "0" }
           }
           "needed=$needed" >> $env:GITHUB_OUTPUT
+          exit 0
 
       - name: Set up Python
         if: steps.pycheck.outputs.needed == '1'
