@@ -26,6 +26,22 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Provide a python command from the py launcher
+        shell: powershell
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'pyshim'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $py = Get-Command py -ErrorAction SilentlyContinue
+          if ($py) {
+            $content = "@echo off`n`"$($py.Source)`" -3 %*"
+          } else {
+            $real = (Get-Command python -ErrorAction Stop).Source
+            $content = "@echo off`n`"$real`" %*"
+          }
+          Set-Content -LiteralPath (Join-Path $dir 'python.cmd') -Value $content -Encoding ASCII
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $dir
+          exit 0
+
       - name: Check for system Python
         id: pycheck
         shell: powershell
@@ -190,6 +206,22 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
+
+      - name: Provide a python command from the py launcher
+        shell: powershell
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'pyshim'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $py = Get-Command py -ErrorAction SilentlyContinue
+          if ($py) {
+            $content = "@echo off`n`"$($py.Source)`" -3 %*"
+          } else {
+            $real = (Get-Command python -ErrorAction Stop).Source
+            $content = "@echo off`n`"$real`" %*"
+          }
+          Set-Content -LiteralPath (Join-Path $dir 'python.cmd') -Value $content -Encoding ASCII
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $dir
+          exit 0
 
       - name: Check for system Python
         id: pycheck
