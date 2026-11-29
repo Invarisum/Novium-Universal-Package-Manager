@@ -284,7 +284,7 @@ jobs:
         shell: powershell
         run: |
           $files = @(
-            'scripts/install.ps1', 'dist/nupm-source.zip',
+            'scripts/install.ps1', 'nupm-source.zip',
             'dist/windows/nupm.exe', 'dist/windows/novium.exe',
             'dist/windows/nupm-fast.exe'
           )
@@ -296,18 +296,20 @@ jobs:
           }
           Set-Content -LiteralPath 'dist/SHA256SUMS' -Value $lines -Encoding ASCII
           Get-Content -LiteralPath 'dist/SHA256SUMS'
+          exit 0
 
       - name: Verify artifacts exist
         shell: powershell
         run: |
           $required = @(
             'dist/windows/nupm.exe', 'dist/windows/novium.exe',
-            'dist/windows/nupm-setup.exe', 'dist/nupm-source.zip',
+            'dist/windows/nupm-setup.exe', 'nupm-source.zip',
             'dist/SHA256SUMS', 'scripts/install.ps1', 'scripts/install.sh'
           )
           foreach ($file in $required) {
             if (-not (Test-Path -LiteralPath $file)) { throw "missing artifact: $file" }
           }
+          exit 0
 
       - name: Create GitHub release and upload installers
         uses: softprops/action-gh-release@v2
@@ -323,7 +325,7 @@ jobs:
           files: |
             scripts/install.sh
             scripts/install.ps1
-            dist/nupm-source.zip
+            nupm-source.zip
             dist/SHA256SUMS
             dist/windows/nupm.exe
             dist/windows/novium.exe
