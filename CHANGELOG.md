@@ -2,6 +2,14 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
+## [Unreleased] — Component-style dev-tools installs
+
+- New `nupm dev-tools` (aliases `nupm dev`, `nupm llama`) installs llama.cpp
+  plus the Rust toolchain components (cargo, clippy, rust-docs, rust-std) with
+  rustup-style output: `info:`/`warn:` lines, per-component bars with transfer
+  rate and ETA, and `component installed <size>` summaries. Downloads run in
+  parallel and unpack sequentially into NUPM's tool store.
+
 ## [Unreleased] — Python 3.13.17 default, progress, optional signing
 
 - Default private/bundled Python is now **3.13.17** everywhere (installer,

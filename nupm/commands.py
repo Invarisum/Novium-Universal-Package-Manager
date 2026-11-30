@@ -116,6 +116,25 @@ def _ensure_handler_globals(func) -> None:
     visit(func)
 
 
+def cmd_devtools(args: argparse.Namespace) -> int:
+    """Install llama.cpp and the developer toolchain with component progress."""
+    from . import components, theme, ux
+
+    approved = bool(getattr(args, "yes", False) or ux.flag("yes"))
+    if not approved and sys.stdin.isatty():
+        print("nupm dev-tools installs llama.cpp and the Rust toolchain components.")
+        print(theme.tip("Pass --yes to skip this prompt."))
+        if not ux.confirm("Continue"):
+            return 1
+    items = components.components_for_devtools()
+    if not items:
+        return 1
+    print("info: profile set to default")
+    print("info: default host triple is " + components._rust_target())
+    print("info: verifying registry and filling internal mirrors")
+    return components.install_components(items, jobs=int(getattr(args, "jobs", 4)))
+
+
 def cmd_joke(args: argparse.Namespace) -> int:
     """Print a package-manager-themed joke."""
     from .troll import joke_command

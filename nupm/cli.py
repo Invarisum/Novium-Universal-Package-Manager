@@ -64,7 +64,7 @@ for _cmd in (
     # (They are overridden just below.)
     "_add_common_install_flags", "_add_frozen_flag",
     "cmd_add", "cmd_audit", "cmd_b", "cmd_bundle", "cmd_cache", "cmd_ci",
-    "cmd_clean", "cmd_completion", "cmd_config", "cmd_daemon", "cmd_doctor", "cmd_env",
+    "cmd_clean", "cmd_completion", "cmd_config", "cmd_daemon", "cmd_devtools", "cmd_doctor", "cmd_env",
     "cmd_explain", "cmd_export", "cmd_export_cdeps", "cmd_fetch", "cmd_fix",
     "cmd_git", "cmd_harden", "cmd_help", "cmd_import", "cmd_index", "cmd_info",
     "cmd_init", "cmd_install", "cmd_job", "cmd_joke", "cmd_keygen",
@@ -251,6 +251,7 @@ __all__ = [
     "cmd_completion",
     "cmd_config",
     "cmd_daemon",
+    "cmd_devtools",
     "cmd_doctor",
     "cmd_env",
     "cmd_explain",
@@ -394,6 +395,16 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_setup.add_argument("--simulate-fresh", action="store_true",
                          help="Verify the fresh-PC flow: pretend no tools exist (implies --dry-run)")
     p_setup.set_defaults(func=cmd_setup)
+
+    # Component-style installer: llama.cpp + dev toolchain (rustup-like UX).
+    p_dev = subparsers.add_parser(
+        "dev-tools", aliases=["dev", "llama"],
+        help="Install llama.cpp and dev tools with per-component progress",
+    )
+    p_dev.add_argument("--yes", "-y", dest="yes", action="store_true",
+                       help="Install without prompting")
+    p_dev.add_argument("--jobs", type=int, default=4, help="Parallel downloads (default: 4)")
+    p_dev.set_defaults(func=cmd_devtools)
 
     # Performance benchmarks: startup, latency and install ETA.
     p_bench = subparsers.add_parser(

@@ -28,7 +28,8 @@
 
 static const char* COMMANDS[] = {
     "add", "audit", "b", "benchmark", "bootstrap", "build", "bundle", "cache",
-    "check", "ci", "clean", "completion", "config", "daemon", "doctor",
+    "check", "ci", "clean", "completion", "config", "daemon", "dev", "dev-tools",
+    "doctor", "llama",
     "download", "env", "explain", "export", "export-c-deps", "fetch", "fix",
     "fun", "git", "h", "harden", "help", "i", "import", "index", "info",
     "init", "install", "job", "joke", "keygen", "licenses", "lint", "list",

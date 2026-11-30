@@ -81,6 +81,20 @@ nupm quickstart          # friendly first-run check: manifest, tools, next steps
 nupm init my-app --kind lang
 ```
 
+### llama.cpp + dev tools (`nupm dev-tools`)
+
+```bash
+nupm dev-tools            # or: nupm dev / nupm llama
+nupm dev-tools --yes --jobs 6
+```
+
+Installs the latest llama.cpp release plus the Rust toolchain components
+(cargo, clippy, rust-std, rust-docs). Downloads run in parallel with a
+per-component progress bar, transfer rate and ETA, followed by an
+`installed <size>` line for each component — the same readable style rustup
+uses. Override the toolchain with `NOVIUM_RUST_VERSION` / `NOVIUM_RUST_DATE`,
+or point `NOVIUM_LLAMA_URL` at a specific release ZIP.
+
 ### Fresh-PC onboarding (`nupm setup`)
 
 On a new machine — especially one with nothing preinstalled — `nupm setup` is
