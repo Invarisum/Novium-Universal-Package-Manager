@@ -9,13 +9,17 @@ if exist "%~dp0nupm-fast.exe" (
   exit /b %ERRORLEVEL%
 )
 :python
-rem Prefer the py launcher: a bare `python` may be a 3.9, a WindowsApps stub,
-rem or absent entirely. -S skips site initialization (~15 ms faster); the
-rem entry script puts the checkout root on sys.path itself.
+rem Prefer `py` only when it actually resolves to Python 3.10+. Some machines
+rem have a broken py launcher (or one with no registered interpreters), in
+rem which case `py -3` fails and the old shim died instead of falling back.
 where py >nul 2>&1
-if not errorlevel 1 (
-  py -3 -S "%~dp0..\novium-upm.py" %*
-  exit /b %ERRORLEVEL%
-)
+if errorlevel 1 goto usepython
+py -3 -c "import sys; sys.exit(0 if sys.version_info>=(3,10) else 1)" >nul 2>&1
+if errorlevel 1 goto usepython
+py -3 -S "%~dp0..\novium-upm.py" %*
+exit /b %ERRORLEVEL%
+:usepython
 python -S "%~dp0..\novium-upm.py" %*
+if not errorlevel 9009 exit /b %ERRORLEVEL%
+python3 -S "%~dp0..\novium-upm.py" %*
 exit /b %ERRORLEVEL%

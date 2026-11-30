@@ -9,9 +9,13 @@ if exist "%~dp0nupm-fast.exe" (
 )
 :python
 where py >nul 2>&1
-if not errorlevel 1 (
-  py -3 -S "%ENTRY%" %*
-  exit /b %ERRORLEVEL%
-)
+if errorlevel 1 goto usepython
+py -3 -c "import sys; sys.exit(0 if sys.version_info>=(3,10) else 1)" >nul 2>&1
+if errorlevel 1 goto usepython
+py -3 -S "%ENTRY%" %*
+exit /b %ERRORLEVEL%
+:usepython
 python -S "%ENTRY%" %*
+if not errorlevel 9009 exit /b %ERRORLEVEL%
+python3 -S "%ENTRY%" %*
 exit /b %ERRORLEVEL%

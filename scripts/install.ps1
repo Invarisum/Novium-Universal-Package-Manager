@@ -19,6 +19,7 @@ param(
     [switch]$Yes,      # approve the all-in-one dependency setup without prompting
     [switch]$NoSetup,  # skip the final scan/install step entirely
     [switch]$NoPause,  # do not wait for Enter before closing (for automation)
+    [switch]$KeepOldPython,  # skip the old-Python cleanup prompt entirely
     [switch]$Force     # overwrite/remove a previous installation without asking
 )
 $ErrorActionPreference = "Stop"
@@ -426,6 +427,87 @@ function Find-Python {
     return ($null -ne $script:py)
 }
 
+# --- Detect and (optionally) remove old Python installations ----------------
+# Nothing is deleted without explicit approval. Python 3.14/3.15 are kept;
+# older system interpreters are offered for removal because they cause the
+# "python vs py" confusion NUPM has to work around.
+function Get-PythonInstallations {
+    $found = @()
+    if (Get-Command py -ErrorAction SilentlyContinue) {
+        $listing = Invoke-Native -Command 'py' -Arguments @('-0p') -All
+        foreach ($line in @($listing.Output -split "`r?`n")) {
+            if ($line -match '-V:(\d+)\.(\d+)') {
+                $maj = [int]$Matches[1]
+                $min = [int]$Matches[2]
+                $path = ($line -split '\s+', 3)[-1].Trim()
+                $found += [pscustomobject]@{
+                    Major = $maj; Minor = $min; Path = $path
+                    Source = 'py'; Id = ""
+                }
+            }
+        }
+    }
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        foreach ($minor in 8..15) {
+            $id = "Python.Python.3.$minor"
+            $result = Invoke-Native -Command 'winget' -Arguments @(
+                'list', '--id', $id, '--disable-interactivity')
+            if ($result.Code -eq 0 -and $result.Output -match [regex]::Escape($id)) {
+                $found += [pscustomobject]@{
+                    Major = 3; Minor = $minor; Path = 'winget: ' + $id
+                    Source = 'winget'; Id = $id
+                }
+            }
+        }
+    }
+    return @($found | Sort-Object Major, Minor, Path -Unique)
+}
+
+function Remove-OldPython {
+    if ($KeepOldPython) { return }
+    $installs = Get-PythonInstallations
+    if (-not $installs -or $installs.Count -eq 0) {
+        Write-Host "nupm: no system Python installations detected."
+        return
+    }
+    Write-Host "nupm: detected Python installations:"
+    foreach ($item in $installs) {
+        Write-Host ("  - Python {0}.{1}  {2}" -f $item.Major, $item.Minor, $item.Path)
+    }
+    $old = @($installs | Where-Object {
+        $_.Major -lt 3 -or ($_.Major -eq 3 -and $_.Minor -lt 14)
+    })
+    if ($old.Count -eq 0) {
+        Write-Host "nupm: all detected Python versions are 3.14+; keeping them."
+        return
+    }
+    $approve = $Yes -or $force
+    if (-not $approve -and [Environment]::UserInteractive -and $Host.Name -eq "ConsoleHost") {
+        Write-Host ""
+        Write-Host "nupm: the above Python versions are older than 3.14 and can cause"
+        Write-Host "nupm: 'python' vs 'py' conflicts. NUPM will still install its own"
+        Write-Host "nupm: private Python 3.13.17 for running NUPM itself."
+        $answer = Read-Host "Uninstall those older system Pythons now? [y/N]"
+        $approve = $answer -match '^(y|yes)$'
+    }
+    if (-not $approve) {
+        Write-Host "nupm: kept existing Python installations."
+        return
+    }
+    foreach ($item in $old) {
+        if ($item.Source -eq 'winget' -and $item.Id) {
+            Write-Host "nupm: uninstalling $($item.Id)..."
+            & winget uninstall --id $item.Id --silent --disable-interactivity
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "nupm: winget could not uninstall $($item.Id)."
+            }
+        } else {
+            Write-Warning "nupm: Python $($item.Major).$($item.Minor) at $($item.Path) was not installed by winget; remove it from Settings -> Apps if desired."
+        }
+    }
+    $env:Path = [Environment]::GetEnvironmentVariable("Path", "User") + ";" + $env:Path
+}
+
 # Last resort when no Python exists and the self-contained EXEs cannot be
 # downloaded: install Python with winget, after one approval prompt.
 function Install-Python {
@@ -449,6 +531,7 @@ function Install-Python {
 }
 
 Enable-ProfileScripts
+Remove-OldPython
 [void](Find-Python)
 
 # --- Provision a private Python runtime with the installer ------------------

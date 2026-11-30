@@ -238,7 +238,27 @@ class TestPyLauncherPreference:
         for name in ("nupm.ps1", "novium.ps1", "nupm-launcher.ps1"):
             text = (root / name).read_text(encoding="utf-8")
             assert "Get-Command py" in text
-            assert text.index("Get-Command py") < text.index("Get-Command python")
+            assert "python3" in text
+            assert text.index("Get-Command py") < text.index("python3")
+
+    def test_launchers_fall_back_when_py_is_broken(self):
+        for name in ("nupm.cmd", "novium.cmd", "nupm-launcher.cmd"):
+            text = (ROOT / "bin" / name).read_text(encoding="utf-8")
+            assert "sys.version_info>=(3,10)" in text
+            assert text.index(":usepython") < text.index("python3 -S")
+        for name in ("nupm.ps1", "novium.ps1", "nupm-launcher.ps1"):
+            text = (ROOT / "bin" / name).read_text(encoding="utf-8")
+            assert "sys.version_info>=(3,10)" in text
+            assert "python3" in text
+
+    def test_installer_detects_and_offers_to_remove_old_python(self):
+        text = (ROOT / "scripts" / "install.ps1").read_text(encoding="utf-8")
+        assert "Get-PythonInstallations" in text
+        assert "Remove-OldPython" in text
+        assert "winget uninstall" in text
+        assert "$_.Minor -lt 14" in text
+        assert "3.13.17" in text
+        assert "KeepOldPython" in text
 
     def test_installer_checks_py_first(self):
         text = (ROOT / "scripts" / "install.ps1").read_text(encoding="utf-8")

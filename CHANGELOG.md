@@ -2,6 +2,16 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
+## [Unreleased] — Python cleanup and py fallback
+
+- `install.ps1` now detects every Python installation (`py -0p` + winget),
+  shows the versions, and offers to uninstall system Pythons older than 3.14
+  (3.14/3.15 are kept). Nothing is removed without approval; `-KeepOldPython`
+  skips the prompt. NUPM still installs its private Python 3.13.17.
+- Windows launchers now verify `py -3` actually resolves to Python 3.10+ before
+  using it. A broken/empty `py` launcher falls back to `python`/`python3`
+  instead of aborting.
+
 ## [Unreleased] — Component-style dev-tools installs
 
 - New `nupm dev-tools` (aliases `nupm dev`, `nupm llama`) installs llama.cpp
