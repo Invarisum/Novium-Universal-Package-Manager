@@ -466,6 +466,35 @@ function Find-Python {
             break
         }
     }
+
+    # Fallback: Python may be installed but not on PATH (no `py` launcher, no
+    # bare `python`/`python3`). Check common install locations and the registry.
+    if (-not $script:py) {
+        $commonPaths = @(
+            "$env:LOCALAPPDATA\Programs\Python\Python313\python.exe",
+            "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe",
+            "$env:LOCALAPPDATA\Programs\Python\Python311\python.exe",
+            "$env:LOCALAPPDATA\Programs\Python\Python310\python.exe",
+            "C:\Program Files\Python313\python.exe",
+            "C:\Program Files\Python312\python.exe",
+            "C:\Program Files\Python311\python.exe",
+            "C:\Program Files\Python310\python.exe"
+        )
+        foreach ($path in $commonPaths) {
+            if (-not (Test-Path -LiteralPath $path)) { continue }
+            $ver = Get-PythonVersion -Command $path -Prefix ""
+            if (-not $ver) { continue }
+            $parts = $ver.Trim() -split '\.'
+            $major = 0; $minor = 0
+            [void][int]::TryParse($parts[0], [ref]$major)
+            if ($parts.Count -gt 1) { [void][int]::TryParse($parts[1], [ref]$minor) }
+            if ($major -gt 3 -or ($major -eq 3 -and $minor -ge 10)) {
+                $script:py = $path
+                $script:pyPrefix = ""
+                break
+            }
+        }
+    }
     return ($null -ne $script:py)
 }
 

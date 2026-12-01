@@ -68,7 +68,10 @@ class Requirement:
     installers: dict[str, dict[str, tuple[InstallStep, ...]]] = field(default_factory=dict)
 
     def steps_for(self, platform: str, scope: str) -> tuple[InstallStep, ...]:
-        if self.engine_key and not (self.key == "python" and platform != "windows"):
+        # On Windows use winget/choco (full Python); on other platforms use the
+        # engine (embeddable zip). Bare ``python`` on Windows is often a
+        # WindowsApps stub, so don't route through the engine there.
+        if self.engine_key and not (self.key == "python" and platform == "windows"):
             return (InstallStep((), note="install with NUPM's engine",
                                 engine_key=self.engine_key),)
         by_scope = self.installers.get(platform, {})
