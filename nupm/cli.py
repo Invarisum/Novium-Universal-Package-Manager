@@ -886,8 +886,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                          help="Prompt theme: plain | compact | color | minimal")
     p_shell.add_argument("--no-color", action="store_true",
                          help="Disable ANSI colors for the color prompt theme")
-    p_shell.add_argument("--python", default="python", metavar="EXE",
-                         help="Python interpreter used by checkout shims (default: python)")
+    p_shell.add_argument("--python", default="", metavar="EXE",
+                         help="Python interpreter used by checkout shims (default: auto-detect python, python3, py)")
     p_shell.add_argument("--env", action="append", default=[], metavar="NAME=VALUE",
                          help="Set a NOVIUM_* env var in the snippet (repeatable)")
     p_shell.add_argument("--install", action="store_true",

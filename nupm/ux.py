@@ -142,9 +142,9 @@ def error(message: object, *, hint: str = "") -> str:
     The ``nupm: error: <message>`` substring is kept contiguous at all times.
     """
     plain = f"nupm: error: {message}"
-    print(f"{theme.paint(theme.g().cross, 'red')} {red(plain)}", file=sys.stderr)
+    print(f"{theme.paint(theme.g().cross, 'red')} {red(plain)}", file=sys.stderr, flush=True)
     if hint:
-        print(f"  {cyan('Try:')} {hint}", file=sys.stderr)
+        print(f"  {cyan('Try:')} {hint}", file=sys.stderr, flush=True)
     return plain
 
 
@@ -194,25 +194,25 @@ def in_session() -> bool:
 def note(message: str) -> None:
     """Print a friendly status line unless the user asked for quiet output."""
     if not flag("quiet"):
-        print(message)
+        print(message, flush=True)
 
 
 def detail(message: str) -> None:
     """Print extra context with --verbose or --explain."""
     if (flag("verbose") or flag("explain")) and not flag("quiet"):
-        print(message)
+        print(message, flush=True)
 
 
 def hint(message: str) -> None:
     """Print an actionable next step ('Try: ...') when not quiet."""
     if not flag("quiet"):
-        print(f"Try: {message}")
+        print(f"Try: {message}", flush=True)
 
 
 def warn(message: str) -> None:
     """Print a gentle warning to stderr unless quiet."""
     if not flag("quiet"):
-        print(f"nupm: heads up: {message}", file=sys.stderr)
+        print(f"nupm: heads up: {message}", file=sys.stderr, flush=True)
 
 
 def confirm(prompt: str, *, default: bool = False) -> bool:

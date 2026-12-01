@@ -123,7 +123,10 @@ def _run(argv: Iterable[str], *, timeout: float = 8.0) -> str:
         proc = subprocess.run(
             list(argv), capture_output=True, text=True, timeout=timeout, check=False,
         )
-        text = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        if proc.returncode != 0:
+            text = ""
+        else:
+            text = (proc.stdout or "") + "\n" + (proc.stderr or "")
     except (OSError, subprocess.SubprocessError):
         text = ""
     _PROBE_CACHE[key] = text
@@ -135,6 +138,58 @@ def _which(candidate: tuple[str, tuple[str, ...]]) -> tuple[str, tuple[str, ...]
     if not shutil.which(exe):
         return None
     return exe, prefix
+
+
+def find_python(
+    *,
+    candidates: Iterable[tuple[str, tuple[str, ...]]] | None = None,
+    version_args: tuple[str, ...] = (
+        "-c", "import sys;print('.'.join(map(str,sys.version_info[:3])))",
+    ),
+    min_version: tuple[int, ...] = (3, 10),
+    require_ok: bool = False,
+) -> tuple[str, tuple[str, ...], tuple[int, ...]] | None:
+    """Find a *working* Python, not just a name on PATH.
+
+    ``python`` can be a WindowsApps stub, an old interpreter, or a broken
+    alias. ``py`` can also exist but have no registered interpreters. Probe
+    each candidate in order and only accept one that reports Python >=
+    ``min_version``. If nothing usable is found, return the first candidate
+    that at least exists so callers can report "needs upgrade" instead of
+    "missing"; with ``require_ok`` return only a usable interpreter.
+    """
+    search = tuple(candidates) if candidates is not None else (
+        ("python", ()), ("python3", ()), ("py", ("-3",)),
+    )
+    need = tuple(min_version)
+    first_installed: tuple[str, tuple[str, ...], tuple[int, ...]] | None = None
+    for candidate in search:
+        found = _which(candidate)
+        if not found:
+            continue
+        exe, prefix = found
+        text = _run((exe, *prefix, *version_args))
+        version = parse_version(text)
+        if first_installed is None:
+            first_installed = (exe, prefix, version)
+        if not need or (version and version >= need):
+            return exe, prefix, version
+    if require_ok:
+        return None
+    return first_installed
+
+
+def python_interpreter() -> tuple[str, tuple[str, ...]]:
+    """Best standalone Python interpreter for generated launchers."""
+    found = find_python(require_ok=True)
+    if found:
+        return found[0], found[1]
+    # NUPM itself is already running on Python; prefer that over a bare
+    # ``python`` name which may not be on PATH (notably on Windows with `py`).
+    exe = sys.executable
+    if exe and not is_frozen():
+        return exe, ()
+    return ("python", ())
 
 
 def _winget(product: str, scope: str) -> InstallStep:
@@ -174,7 +229,7 @@ def requirements() -> dict[str, Requirement]:
         why="NUPM itself runs on Python 3.10 or newer", required=True,
         min_version=(3, 10),
         version_args=("-c", "import sys;print('.'.join(map(str,sys.version_info[:3])))"),
-        candidates=(("python3", ()), ("python", ()), ("py", ("-3",))),
+        candidates=(("python", ()), ("python3", ()), ("py", ("-3",))),
         engine_key="python",
         installers={
             "windows": {
@@ -326,26 +381,39 @@ OPTIONAL = ("cmake", "ninja", "node", "go", "uv", "cargo")
 def detect(req: Requirement, *, simulate_fresh: bool = False) -> dict[str, Any]:
     """Detect one requirement. A frozen nupm.exe never counts as Python."""
     found: tuple[str, tuple[str, ...]] | None = None
-    if simulate_fresh:
-        found = None
-    for candidate in req.candidates if not simulate_fresh else ():
-        found = _which(candidate)
+    version: tuple[int, ...] = ()
+    if req.key == "python":
+        # A name on PATH is not enough. Skip WindowsApps stubs, broken `py`
+        # launchers, old interpreters and aliases that fail, trying `python`,
+        # `python3` and `py -3` before reporting anything.
+        result = None if simulate_fresh else find_python(
+            candidates=req.candidates,
+            version_args=req.version_args,
+            min_version=req.min_version,
+        )
+        if result is not None:
+            exe, prefix, version = result
+            found = (exe, prefix)
+    else:
+        if not simulate_fresh:
+            for candidate in req.candidates:
+                found = _which(candidate)
+                if found:
+                    break
         if found:
-            break
+            exe, prefix = found
+            text = _run((exe, *prefix, *req.version_args))
+            version = parse_version(text)
+    need = req.min_version if req.key == "python" else ()
     info: dict[str, Any] = {
         "key": req.key, "label": req.label, "kind": req.kind,
         "installed": found is not None, "path": found[0] if found else "",
-        "prefix": list(found[1]) if found else [], "version": "", "ok": False,
+        "prefix": list(found[1]) if found else [],
+        "version": version_text(version) if version else "",
+        "ok": bool(found) and (not need or (bool(version) and version >= need)),
         "required": req.required, "why": req.why,
     }
-    if found:
-        exe, prefix = found
-        text = _run((exe, *prefix, *req.version_args))
-        version = parse_version(text)
-        info["version"] = version_text(version) if version else ""
-        need = req.min_version if req.key == "python" else ()
-        info["ok"] = not need or (bool(version) and version >= need)
-    elif req.key == "python" and is_frozen():
+    if not found and not info.get("installed") and req.key == "python" and is_frozen():
         # A frozen executable embeds Python, but it is not a usable interpreter.
         info["note"] = ("nupm is running from a bundled executable; no standalone "
                         "Python 3.10+ was found on PATH")
@@ -714,10 +782,8 @@ def _set_powershell_policy() -> bool:
 
 
 def _python_command() -> tuple[str, tuple[str, ...]]:
-    for candidate in (("python3", ()), ("python", ()), ("py", ("-3",))):
-        if _which(candidate):
-            return candidate
-    return ("python", ())
+    """Return a working Python command, preferring `python`, then `python3`, `py`."""
+    return python_interpreter()
 
 
 def _entrypoints() -> tuple[Path | None, Path | None]:

@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
+import sys
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -95,16 +97,40 @@ def _env_items(envs: Iterable[str], root: Path | None) -> list[tuple[str, str]]:
     return list(out.items())
 
 
+def _default_python() -> str:
+    """Pick a Python interpreter that actually exists.
+
+    Prefer the interpreter currently running NUPM. On Windows that can be a
+    real ``python.exe`` reached through the ``py`` launcher even when no bare
+    ``python`` command is on PATH. Then try ``python``, ``python3`` and ``py``.
+    """
+    exe = sys.executable
+    if exe and not getattr(sys, "frozen", False) and Path(exe).is_file():
+        return exe
+    for name in ("python", "python3", "py"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return "python"
+
+
 def _python_parts(python: str) -> tuple[str, list[str]]:
     """Split ``--python`` into an executable and optional launcher flags.
 
     Windows PCs with only the ``py`` launcher need e.g. ``py -3.13``; treating
-    the whole string as one executable produced a broken shell profile.
+    the whole string as one executable produced a broken shell profile. An
+    empty value auto-detects a working interpreter instead of assuming
+    ``python`` is on PATH.
     """
     parts = str(python).split()
     if not parts:
-        return "python", []
-    return parts[0], parts[1:]
+        return _python_parts(_default_python())
+    exe = parts[0]
+    if len(parts) == 1 and not Path(exe).exists():
+        found = shutil.which(exe)
+        if found:
+            exe = found
+    return exe, parts[1:]
 
 
 def _python_command(python: str, target: str, *, posix: bool) -> str:
@@ -142,7 +168,7 @@ def _header(shell: str, root: Path | None) -> list[str]:
 
 
 def render_powershell(envs: Iterable[str] = (), root: Path | None = None,
-                      python: str = "python") -> str:
+                      python: str = "") -> str:
     lines = _header("powershell", root)
     lines += [
         "# --- environment: the $env: knobs NUPM reads --------------------------",
@@ -213,7 +239,7 @@ def render_powershell(envs: Iterable[str] = (), root: Path | None = None,
 
 
 def render_posix(envs: Iterable[str] = (), root: Path | None = None,
-                 python: str = "python") -> str:
+                 python: str = "") -> str:
     lines = _header("posix", root)
     lines += ["# --- environment --------------------------------------------------------"]
     for key, value in _env_items(envs, root):
@@ -246,7 +272,7 @@ def render_posix(envs: Iterable[str] = (), root: Path | None = None,
 
 
 def render(shell: str, envs: Iterable[str] = (), root: Path | None = None,
-           python: str = "python") -> str:
+           python: str = "") -> str:
     if root is not None and any(ch in str(root) for ch in "\r\n"):
         raise ValueError("root path must not contain newlines")
     if any(ch in str(python) for ch in "\r\n"):

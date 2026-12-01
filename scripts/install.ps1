@@ -126,11 +126,48 @@ function Write-InstallProgress {
             $Label, $Done, $Elapsed, $joke)
     }
     [Console]::Error.Write($text)
+    [Console]::Error.Flush()
 }
 
 function Complete-InstallProgress {
     param([string]$Label, [long]$Done)
     [Console]::Error.Write(("`r  {0}: done ({1} bytes)                                               `n" -f $Label, $Done))
+    [Console]::Error.Flush()
+}
+
+# --- Heartbeat for long operations without byte totals ---------------------
+# Extraction, winget install/uninstall and git clone report no bytes, so a
+# silent minute looks like a crash. A heartbeat re-prints elapsed time and a
+# different joke every interval until Finish-InstallHeartbeat is called.
+$script:InstallHeartbeat = $null
+
+function Write-InstallHeartbeat {
+    param([string]$Label, [double]$Interval = 2.0)
+    if ($script:InstallHeartbeat -ne $null) { return }
+    $script:InstallHeartbeat = [Diagnostics.Stopwatch]::StartNew()
+    $script:HeartbeatLabel = $Label
+    $script:HeartbeatStop = $false
+    $script:HeartbeatJob = [System.Threading.Tasks.Task]::Run({
+        while (-not $script:HeartbeatStop) {
+            Start-Sleep -Seconds $script:Interval
+            if ($script:HeartbeatStop) { break }
+            $elapsed = $script:InstallHeartbeat.Elapsed.TotalSeconds
+            $joke = $script:InstallJokes[$script:ProgressTick % $script:InstallJokes.Count]
+            $script:ProgressTick++
+            $text = ("`r  {0}: {1:N1}s elapsed  {2}" -f $script:HeartbeatLabel, $elapsed, $joke.PadRight(52).Substring(0, 52))
+            [Console]::Error.Write($text)
+            [Console]::Error.Flush()
+        }
+    }) | Out-Null
+}
+
+function Finish-InstallHeartbeat {
+    if ($script:InstallHeartbeat -eq $null) { return }
+    $script:HeartbeatStop = $true
+    try { $script:InstallHeartbeat.Stop() } catch { }
+    $script:InstallHeartbeat = $null
+    [Console]::Error.Write("`r                                                                                                                                         `n")
+    [Console]::Error.Flush()
 }
 
 # --- Cached, streamed HTTP download ----------------------------------------
@@ -299,24 +336,26 @@ function Expand-FastArchive {
     param([string]$Archive, [string]$Dest)
     New-Item -ItemType Directory -Force -Path $Dest | Out-Null
     $destRoot = [IO.Path]::GetFullPath($Dest).TrimEnd('\', '/')
+    Write-InstallHeartbeat -Label "extracting $([System.IO.Path]::GetFileName($Archive))"
 
-    if ($Archive -match '\.zip$') {
-        Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
-        $zip = [System.IO.Compression.ZipFile]::OpenRead($Archive)
-        try {
-            foreach ($entry in $zip.Entries) {
-                $target = [IO.Path]::GetFullPath([IO.Path]::Combine($Dest, $entry.FullName))
-                if (-not $target.StartsWith($destRoot, [StringComparison]::OrdinalIgnoreCase)) {
-                    throw "unsafe archive member: $($entry.FullName)"
+    try {
+        if ($Archive -match '\.zip$') {
+            Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($Archive)
+            try {
+                foreach ($entry in $zip.Entries) {
+                    $target = [IO.Path]::GetFullPath([IO.Path]::Combine($Dest, $entry.FullName))
+                    if (-not $target.StartsWith($destRoot, [StringComparison]::OrdinalIgnoreCase)) {
+                        throw "unsafe archive member: $($entry.FullName)"
+                    }
                 }
-            }
-        } finally { $zip.Dispose() }
-        [System.IO.Compression.ZipFile]::ExtractToDirectory($Archive, $Dest)
-        return $true
-    }
+            } finally { $zip.Dispose() }
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($Archive, $Dest)
+            return $true
+        }
 
-    if ($Archive -match '\.tar\.gz$|\.tgz$') {
-        $validate = @"
+        if ($Archive -match '\.tar\.gz$|\.tgz$') {
+            $validate = @"
 import os, sys, tarfile
 archive, dest = sys.argv[1], sys.argv[2]
 root = os.path.realpath(dest)
@@ -330,17 +369,20 @@ with tarfile.open(archive) as tf:
                 or os.path.commonpath([root, target]) != root):
             raise SystemExit('unsafe archive member: ' + m.name)
 "@
-        $pyArgs = @()
-        if ($script:pyPrefix) { $pyArgs += $script:pyPrefix }
-        $pyArgs += @('-c', $validate, $Archive, $Dest)
-        $result = Invoke-Native -Command $script:py -Arguments $pyArgs
-        if ($result.Code -ne 0) { throw "unsafe or unreadable archive: $Archive" }
-        $tar = Get-Command tar.exe -ErrorAction SilentlyContinue
-        if ($tar) {
-            $tarResult = Invoke-Native -Command $tar.Source -Arguments @('-xzf', $Archive, '-C', $Dest)
-            if ($tarResult.Code -eq 0) { return $true }
-            Write-Warning "nupm: tar.exe extraction failed; falling back to Python."
+            $pyArgs = @()
+            if ($script:pyPrefix) { $pyArgs += $script:pyPrefix }
+            $pyArgs += @('-c', $validate, $Archive, $Dest)
+            $result = Invoke-Native -Command $script:py -Arguments $pyArgs
+            if ($result.Code -ne 0) { throw "unsafe or unreadable archive: $Archive" }
+            $tar = Get-Command tar.exe -ErrorAction SilentlyContinue
+            if ($tar) {
+                $tarResult = Invoke-Native -Command $tar.Source -Arguments @('-xzf', $Archive, '-C', $Dest)
+                if ($tarResult.Code -eq 0) { return $true }
+                Write-Warning "nupm: tar.exe extraction failed; falling back to Python."
+            }
         }
+    } finally {
+        Finish-InstallHeartbeat
     }
     return $false
 }
@@ -497,7 +539,12 @@ function Remove-OldPython {
     foreach ($item in $old) {
         if ($item.Source -eq 'winget' -and $item.Id) {
             Write-Host "nupm: uninstalling $($item.Id)..."
-            & winget uninstall --id $item.Id --silent --disable-interactivity
+            Write-InstallHeartbeat -Label "winget uninstall $($item.Id)"
+            try {
+                & winget uninstall --id $item.Id --silent --disable-interactivity
+            } finally {
+                Finish-InstallHeartbeat
+            }
             if ($LASTEXITCODE -ne 0) {
                 Write-Warning "nupm: winget could not uninstall $($item.Id)."
             }
@@ -519,8 +566,13 @@ function Install-Python {
     }
     if (-not $approve) { return $false }
     Write-Host "nupm: installing Python 3.13 (user scope)..."
-    & winget install --id Python.Python.3.13 --scope user --silent `
-        --accept-package-agreements --accept-source-agreements
+    Write-InstallHeartbeat -Label "winget install Python.Python.3.13"
+    try {
+        & winget install --id Python.Python.3.13 --scope user --silent `
+            --accept-package-agreements --accept-source-agreements
+    } finally {
+        Finish-InstallHeartbeat
+    }
     if ($LASTEXITCODE -ne 0) {
         Write-Warning "nupm: winget could not install Python."
         return $false
@@ -531,6 +583,7 @@ function Install-Python {
 }
 
 Enable-ProfileScripts
+[void](Find-Python)
 Remove-OldPython
 [void](Find-Python)
 
@@ -684,7 +737,12 @@ function Fetch-Git {
     # working installation.
     $stage = Join-Path $env:TEMP ("nupm-clone-" + [guid]::NewGuid().ToString("N"))
     try {
-        $result = Invoke-Native -Command 'git' -Arguments @('clone', '--depth', '1', $repoUrl, $stage)
+        Write-InstallHeartbeat -Label "git clone $repoUrl"
+        try {
+            $result = Invoke-Native -Command 'git' -Arguments @('clone', '--depth', '1', $repoUrl, $stage)
+        } finally {
+            Finish-InstallHeartbeat
+        }
         if ($result.Code -ne 0) {
             throw "nupm: error: git clone failed (exit code $($result.Code))."
         }
@@ -938,7 +996,19 @@ function Complete-Setup {
     }
     if ($approve) {
         Write-Host "nupm: scanning and installing missing tools..."
-        & $launcher setup --yes --no-register
+        # `nupm setup` returns nonzero for a failed optional install; don't let
+        # Windows PowerShell 5.1 turn stderr chatter or exit codes into a
+        # terminating "crash". The setup output above stays streamed live.
+        $oldPreference = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & $launcher setup --yes --no-register
+        } finally {
+            $ErrorActionPreference = $oldPreference
+        }
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "nupm: setup finished with exit code $LASTEXITCODE; run 'nupm doctor' to see what needs attention."
+        }
         Write-Host "nupm: setup complete. Run 'nupm doctor' any time."
     } else {
         Write-Host "nupm: skipped dependency setup. Run 'nupm setup' whenever you're ready."

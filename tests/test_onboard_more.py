@@ -119,7 +119,7 @@ def test_python_command_variants(monkeypatch):
     monkeypatch.setattr(onboard, "_which", lambda c: (c[0], c[1]) if c[0] == "py" else None)
     assert onboard._python_command() == ("py", ("-3",))
     monkeypatch.setattr(onboard, "_which", lambda c: None)
-    assert onboard._python_command() == ("python", ())
+    assert onboard._python_command() == (onboard.sys.executable, ())
 
 
 def test_entrypoints_frozen(monkeypatch, tmp_path):

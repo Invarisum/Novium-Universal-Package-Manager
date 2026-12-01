@@ -2332,12 +2332,24 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         except Exception as exc:
             print(f"  UNREACHABLE: {exc}")
             return 1
-    for tool in ("cmake", "ninja", "go", "cargo", "node", "python"):
+    # v1.4: a healthy install is more than a cache — check global registration.
+    from . import onboard
+
+    for tool in ("cmake", "ninja", "go", "cargo", "node"):
         found = _shutil.which(tool)
         print(f"  tool {tool}: {found or 'NOT ON PATH'}")
 
-    # v1.4: a healthy install is more than a cache — check global registration.
-    from . import onboard
+    # `python` may not be a bare PATH command on Windows; `py -3` can still
+    # provide a working Python. Report what actually runs, not just `which`.
+    python = onboard.detect(onboard.requirements()["python"])
+    python_path = python.get("path") or sys.executable
+    python_version = f" {python['version']}" if python.get("version") else ""
+    if python.get("ok"):
+        print(f"  tool python: {python_path}{python_version}")
+    elif python.get("installed"):
+        print(f"  tool python: {python_path}{python_version} (needs Python 3.10+)")
+    else:
+        print("  tool python: NOT ON PATH")
 
     scope = "global" if getattr(args, "global", False) else "user"
     launcher_dir = onboard.bin_dir(scope)
@@ -4142,13 +4154,12 @@ def cmd_setup(args: argparse.Namespace) -> int:
     # bar and jokes moving so the window never looks hung.
     heartbeat = progress.LiveProgress(
         "setup", 1,
-        enabled=not json_out and not dry_run and not ux.flag("quiet")
-        and sys.stderr.isatty())
+        enabled=not json_out and not dry_run and not ux.flag("quiet"))
 
     def show_progress(done: int, total: int) -> None:
         heartbeat.set(done)
         heartbeat.total = max(1, total)
-        if json_out or dry_run or ux.flag("quiet") or not sys.stderr.isatty():
+        if json_out or dry_run or ux.flag("quiet"):
             return
         elapsed = max(0.1, time.monotonic() - started)
         sys.stderr.write(progress.render("setup", done, total, elapsed,
@@ -4182,17 +4193,17 @@ def cmd_setup(args: argparse.Namespace) -> int:
             rows.append(theme.status("warn", f"{info['label']}{version}", "needs upgrade"))
         else:
             rows.append(theme.status("error", info["label"], "missing"))
-    print(theme.panel(f"System scan  ({scope})", rows, width=74))
+    print(theme.panel(f"System scan  ({scope})", rows, width=74), flush=True)
 
     plan = result["plan"]
     if not plan:
-        print("\n" + theme.status("ok", "Everything is present."))
+        print("\n" + theme.status("ok", "Everything is present."), flush=True)
     else:
-        print("\n" + theme.header(f"Proposed actions  ({len(plan)})"))
+        print("\n" + theme.header(f"Proposed actions  ({len(plan)})"), flush=True)
         for action in plan:
             steps = action["steps"]
             detail = steps[0] if steps else ""
-            print(theme.status("info", f"{action['kind']} {action['label']}", detail))
+            print(theme.status("info", f"{action['kind']} {action['label']}", detail), flush=True)
     if dry_run:
         if simulate_fresh:
             ux.note(theme.tip("Fresh-PC simulation: nothing was changed."))
@@ -4204,15 +4215,15 @@ def cmd_setup(args: argparse.Namespace) -> int:
     registry = result["registered"]
     if applied["failed"] or applied["skipped"]:
         print(theme.status("warn", "Install", f"{len(applied['applied'])} applied, "
-              f"{len(applied['skipped'])} skipped, {len(applied['failed'])} failed"))
+              f"{len(applied['skipped'])} skipped, {len(applied['failed'])} failed"), flush=True)
     else:
-        print(theme.status("ok", "Install", f"{len(applied['applied'])} applied"))
+        print(theme.status("ok", "Install", f"{len(applied['applied'])} applied"), flush=True)
     if registry:
         verified = "verified" if registry.get("verified") else "unverified"
         print(theme.status("ok" if registry.get("verified") else "warn",
-                           "Registration", f"{registry.get('bin_dir')} ({verified})"))
+                           "Registration", f"{registry.get('bin_dir')} ({verified})"), flush=True)
         if registry.get("policy"):
-            print(theme.status("info", "PowerShell policy", registry["policy"]))
+            print(theme.status("info", "PowerShell policy", registry["policy"]), flush=True)
     ux.hint("nupm doctor")
     return 1 if applied["failed"] else 0
 
