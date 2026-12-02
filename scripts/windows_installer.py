@@ -18,10 +18,49 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
+
+#: Short lines that fit next to a progress bar without wrapping.
+_JOKES: tuple[str, ...] = (
+    "It's not stuck, it's thoughtfully paced.",
+    "Reticulating splines...",
+    "Downloading all of the internet, one package at a time.",
+    "Dependency hell called. It wants its circle back.",
+    "Have you tried turning it off and on again?",
+    "The package is fine. You are the bug.",
+    "There is no place like 127.0.0.1.",
+    "I would tell you a UDP joke, but you might not get it.",
+    "npm install --save-procrastination",
+    "It works on my machine. Your machine is clearly jealous.",
+    "The compiler is never wrong; it is merely explaining the problem.",
+    "Your build is like a fine wine: it needs time.",
+    "We tested in production. Thoroughly.",
+    "404: Common sense not found.",
+    "The resolver considered 10,000 versions and chose chaos.",
+    "Your cache has seen things.",
+    "This fine package was brought to you by the letter F and the number 404.",
+    "I ran it locally and it worked. Then I woke up.",
+)
+_joke_index = [0]
+
+
+def _heartbeat(label: str, stop: threading.Event, interval: float = 2.0) -> None:
+    """Print elapsed time + a cycling joke every ``interval`` seconds until ``stop`` is set."""
+    started = time.monotonic()
+    while not stop.wait(interval):
+        elapsed = time.monotonic() - started
+        joke = _JOKES[_joke_index[0] % len(_JOKES)]
+        _joke_index[0] += 1
+        text = f"\r  {label}: {elapsed:.1f}s elapsed  {joke}".ljust(100)
+        sys.stderr.write(text)
+        sys.stderr.flush()
+    sys.stderr.write("\r" + " " * 100 + "\r")
+    sys.stderr.flush()
 
 ROOT = Path(__file__).resolve().parent.parent
 APP_NAME = "Novium"
@@ -223,10 +262,40 @@ def provision_python(install_dir: Path, quiet: bool) -> str:
             shutil.copytree(bundled.parent, target, dirs_exist_ok=True)
         return str(target / "python.exe")
 
+    # `py` launcher can pin an exact version even when no bare `python` is on PATH.
+    if shutil.which("py"):
+        try:
+            import subprocess as _subprocess
+            _proc = _subprocess.run(
+                ["py", "-3", "-c", "import sys; print(sys.executable)"],
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+            if _proc.returncode == 0 and _proc.stdout.strip():
+                return _proc.stdout.strip()
+        except (OSError, _subprocess.SubprocessError):
+            pass
+
     for name in ("python3", "python"):
         found = shutil.which(name)
         if found:
             return found
+
+    # Fallback: Python may be installed but not on PATH. Check common locations.
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    program_files = os.environ.get("ProgramFiles", r"C:\Program Files")
+    common_paths = [
+        Path(local_app) / "Programs" / "Python" / "Python313" / "python.exe",
+        Path(local_app) / "Programs" / "Python" / "Python312" / "python.exe",
+        Path(local_app) / "Programs" / "Python" / "Python311" / "python.exe",
+        Path(local_app) / "Programs" / "Python" / "Python310" / "python.exe",
+        Path(program_files) / "Python313" / "python.exe",
+        Path(program_files) / "Python312" / "python.exe",
+        Path(program_files) / "Python311" / "python.exe",
+        Path(program_files) / "Python310" / "python.exe",
+    ]
+    for path in common_paths:
+        if path.is_file():
+            return str(path)
 
     version = os.environ.get("NOVIUM_PYTHON_VERSION", "3.13.17").strip()
     url = f"https://www.python.org/ftp/python/{version}/python-{version}-embed-amd64.zip"
@@ -279,7 +348,20 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
                 shutil.rmtree(directory, ignore_errors=True)
     install_dir.mkdir(parents=True, exist_ok=True)
     python_exe = provision_python(install_dir, quiet)
-    shutil.copytree(payload, install_dir, dirs_exist_ok=True)
+
+    # Heartbeat so the copy/pack step never looks frozen on a blank PC.
+    stop = threading.Event()
+    hb = None
+    if not quiet:
+        hb = threading.Thread(target=_heartbeat, args=("copying NUPM payload", stop),
+                              daemon=True, name="nupm-setup-heartbeat")
+        hb.start()
+    try:
+        shutil.copytree(payload, install_dir, dirs_exist_ok=True)
+    finally:
+        stop.set()
+        if hb is not None:
+            hb.join(timeout=1.0)
     bin_dir.mkdir(parents=True, exist_ok=True)
     # The fast client is bundled inside nupm-setup.exe; a locally built copy is
     # only a development fallback.
@@ -446,8 +528,16 @@ def main(argv: list[str] | None = None) -> int:
                  in ("1", "true", "yes", "on"))
     if args.uninstall:
         return uninstall(install_dir, bin_dir, quiet)
-    return install(install_dir, bin_dir, not args.no_path, quiet,
-                   scope="global" if args.global_scope else "user", force=force)
+    rc = install(install_dir, bin_dir, not args.no_path, quiet,
+                 scope="global" if args.global_scope else "user", force=force)
+    # A double-clicked setup EXE closes its console immediately on exit; hold it
+    # open so the messages above can actually be read. Automation passes --quiet.
+    if not quiet and rc == 0 and sys.stdin.isatty():
+        try:
+            input("nupm setup: press Enter to close this window")
+        except (EOFError, KeyboardInterrupt):
+            pass
+    return rc
 
 
 if __name__ == "__main__":
