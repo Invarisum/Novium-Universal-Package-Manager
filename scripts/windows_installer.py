@@ -67,6 +67,13 @@ APP_NAME = "Novium"
 PKG_DIR = "NUPM"
 BIN_DIR = "bin"
 
+#: Registry key under which NUPM registers so it appears in
+#: Settings > Apps > Installed apps (and Control Panel > Programs and Features).
+UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\NUPM"
+
+#: Version kept in sync with pyproject.toml.
+SETUP_VERSION = "1.4.0rc15"
+
 
 def bundle_root() -> Path:
     """Directory holding bundled payload files (PyInstaller or source mode)."""
@@ -258,6 +265,69 @@ def remove_from_path(directory: Path) -> None:
                               ";".join(remaining))
     except Exception:
         pass
+
+
+def register_uninstall_entry(install_dir: Path, bin_dir: Path, scope: str = "user") -> bool:
+    """Register NUPM in Add/Remove Programs (Settings > Apps > Installed apps).
+
+    Writes to HKCU (per-user) or HKLM (machine-wide) so Windows shows NUPM
+    with an uninstall entry. The uninstall command points at a copy of the
+    setup EXE we place next to the other launchers.
+    """
+    try:
+        import winreg
+    except ImportError:
+        return False
+
+    hive = winreg.HKEY_LOCAL_MACHINE if scope == "global" else winreg.HKEY_CURRENT_USER
+    try:
+        key = winreg.CreateKey(hive, UNINSTALL_KEY)
+    except OSError:
+        return False
+
+    try:
+        # Place a copy of the setup EXE next to the launchers so UninstallString
+        # keeps working even if the user moves or deletes the original download.
+        setup_src = Path(sys.executable)
+        setup_dst = bin_dir / "nupm-setup.exe"
+        if setup_src.is_file() and setup_src.resolve() != setup_dst.resolve():
+            try:
+                shutil.copy2(setup_src, setup_dst)
+            except OSError:
+                setup_dst = setup_src
+        else:
+            setup_dst = setup_src
+
+        winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "Novium Universal Package Manager")
+        winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, SETUP_VERSION)
+        winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "Novium Core Engineering")
+        winreg.SetValueEx(key, "InstallLocation", 0, winreg.REG_SZ, str(install_dir))
+        winreg.SetValueEx(key, "UninstallString", 0, winreg.REG_SZ,
+                          f'"{setup_dst}" --uninstall')
+        winreg.SetValueEx(key, "DisplayIcon", 0, winreg.REG_SZ, str(bin_dir / "nupm.exe"))
+        winreg.SetValueEx(key, "NoModify", 0, winreg.REG_DWORD, 1)
+        winreg.SetValueEx(key, "NoRepair", 0, winreg.REG_DWORD, 1)
+        winreg.SetValueEx(key, "EstimatedSize", 0, winreg.REG_DWORD, 0)
+        return True
+    except OSError:
+        return False
+    finally:
+        winreg.CloseKey(key)
+
+
+def remove_uninstall_entry(scope: str = "user") -> bool:
+    """Remove NUPM from Add/Remove Programs."""
+    try:
+        import winreg
+    except ImportError:
+        return False
+
+    hive = winreg.HKEY_LOCAL_MACHINE if scope == "global" else winreg.HKEY_CURRENT_USER
+    try:
+        winreg.DeleteKey(hive, UNINSTALL_KEY)
+        return True
+    except OSError:
+        return False
 
 
 def provision_python(install_dir: Path, quiet: bool) -> str:
@@ -481,6 +551,9 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
         except Exception:
             pass
 
+    # Register in Add/Remove Programs so NUPM shows up in Settings > Apps.
+    register_uninstall_entry(install_dir, bin_dir, scope=scope)
+
     # Warm the persistent server so later commands are fast immediately.
     subprocess.run([str(bin_dir / "nupm.cmd"), "daemon", "start"],
                    capture_output=True, text=True, timeout=20, check=False)
@@ -496,8 +569,10 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
     return 0
 
 
-def uninstall(install_dir: Path, bin_dir: Path, quiet: bool) -> int:
+def uninstall(install_dir: Path, bin_dir: Path, quiet: bool,
+              scope: str = "user") -> int:
     remove_from_path(bin_dir)
+    remove_uninstall_entry(scope=scope)
     for directory in (bin_dir, install_dir):
         if directory.is_dir():
             shutil.rmtree(directory, ignore_errors=True)
@@ -543,7 +618,8 @@ def main(argv: list[str] | None = None) -> int:
                  or os.environ.get("NOVIUM_FORCE", "").strip().lower()
                  in ("1", "true", "yes", "on"))
     if args.uninstall:
-        return uninstall(install_dir, bin_dir, quiet)
+        return uninstall(install_dir, bin_dir, quiet,
+                         scope="global" if args.global_scope else "user")
     rc = install(install_dir, bin_dir, not args.no_path, quiet,
                  scope="global" if args.global_scope else "user", force=force)
     # A double-clicked setup EXE closes its console immediately on exit; hold it
