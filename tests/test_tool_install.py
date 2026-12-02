@@ -10,10 +10,24 @@ from nupm import cli, commands, onboard
 
 def test_versioned_steps_use_engine():
     req = onboard.requirements()["python"]
-    steps = onboard.steps_for_version(req, "windows", "user", "3.13.2")
+    # On Linux (non-Windows) Python uses the engine install path.
+    steps = onboard.steps_for_version(req, "linux", "user", "3.13.2")
     assert steps[0].engine_key == "python"
     assert steps[0].version == "3.13.2"
     assert "3.13.2" in steps[0].display
+
+
+def test_versioned_steps_use_winget_on_windows():
+    req = onboard.requirements()["python"]
+    # On Windows Python uses winget (full installer), not the engine zip.
+    steps = onboard.steps_for_version(req, "windows", "user", "3.13.2")
+    assert steps[0].engine_key == ""
+    assert steps[0].version == ""  # version is embedded in winget command, not step attribute
+    assert steps[0].command[0] == "winget"
+    assert "--version" in steps[0].command
+    assert "3.13.2" in steps[0].command
+    assert "--id" in steps[0].command
+    assert "Python.Python.3.13" in steps[0].command
 
 
 def test_versioned_steps_annotate_manual():
@@ -33,7 +47,7 @@ def test_parser_accepts_tool_version():
 def test_cmd_install_external_tool(monkeypatch, tmp_path):
     monkeypatch.setattr(onboard, "detect", lambda req: {
         "installed": False, "ok": False, "version": "", "label": req.label})
-    monkeypatch.setattr(onboard, "platform_key", lambda: "windows")
+    monkeypatch.setattr(onboard, "platform_key", lambda: "linux")
     monkeypatch.setattr("nupm.commands._py_launcher_version", lambda version: "")
     calls = []
 

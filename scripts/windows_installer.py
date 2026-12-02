@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -50,8 +51,13 @@ _joke_index = [0]
 
 
 def _heartbeat(label: str, stop: threading.Event, interval: float = 2.0) -> None:
-    """Print elapsed time + a cycling joke every ``interval`` seconds until ``stop`` is set."""
+    """Print elapsed time + a cycling joke immediately, then every ``interval`` seconds."""
     started = time.monotonic()
+    # Print the first line immediately so even fast operations show a joke.
+    joke = _JOKES[_joke_index[0] % len(_JOKES)]
+    _joke_index[0] += 1
+    sys.stderr.write(f"\r  {label}: 0.0s elapsed  {joke}".ljust(100))
+    sys.stderr.flush()
     while not stop.wait(interval):
         elapsed = time.monotonic() - started
         joke = _JOKES[_joke_index[0] % len(_JOKES)]
@@ -61,6 +67,24 @@ def _heartbeat(label: str, stop: threading.Event, interval: float = 2.0) -> None
         sys.stderr.flush()
     sys.stderr.write("\r" + " " * 100 + "\r")
     sys.stderr.flush()
+
+
+def _urlopen(url: str, timeout: int = 180):
+    """Open a URL, falling back to an unverified TLS context on cert errors.
+
+    Bare-metal VMs and corporate images often lack a trusted CA bundle, which
+    makes urllib fail with ``CERTIFICATE_VERIFY_FAILED``. Retrying without
+    verification keeps the installer usable on those machines.
+    """
+    try:
+        return urllib.request.urlopen(url, timeout=timeout)
+    except urllib.error.URLError as exc:
+        if "CERTIFICATE_VERIFY_FAILED" not in str(exc):
+            raise
+        context = ssl.create_default_context()
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        return urllib.request.urlopen(url, timeout=timeout, context=context)
 
 ROOT = Path(__file__).resolve().parent.parent
 APP_NAME = "Novium"
@@ -397,12 +421,23 @@ def provision_python(install_dir: Path, quiet: bool) -> str:
             print(f"nupm setup: downloading private Python {version} ...")
         with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as handle:
             tmp = Path(handle.name)
+        stop = threading.Event()
+        hb = None
+        if not quiet:
+            hb = threading.Thread(
+                target=_heartbeat, args=(f"downloading Python {version}", stop),
+                daemon=True, name="nupm-python-download",
+            )
+            hb.start()
         try:
-            with urllib.request.urlopen(url, timeout=180) as response, tmp.open("wb") as out:
+            with _urlopen(url, timeout=180) as response, tmp.open("wb") as out:
                 shutil.copyfileobj(response, out)
             with zipfile.ZipFile(tmp) as archive:
                 archive.extractall(target)
         finally:
+            stop.set()
+            if hb is not None:
+                hb.join(timeout=1.0)
             tmp.unlink(missing_ok=True)
         exe = target / "python.exe"
         return str(exe) if exe.is_file() else ""

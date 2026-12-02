@@ -8,8 +8,8 @@ import nupm
 
 
 def test_source_version_reads_pyproject():
-    assert nupm._source_version() == "1.4.0rc14"
-    assert nupm.__version__ == "1.4.0rc14"
+    assert nupm._source_version() == "1.4.0rc15"
+    assert nupm.__version__ == "1.4.0rc15"
 
 
 def test_source_version_missing_file_returns_empty(tmp_path):
@@ -26,5 +26,5 @@ def test_metadata_fallback_when_no_local_version(tmp_path):
           mock.patch("importlib.metadata.version",
                      side_effect=PackageNotFoundError)):
         importlib.reload(nupm)
-        assert nupm.__version__ == "1.4.0rc14"
+        assert nupm.__version__ == "1.4.0rc15"
     importlib.reload(nupm)
