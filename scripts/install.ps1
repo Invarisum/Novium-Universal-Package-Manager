@@ -871,7 +871,13 @@ exit /b %ERRORLEVEL%
         # Embed an absolute interpreter path and the exact `py -3.X` selector:
         # a bare `python` fails on PCs where only the launcher exists, and
         # `py -3` can silently pick a different (older) interpreter.
-        $pyExe = (Get-Command $py).Source
+        # `$py` may be a full path (from common-location fallback) or a bare
+        # command name; resolve either to an absolute .exe path.
+        if ([IO.File]::Exists($py)) {
+            $pyExe = $py
+        } else {
+            $pyExe = (Get-Command $py).Source
+        }
         $prefix = "-S"
         if ($pyPrefix) { $prefix = "$pyPrefix -S" }
         $fastCmd = ""
