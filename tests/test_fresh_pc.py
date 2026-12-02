@@ -216,8 +216,16 @@ def test_stale_pip_launcher_detection(tmp_path, monkeypatch):
     scripts.mkdir(parents=True)
     (scripts / "nupm.exe").write_bytes(b"stub")
     monkeypatch.setenv("PATH", str(scripts) + ";" + str(tmp_path))
+    # A tiny stub nupm.exe is always stale, even with python.exe next to it.
     assert wi.stale_pip_launcher() == scripts / "nupm.exe"
     (scripts.parent / "python.exe").write_bytes(b"PY")
+    assert wi.stale_pip_launcher() == scripts / "nupm.exe"
+
+    # A large nupm.exe (real PyInstaller bundle) is not stale.
+    big = tmp_path / "Python314" / "Scripts"
+    big.mkdir(parents=True)
+    (big / "nupm.exe").write_bytes(b"\x00" * 2_000_000)
+    monkeypatch.setenv("PATH", str(big) + ";" + str(tmp_path))
     assert wi.stale_pip_launcher() is None
 
 

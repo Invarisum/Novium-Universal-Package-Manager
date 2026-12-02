@@ -193,13 +193,25 @@ def enable_profile_scripts() -> bool:
 
 
 def stale_pip_launcher() -> Path | None:
-    """Find a pip console-script `nupm.exe` whose embedded Python is gone."""
+    """Find a pip console-script `nupm.exe` that is broken or not ours.
+
+    A pip-generated console-script wrapper is tiny (a few KB) and embeds a
+    reference to a `*.py` script that may no longer exist. The real Novium
+    ``nupm.exe`` is a PyInstaller bundle (~10+ MB). Anything smaller than 1 MB
+    sitting next to a Python ``python.exe`` is almost certainly a stale pip
+    launcher that will break with ``Fatal error in launcher``.
+    """
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         candidate = Path(entry.strip('"')) / "nupm.exe"
         if not candidate.is_file() or candidate.parent.name.lower() != "scripts":
             continue
-        python_exe = candidate.parent.parent / "python.exe"
-        if not python_exe.is_file():
+        # A real Novium nupm.exe is a multi-MB PyInstaller binary. Anything
+        # smaller is a stub/wrapper that will fail to launch.
+        try:
+            size = candidate.stat().st_size
+        except OSError:
+            continue
+        if size < 1_000_000:
             return candidate
     return None
 
@@ -338,10 +350,14 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
         print("nupm setup: bundled payload is missing", file=sys.stderr)
         return 1
 
+    # Always clean up stale pip launchers on PATH, even without --force.
+    # A broken Scripts\nupm.exe shadows our real launcher and makes every
+    # ``nupm`` command fail with ``Fatal error in launcher``.
+    stale = disable_stale_pip_launcher()
+    if stale is not None and not quiet:
+        print(f"nupm setup: disabled stale pip launcher -> {stale}")
+
     if force:
-        stale = disable_stale_pip_launcher()
-        if stale is not None and not quiet:
-            print(f"nupm setup: disabled stale pip launcher -> {stale}")
         for directory in (install_dir, bin_dir):
             if directory.exists():
                 print(f"nupm setup: force: removing previous installation at {directory}")
