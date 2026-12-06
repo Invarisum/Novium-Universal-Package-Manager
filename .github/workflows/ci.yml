@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [windows-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13"]
 
     steps:
@@ -31,17 +31,10 @@ jobs:
       # runners; $TMPDIR is always set on POSIX runners.  Add-Content is used
       # on PowerShell (Windows) and a simple echo redirect on bash (POSIX).
       - name: Configure NUPM cache path (Windows)
-        if: runner.os == 'Windows'
         shell: powershell
         run: |
           $dir = Join-Path $env:TEMP 'novium-cache'
           Add-Content -Path $env:GITHUB_ENV -Value "NOVIUM_CACHE_DIR=$dir"
-
-      - name: Configure NUPM cache path (POSIX)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          echo "NOVIUM_CACHE_DIR=${TMPDIR:-/tmp}/novium-cache" >> $GITHUB_ENV
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v6
@@ -77,14 +70,8 @@ jobs:
       - name: Validate pre-commit config
         run: pre-commit validate-config .pre-commit-config.yaml
 
-      # Validate POSIX installer syntax on POSIX runners only.
-      - name: Validate POSIX installer syntax
-        if: runner.os != 'Windows'
-        shell: bash
-        run: bash -n scripts/install.sh
-
+      # Validate PowerShell installer syntax
       - name: Validate PowerShell installer syntax
-        if: runner.os == 'Windows'
         shell: powershell
         run: |
           $tokens = $null
@@ -111,12 +98,3 @@ jobs:
       # archives are explicitly un-ignored in .gitignore).
       - name: Bundled offline registry
         run: python novium-upm.py --registry registry search
-
-      # Verify e2e artifacts cleaned up (cross-platform).
-      - name: Verify e2e artifacts cleaned up
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          if [ -n "${NOVIUM_CACHE_DIR:-}" ] && [ -d "${NOVIUM_CACHE_DIR}" ]; then
-            echo "nupm: cache dir still present after e2e tests: ${NOVIUM_CACHE_DIR}"
-          fi

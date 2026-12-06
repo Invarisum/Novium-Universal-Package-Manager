@@ -95,6 +95,7 @@ class TestRunnerSelection(unittest.TestCase):
         text = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("runs-on: ${{ matrix.os }}", text)
         self.assertNotIn("macos-latest", text)
+        self.assertNotIn("ubuntu-latest", text)
 
     def test_release_workflow_uses_self_hosted_runner(self):
         text = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
