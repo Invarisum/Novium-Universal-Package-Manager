@@ -152,6 +152,8 @@ def test_register_decline_and_dry_run(monkeypatch, tmp_path):
 def test_register_policy_change(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setattr(onboard, "bin_dir", lambda scope="user": tmp_path / "bin")
+    monkeypatch.setattr(onboard, "install_shell_profiles", lambda *a, **k: [])
     source = tmp_path / "novium-upm.py"
     source.write_text("# entry\n", encoding="utf-8")
     monkeypatch.setattr(onboard, "_entrypoints", lambda: (source, source))
@@ -162,6 +164,7 @@ def test_register_policy_change(monkeypatch, tmp_path):
         "P", (), {"returncode": 0})())
     info = onboard.register(scope="user", shells=["powershell"], yes=True)
     assert info["policy"] == "remotesigned"
+    assert (tmp_path / "bin" / "nupm.cmd").is_file()
 
 
 def test_run_setup_real_scan_with_mocks(monkeypatch):

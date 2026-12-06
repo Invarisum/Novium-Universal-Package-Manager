@@ -1,6 +1,7 @@
 """Tests for the self-installing Windows EXE payload logic."""
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,6 +25,19 @@ class TestWindowsInstaller(unittest.TestCase):
         (self.bundle / "bin").mkdir()
         (self.bundle / "bin" / "nupm.exe").write_bytes(b"MZ-nupm")
         (self.bundle / "bin" / "novium.exe").write_bytes(b"MZ-novium")
+        self.fallback_dir = self.root / "fallback"
+        patcher = mock.patch.object(wi, "fallback_path_dirs",
+                                    lambda: [self.fallback_dir])
+        patcher2 = mock.patch.object(wi, "register_uninstall_entry",
+                                     return_value=True)
+        patcher3 = mock.patch.object(wi, "enable_profile_scripts",
+                                     return_value=False)
+        patcher.start()
+        patcher2.start()
+        patcher3.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(patcher2.stop)
+        self.addCleanup(patcher3.stop)
         self.addCleanup(self.tmp.cleanup)
 
     def test_install_copies_payload_and_launchers(self):
@@ -40,6 +54,80 @@ class TestWindowsInstaller(unittest.TestCase):
         self.assertTrue((bin_dir / "novium.cmd").is_file())
         add.assert_called_once_with(bin_dir)
 
+    def test_install_refreshes_stale_fallback_launchers_on_path(self):
+        # Reproduces the stale ~/.local/bin shims: an older installer dropped
+        # 2-byte nupm.exe stubs there, and PowerShell resolves nupm.ps1 before
+        # the real nupm.exe on the real bin dir. Re-running the installer must
+        # overwrite them even though bin_dir is already on PATH.
+        fallback = self.fallback_dir
+        fallback.mkdir(parents=True)
+        (fallback / "nupm.ps1").write_text("BROKEN", encoding="utf-8")
+        (fallback / "nupm.exe").write_bytes(b"BROKEN")
+        bin_dir = self.root / "bin"
+        result = mock.Mock(returncode=0, stdout="nupm 1.2.0\n")
+        with mock.patch.object(wi, "bundle_root", return_value=self.bundle), \
+             mock.patch.object(wi, "add_to_path", return_value=False), \
+             mock.patch.dict(os.environ,
+                             {"PATH": str(bin_dir) + os.pathsep + str(fallback)},
+                             clear=False), \
+             mock.patch.object(wi.subprocess, "run", return_value=result):
+            rc = wi.install(self.root / "install", bin_dir, True, quiet=True)
+        self.assertEqual(rc, 0)
+        self.assertNotEqual((fallback / "nupm.ps1").read_text(encoding="utf-8"),
+                            "BROKEN")
+        self.assertEqual((fallback / "nupm.exe").read_bytes(), b"MZ-nupm")
+
+    def test_install_prints_component_style_progress_when_not_quiet(self):
+        import io
+        import contextlib
+
+        bin_dir = self.root / "bin"
+        result = mock.Mock(returncode=0, stdout="nupm 1.2.0\n")
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with mock.patch.object(wi, "bundle_root", return_value=self.bundle), \
+             mock.patch.object(wi, "add_to_path", return_value=True), \
+             mock.patch.object(wi.subprocess, "run", return_value=result), \
+             contextlib.redirect_stdout(stdout), \
+             contextlib.redirect_stderr(stderr):
+            rc = wi.install(self.root / "install", bin_dir, True, quiet=False)
+        self.assertEqual(rc, 0)
+        text = stdout.getvalue() + stderr.getvalue()
+        self.assertIn("info: installing NUPM", text)
+        self.assertIn("info: host tuple is", text)
+        self.assertIn("nupm payload", text)
+        self.assertIn("installed", text)
+        self.assertIn("launchers", text)
+        self.assertIn("verification", text)
+
+    def test_progress_helpers_render_rustup_style_line(self):
+        self.assertEqual(wi._human_size(1536), "1.50 KiB")
+        self.assertEqual(wi._human_size(20 * 1024 * 1024), "20.00 MiB")
+
+        class FakeStream:
+            def __init__(self):
+                self.buf = ""
+
+            def write(self, text):
+                self.buf += text
+                return len(text)
+
+            def flush(self):
+                pass
+
+            def isatty(self):
+                return True
+
+        import time as _time
+        fake = FakeStream()
+        started = _time.monotonic() - 2.0
+        with mock.patch.object(wi.sys, "stderr", fake):
+            wi._progress_line("python", 512 * 1024, 1024 * 1024, started)
+            wi._progress_line("python", 1024 * 1024, 1024 * 1024, started, final=True)
+        self.assertIn("python", fake.buf)
+        self.assertIn("[#####-----]", fake.buf)
+        self.assertIn("ETA", fake.buf)
+        self.assertTrue(fake.buf.endswith("\n"))
+
     def test_install_smoke_failure_is_reported(self):
         result = mock.Mock(returncode=1, stdout="")
         with mock.patch.object(wi, "bundle_root", return_value=self.bundle), \
@@ -53,12 +141,14 @@ class TestWindowsInstaller(unittest.TestCase):
         bin_dir = self.root / "bin"
         install_dir.mkdir()
         bin_dir.mkdir()
-        with mock.patch.object(wi, "remove_from_path") as remove:
+        with mock.patch.object(wi, "remove_from_path") as remove, \
+             mock.patch.object(wi, "remove_uninstall_entry", return_value=True) as uninstall_reg:
             rc = wi.uninstall(install_dir, bin_dir, quiet=True)
         self.assertEqual(rc, 0)
         self.assertFalse(install_dir.exists())
         self.assertFalse(bin_dir.exists())
         remove.assert_called_once_with(bin_dir)
+        uninstall_reg.assert_called_once_with(scope="user")
 
     def test_default_dirs_use_localappdata_or_override(self):
         with mock.patch.dict("os.environ", {"LOCALAPPDATA": str(self.root)}, clear=False):

@@ -828,23 +828,25 @@ def write_launchers(directory: Path, scope: str = "user") -> list[Path]:
                     written.append(path)
             else:
                 exe, prefix = _python_command()
-                prefix_text = (prefix[0] + " ") if prefix else ""
+                # Build "py" -3 "script.py", not "-3 "py" "script.py"; the
+                # interpreter must come first.
+                invocation = f'"{exe}"' + (" " + " ".join(prefix) if prefix else "")
                 for suffix, body in (
-                    (".cmd", f'@echo off\r\n{prefix_text}"{exe}" "{entry}" %*\r\nexit /b %ERRORLEVEL%\r\n'),
-                    (".ps1", f'& {prefix_text}"{exe}" "{entry}" @args\r\nexit $LASTEXITCODE\r\n'),
+                    (".cmd", f'@echo off\r\n{invocation} "{entry}" %*\r\nexit /b %ERRORLEVEL%\r\n'),
+                    (".ps1", f'& {invocation} "{entry}" @args\r\nexit $LASTEXITCODE\r\n'),
                 ):
                     path = directory / f"{name}{suffix}"
                     path.write_text(body, encoding="utf-8")
                     written.append(path)
     else:
         exe, prefix = _python_command()
-        prefix_text = " ".join(prefix) + " " if prefix else ""
+        prefix_text = (" " + " ".join(prefix)) if prefix else ""
         for name, entry, _script in pairs:
             if entry is None:
                 continue
             path = directory / name
             path.write_text(
-                f"#!/usr/bin/env bash\nexec {prefix_text}{exe} {shlex.quote(str(entry))} \"$@\"\n",
+                f"#!/usr/bin/env bash\nexec {exe}{prefix_text} {shlex.quote(str(entry))} \"$@\"\n",
                 encoding="utf-8",
             )
             path.chmod(0o755)

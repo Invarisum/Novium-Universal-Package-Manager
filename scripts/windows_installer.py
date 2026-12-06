@@ -26,47 +26,146 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-#: Short lines that fit next to a progress bar without wrapping.
-_JOKES: tuple[str, ...] = (
-    "It's not stuck, it's thoughtfully paced.",
-    "Reticulating splines...",
-    "Downloading all of the internet, one package at a time.",
-    "Dependency hell called. It wants its circle back.",
-    "Have you tried turning it off and on again?",
-    "The package is fine. You are the bug.",
-    "There is no place like 127.0.0.1.",
-    "I would tell you a UDP joke, but you might not get it.",
-    "npm install --save-procrastination",
-    "It works on my machine. Your machine is clearly jealous.",
-    "The compiler is never wrong; it is merely explaining the problem.",
-    "Your build is like a fine wine: it needs time.",
-    "We tested in production. Thoroughly.",
-    "404: Common sense not found.",
-    "The resolver considered 10,000 versions and chose chaos.",
-    "Your cache has seen things.",
-    "This fine package was brought to you by the letter F and the number 404.",
-    "I ran it locally and it worked. Then I woke up.",
-)
-_joke_index = [0]
-
-
 def _heartbeat(label: str, stop: threading.Event, interval: float = 2.0) -> None:
-    """Print elapsed time + a cycling joke immediately, then every ``interval`` seconds."""
+    """Print elapsed time immediately, then every ``interval`` seconds.
+
+    Used for long, indivisible operations where no progress callback exists.
+    Intentionally joke-free: install progress bars carry their own status.
+    """
     started = time.monotonic()
-    # Print the first line immediately so even fast operations show a joke.
-    joke = _JOKES[_joke_index[0] % len(_JOKES)]
-    _joke_index[0] += 1
-    sys.stderr.write(f"\r  {label}: 0.0s elapsed  {joke}".ljust(100))
+    sys.stderr.write(f"\r  {label}: 0.0s elapsed".ljust(80))
     sys.stderr.flush()
     while not stop.wait(interval):
         elapsed = time.monotonic() - started
-        joke = _JOKES[_joke_index[0] % len(_JOKES)]
-        _joke_index[0] += 1
-        text = f"\r  {label}: {elapsed:.1f}s elapsed  {joke}".ljust(100)
+        text = f"\r  {label}: {elapsed:.1f}s elapsed".ljust(80)
         sys.stderr.write(text)
         sys.stderr.flush()
-    sys.stderr.write("\r" + " " * 100 + "\r")
+    sys.stderr.write("\r" + " " * 80 + "\r")
     sys.stderr.flush()
+
+
+#: Rust-style host triple for the machine banner (best effort).
+_HOST_TUPLE: str | None = None
+
+
+def host_tuple() -> str:
+    """Rust-style host triple for the machine banner (best effort)."""
+    global _HOST_TUPLE
+    if _HOST_TUPLE is None:
+        try:
+            import platform
+
+            machine = platform.machine().lower().replace("amd64", "x86_64")
+            system = platform.system().lower()
+            if system == "windows":
+                _HOST_TUPLE = f"{machine}-pc-windows-msvc"
+            elif system == "darwin":
+                _HOST_TUPLE = f"{machine}-apple-darwin"
+            else:
+                _HOST_TUPLE = f"{machine}-unknown-{system}-gnu"
+        except Exception:
+            _HOST_TUPLE = "x86_64-pc-windows-msvc"
+    return _HOST_TUPLE
+
+
+#: ANSI color state, detected once.  Cached so we don't re-probe the console
+#: on every progress line.
+_COLOR_READY: bool | None = None
+
+
+def _supports_color() -> bool:
+    """Detect ANSI/VT color support, enabling Windows VT processing when possible."""
+    global _COLOR_READY
+    if _COLOR_READY is not None:
+        return _COLOR_READY
+    if os.environ.get("NO_COLOR") or os.environ.get("TERM", "").lower() == "dumb":
+        _COLOR_READY = False
+        return False
+    try:
+        stream = sys.stderr
+        if not getattr(stream, "isatty", lambda: False)():
+            _COLOR_READY = False
+            return False
+        if sys.platform == "win32":
+            import ctypes
+
+            kernel32 = ctypes.windll.kernel32
+            handle = kernel32.GetStdHandle(-12)  # STD_ERROR_HANDLE
+            mode = ctypes.c_ulong()
+            if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+                kernel32.SetConsoleMode(handle, mode.value | 0x0004)  # ENABLE_VIRTUAL_TERMINAL_PROCESSING
+        _COLOR_READY = True
+    except Exception:
+        _COLOR_READY = False
+    return _COLOR_READY
+
+
+def _paint(text: object, *styles: str) -> str:
+    """Wrap ``text`` in ANSI styles when color is enabled."""
+    value = str(text)
+    if not value or not _supports_color():
+        return value
+    codes = {"red": "31", "green": "32", "yellow": "33", "bold": "1"}
+    prefix = "".join(f"\033[{codes[s]}m" for s in styles if s in codes)
+    return f"{prefix}{value}\033[0m" if prefix else value
+
+
+def _green(text: object) -> str:
+    return _paint(text, "green")
+
+
+def _info(message: str) -> None:
+    print(f"info: {message}", file=sys.stderr)
+
+
+def _warn(message: str) -> None:
+    print(f"warn: {message}", file=sys.stderr)
+
+
+def _ok(name: str, detail: str = "") -> None:
+    """Print a green ``installed``/``ok`` confirmation line to stdout."""
+    suffix = f"  {detail}" if detail else ""
+    print(f"{name:<12} {_green('installed')}{suffix}")
+
+
+def _progress_line(label: str, done: int, total: int | None,
+                   started: float, final: bool = False,
+                   stream=None) -> str:
+    """Render one rustup-style progress line.
+
+    Returns the line string; callers write it.  When ``final`` is True the
+    line ends with a newline so the cursor moves on.
+    """
+    stream = stream if stream is not None else sys.stderr
+    elapsed = max(0.001, time.monotonic() - started)
+    rate = done / elapsed
+    if rate >= (1 << 20):
+        speed = f"{rate / (1 << 20):.2f} MiB/s"
+    else:
+        speed = f"{rate / 1024:.2f} KiB/s"
+    bar_width = 10
+    if total and rate > 0:
+        pct = min(100.0, done / total * 100)
+        eta = max(0.0, total - done) / rate
+        filled = max(0, min(bar_width, int(bar_width * pct / 100)))
+        bar = "[" + "#" * filled + "-" * (bar_width - filled) + "]"
+        line = (f"\r  {label:<12} downloading {bar} "
+                f"{_human_size(done)} ({speed}, ETA: {eta:.0f}s)")
+    else:
+        line = (f"\r  {label:<12} downloading {_human_size(done)} ({speed})")
+    if final:
+        line += "\n"
+    stream.write(line)
+    stream.flush()
+    return line
+
+
+def _human_size(count: int | float) -> str:
+    value = float(count)
+    for unit, step in (("MiB", 1 << 20), ("KiB", 1 << 10)):
+        if value >= step:
+            return f"{value / step:.2f} {unit}"
+    return f"{int(value)} B"
 
 
 def _urlopen(url: str, timeout: int = 180):
@@ -96,7 +195,7 @@ BIN_DIR = "bin"
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\NUPM"
 
 #: Version kept in sync with pyproject.toml.
-SETUP_VERSION = "1.4.0rc15"
+SETUP_VERSION = "1.4.0rc16"
 
 
 def bundle_root() -> Path:
@@ -170,25 +269,29 @@ def add_to_path_global(directory: Path) -> bool:
         return False
 
 
-def fallback_path_dir() -> Path | None:
-    """A user-writable directory already on PATH for immediate availability.
+def fallback_path_dirs() -> list[Path]:
+    """All user-writable directories already on PATH, in priority order.
 
     Registry PATH changes only reach *new* processes, and on locked-down VMs
-    the write can fail outright. Drop copies somewhere PATH already points so
-    `nupm` resolves without opening a new shell.
+    the write can fail outright. Copy launchers somewhere PATH already points
+    so `nupm` resolves without opening a new shell. Every candidate is checked:
+    stale copies in a lower-priority directory still shadow the real install
+    (PowerShell prefers a `.ps1` over a `.exe`).
     """
-    entries = [Path(p.strip('"')) for p in os.environ.get("PATH", "").split(os.pathsep) if p.strip()]
+    entries = [p.strip('"').lower().rstrip("\\/")
+               for p in os.environ.get("PATH", "").split(os.pathsep) if p.strip()]
     candidates = [
         Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WindowsApps",
         Path.home() / ".local" / "bin",
     ]
-    for candidate in candidates:
-        if not str(candidate):
-            continue
-        if any(str(e).lower().rstrip("\\/") == str(candidate).lower().rstrip("\\/")
-               for e in entries):
-            return candidate
-    return None
+    return [c for c in candidates
+            if str(c) and str(c).lower().rstrip("\\/") in entries]
+
+
+def fallback_path_dir() -> Path | None:
+    """Highest-priority fallback directory already on PATH (if any)."""
+    dirs = fallback_path_dirs()
+    return dirs[0] if dirs else None
 
 
 def disable_stale_pip_launcher() -> Path | None:
@@ -248,33 +351,51 @@ def stale_pip_launcher() -> Path | None:
 
 
 def ensure_command_visible(bin_dir: Path, quiet: bool) -> bool:
-    """Copy launchers to an existing PATH directory when bin_dir isn't visible."""
+    """Copy launchers into already-on-PATH directories, repairing stale ones.
+
+    This runs even when ``bin_dir`` is already on PATH: a previous install (or
+    a test run) may have left tiny shims in an earlier PATH directory that
+    still point at a deleted temp folder. PowerShell resolves ``nupm.ps1``
+    before ``nupm.exe``, so those stale shims keep breaking ``nupm --version``
+    until they are overwritten with the fresh launchers.
+    """
     stale = stale_pip_launcher()
     if stale is not None and not quiet:
-        print(f"nupm setup: stale pip launcher detected at {stale}", file=sys.stderr)
-        print("nupm setup: restore that Python or run this installer with --force",
-              file=sys.stderr)
+        _warn(f"stale pip launcher detected at {stale}")
+        _info("restore that Python or run this installer with --force")
     current = [p.strip('"').lower().rstrip("\\/")
                for p in os.environ.get("PATH", "").split(os.pathsep) if p.strip()]
-    if str(bin_dir).lower().rstrip("\\/") in current:
-        return True
-    target = fallback_path_dir()
-    if target is None:
-        if not quiet:
-            print(f"nupm: open a new terminal, or add {bin_dir} to your PATH", file=sys.stderr)
-        return False
-    try:
-        target.mkdir(parents=True, exist_ok=True)
-        copied = 0
-        for source in bin_dir.iterdir():
-            if source.is_file() and source.name.startswith(("nupm", "novium")):
-                shutil.copy2(source, target / source.name)
+    bin_on_path = str(bin_dir).lower().rstrip("\\/") in current
+    targets = fallback_path_dirs()
+    if not targets:
+        if not bin_on_path and not quiet:
+            _warn(f"open a new terminal, or add {bin_dir} to your PATH")
+        return bin_on_path
+    sources = [p for p in bin_dir.iterdir()
+               if p.is_file() and p.name.startswith(("nupm", "novium"))]
+    copied = 0
+    for target in targets:
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            continue
+        for source in sources:
+            dest = target / source.name
+            try:
+                # copy2 preserves mtime, so identical files are skipped on
+                # subsequent runs while broken/stale ones are replaced.
+                if (dest.is_file()
+                        and dest.stat().st_size == source.stat().st_size
+                        and dest.stat().st_mtime_ns == source.stat().st_mtime_ns):
+                    continue
+                shutil.copy2(source, dest)
                 copied += 1
-        if copied and not quiet:
-            print(f"nupm: launchers also installed to {target} (already on PATH)")
-        return copied > 0
-    except OSError:
-        return False
+            except OSError:
+                continue
+    if copied and not quiet:
+        names = ", ".join(str(t) for t in targets)
+        _ok("launchers", f"refreshed in {names} (already on PATH)")
+    return bin_on_path or copied > 0
 
 
 def remove_from_path(directory: Path) -> None:
@@ -291,7 +412,8 @@ def remove_from_path(directory: Path) -> None:
         pass
 
 
-def register_uninstall_entry(install_dir: Path, bin_dir: Path, scope: str = "user") -> bool:
+def register_uninstall_entry(install_dir: Path, bin_dir: Path, scope: str = "user",
+                             quiet: bool = False) -> bool:
     """Register NUPM in Add/Remove Programs (Settings > Apps > Installed apps).
 
     Writes to HKCU (per-user) or HKLM (machine-wide) so Windows shows NUPM
@@ -301,12 +423,14 @@ def register_uninstall_entry(install_dir: Path, bin_dir: Path, scope: str = "use
     try:
         import winreg
     except ImportError:
+        _warn("winreg unavailable; NUPM will not appear in Add/Remove Programs")
         return False
 
     hive = winreg.HKEY_LOCAL_MACHINE if scope == "global" else winreg.HKEY_CURRENT_USER
     try:
         key = winreg.CreateKey(hive, UNINSTALL_KEY)
-    except OSError:
+    except OSError as exc:
+        _warn(f"could not create uninstall registry key: {exc}")
         return False
 
     try:
@@ -332,8 +456,11 @@ def register_uninstall_entry(install_dir: Path, bin_dir: Path, scope: str = "use
         winreg.SetValueEx(key, "NoModify", 0, winreg.REG_DWORD, 1)
         winreg.SetValueEx(key, "NoRepair", 0, winreg.REG_DWORD, 1)
         winreg.SetValueEx(key, "EstimatedSize", 0, winreg.REG_DWORD, 0)
+        if not quiet:
+            _ok("control panel", f"registered ({scope})")
         return True
-    except OSError:
+    except OSError as exc:
+        _warn(f"could not write uninstall registry values: {exc}")
         return False
     finally:
         winreg.CloseKey(key)
@@ -350,7 +477,8 @@ def remove_uninstall_entry(scope: str = "user") -> bool:
     try:
         winreg.DeleteKey(hive, UNINSTALL_KEY)
         return True
-    except OSError:
+    except OSError as exc:
+        _warn(f"could not remove uninstall registry key: {exc}")
         return False
 
 
@@ -366,6 +494,8 @@ def provision_python(install_dir: Path, quiet: bool) -> str:
         target = install_dir / "Python"
         if not (target / "python.exe").is_file():
             shutil.copytree(bundled.parent, target, dirs_exist_ok=True)
+        if not quiet:
+            _ok("python", "bundled")
         return str(target / "python.exe")
 
     # `py` launcher can pin an exact version even when no bare `python` is on PATH.
@@ -377,6 +507,8 @@ def provision_python(install_dir: Path, quiet: bool) -> str:
                 capture_output=True, text=True, timeout=10, check=False,
             )
             if _proc.returncode == 0 and _proc.stdout.strip():
+                if not quiet:
+                    _ok("python", _proc.stdout.strip())
                 return _proc.stdout.strip()
         except (OSError, _subprocess.SubprocessError):
             pass
@@ -384,6 +516,8 @@ def provision_python(install_dir: Path, quiet: bool) -> str:
     for name in ("python3", "python"):
         found = shutil.which(name)
         if found:
+            if not quiet:
+                _ok("python", found)
             return found
 
     # Fallback: Python may be installed but not on PATH. Check common locations.
@@ -401,6 +535,8 @@ def provision_python(install_dir: Path, quiet: bool) -> str:
     ]
     for path in common_paths:
         if path.is_file():
+            if not quiet:
+                _ok("python", str(path))
             return str(path)
 
     version = os.environ.get("NOVIUM_PYTHON_VERSION", "3.13.17").strip()
@@ -418,74 +554,85 @@ def provision_python(install_dir: Path, quiet: bool) -> str:
     target = install_dir / "Python"
     try:
         if not quiet:
-            print(f"nupm setup: downloading private Python {version} ...")
+            _info(f"downloading Python {version} (private runtime)")
         with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as handle:
             tmp = Path(handle.name)
-        stop = threading.Event()
-        hb = None
-        if not quiet:
-            hb = threading.Thread(
-                target=_heartbeat, args=(f"downloading Python {version}", stop),
-                daemon=True, name="nupm-python-download",
-            )
-            hb.start()
+        started = time.monotonic()
+        done = 0
         try:
             with _urlopen(url, timeout=180) as response, tmp.open("wb") as out:
-                shutil.copyfileobj(response, out)
+                raw_total = response.headers.get("Content-Length", "")
+                try:
+                    total = int(raw_total) if raw_total else None
+                except (TypeError, ValueError):
+                    total = None
+                while True:
+                    chunk = response.read(64 * 1024)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    done += len(chunk)
+                    _progress_line("python", done, total, started)
+                _progress_line("python", done, total, started, final=True)
             with zipfile.ZipFile(tmp) as archive:
                 archive.extractall(target)
         finally:
-            stop.set()
-            if hb is not None:
-                hb.join(timeout=1.0)
             tmp.unlink(missing_ok=True)
         exe = target / "python.exe"
-        return str(exe) if exe.is_file() else ""
+        if not exe.is_file():
+            return ""
+        if not quiet:
+            _ok("python", _human_size(done))
+        return str(exe)
     except (OSError, urllib.error.URLError, zipfile.BadZipFile) as exc:
         if not quiet:
             print(f"nupm setup: could not provision Python: {exc}", file=sys.stderr)
         return ""
 
 
-def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
-            scope: str = "user", force: bool = False) -> int:
-    root = bundle_root()
-    payload = root / "payload"
-    if not payload.is_dir():
-        print("nupm setup: bundled payload is missing", file=sys.stderr)
-        return 1
-
-    # Always clean up stale pip launchers on PATH, even without --force.
-    # A broken Scripts\nupm.exe shadows our real launcher and makes every
-    # ``nupm`` command fail with ``Fatal error in launcher``.
+def _clean_stale_launchers(quiet: bool) -> None:
+    """Rename broken pip launchers on PATH so our real EXE resolves."""
     stale = disable_stale_pip_launcher()
     if stale is not None and not quiet:
-        print(f"nupm setup: disabled stale pip launcher -> {stale}")
+        _warn(f"disabled stale pip launcher at {stale}")
 
-    if force:
-        for directory in (install_dir, bin_dir):
-            if directory.exists():
-                print(f"nupm setup: force: removing previous installation at {directory}")
-                shutil.rmtree(directory, ignore_errors=True)
-    install_dir.mkdir(parents=True, exist_ok=True)
-    python_exe = provision_python(install_dir, quiet)
 
-    # Heartbeat so the copy/pack step never looks frozen on a blank PC.
-    stop = threading.Event()
-    hb = None
+def _apply_force(install_dir: Path, bin_dir: Path, force: bool, quiet: bool) -> None:
+    """Remove previous installations when --force is requested."""
+    if not force:
+        return
+    for directory in (install_dir, bin_dir):
+        if directory.exists():
+            _warn(f"force: removing previous installation at {directory}")
+            shutil.rmtree(directory, ignore_errors=True)
+
+
+def _copy_payload(install_dir: Path, payload: Path, quiet: bool) -> int:
+    """Copy bundled payload to install dir with progress lines. Returns bytes copied."""
+    files = sorted(p for p in payload.rglob("*") if p.is_file())
+    total = sum(f.stat().st_size for f in files)
+    started = time.monotonic()
+    copied = 0
+    for directory in sorted(p.relative_to(payload) for p in payload.rglob("*") if p.is_dir()):
+        (install_dir / directory).mkdir(parents=True, exist_ok=True)
     if not quiet:
-        hb = threading.Thread(target=_heartbeat, args=("copying NUPM payload", stop),
-                              daemon=True, name="nupm-setup-heartbeat")
-        hb.start()
-    try:
-        shutil.copytree(payload, install_dir, dirs_exist_ok=True)
-    finally:
-        stop.set()
-        if hb is not None:
-            hb.join(timeout=1.0)
-    bin_dir.mkdir(parents=True, exist_ok=True)
-    # The fast client is bundled inside nupm-setup.exe; a locally built copy is
-    # only a development fallback.
+        _info(f"installing {len(files)} payload files")
+    for source in files:
+        dest = install_dir / source.relative_to(payload)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, dest)
+        copied += source.stat().st_size
+        _progress_line("nupm payload", copied, total, started)
+    _progress_line("nupm payload", copied, total, started, final=True)
+    if not quiet:
+        _ok("nupm payload", _human_size(copied))
+    return copied
+
+
+def _write_launchers(install_dir: Path, bin_dir: Path, python_exe: str | None,
+                     quiet: bool) -> None:
+    """Write nupm/novium launcher scripts and EXEs into bin_dir."""
+    root = bundle_root()
     bundled_fast = root / "bin" / "nupm-fast.exe"
     built_fast = ROOT / "dist" / "windows" / "nupm-fast.exe"
     fast_source = bundled_fast if bundled_fast.is_file() else built_fast
@@ -497,17 +644,12 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
         exe = bin_dir / f"{name}.exe"
         if source.is_file():
             shutil.copy2(source, exe)
-        # The frozen EXE needs no Python. Only fall back to a source shim when
-        # the EXE is genuinely absent; that fallback probes py/python3/python
-        # instead of relying on a file association (a fresh PC has neither).
         if exe.is_file():
             cmd = f'@echo off\r\n"{exe}" %*\r\nexit /b %ERRORLEVEL%\r\n'
             ps = f'& "{exe}" @args\r\nexit $LASTEXITCODE\r\n'
         else:
             script = install_dir / entry
             if python_exe:
-                # Absolute path from a bundled/provisioned interpreter: never
-                # rely on a bare `python` being on PATH later.
                 fast = bin_dir / "nupm-fast.exe"
                 fast_block = ""
                 if fast.is_file():
@@ -545,54 +687,72 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
                 )
         (bin_dir / f"{name}.cmd").write_text(cmd, encoding="utf-8")
         (bin_dir / f"{name}.ps1").write_text(ps, encoding="utf-8")
+    if not quiet:
+        _ok("launchers", str(bin_dir))
 
+
+def _configure_path(bin_dir: Path, manage_path: bool, scope: str, quiet: bool) -> None:
+    """Persist bin_dir in PATH and refresh stale shims in fallback PATH dirs."""
     if manage_path:
         added = add_to_path_global(bin_dir) if scope == "global" else add_to_path(bin_dir)
-        if added:
-            print(f"nupm setup: added {bin_dir} to your {'machine' if scope == 'global' else 'user'} PATH")
-        else:
-            print("nupm setup: PATH already configured")
+        if not quiet:
+            if added:
+                _ok("PATH", f"{scope} ({bin_dir})")
+            else:
+                _info("PATH already configured")
     ensure_command_visible(bin_dir, quiet)
 
-    # Always verify: a broken install must never be reported as successful.
+
+def _verify_install(bin_dir: Path, quiet: bool) -> bool:
+    """Run a smoke test. Returns True when the install is functional."""
     launcher = bin_dir / "nupm.cmd"
     if not launcher.is_file():
         print("nupm setup: launcher was not created", file=sys.stderr)
-        return 1
+        return False
     try:
         result = subprocess.run([str(launcher), "--version"],
                                 capture_output=True, text=True, timeout=30)
         if result.returncode != 0:
             print("nupm setup: smoke test failed", file=sys.stderr)
-            return 1
+            return False
         if not quiet:
-            print(f"nupm setup: {result.stdout.strip()}")
+            _ok("verification", result.stdout.strip())
+        return True
     except Exception as exc:
         print(f"nupm setup: smoke test failed: {exc}", file=sys.stderr)
-        return 1
+        return False
 
-    # PowerShell registration: install the managed profile snippet so `nupm`
-    # resolves inside PowerShell even when execution policy blocks .ps1 files.
-    if enable_profile_scripts() and not quiet:
-        print("nupm setup: execution policy set to RemoteSigned (CurrentUser)")
+
+def _register_shell(bin_dir: Path, quiet: bool) -> None:
+    """Install PowerShell profile snippet so nupm resolves in PowerShell."""
+    if not quiet and enable_profile_scripts():
+        _ok("shell", "PowerShell profile registered")
     launcher = bin_dir / "nupm.cmd"
     if launcher.is_file():
         try:
-            # "installed PATH shims" mode only: source-checkout mode would put a
-            # bare `python` call in the profile, which fails on a blank PC.
             for shell_name in ("powershell", "pwsh"):
                 subprocess.run([str(launcher), "shell", "init", shell_name, "--install"],
                                capture_output=True, text=True, timeout=30, check=False)
         except Exception:
             pass
 
-    # Register in Add/Remove Programs so NUPM shows up in Settings > Apps.
-    register_uninstall_entry(install_dir, bin_dir, scope=scope)
 
-    # Warm the persistent server so later commands are fast immediately.
+def _register_uninstall(install_dir: Path, bin_dir: Path, scope: str,
+                        quiet: bool = False) -> None:
+    """Register NUPM in Settings > Apps > Installed apps."""
+    ok = register_uninstall_entry(install_dir, bin_dir, scope=scope, quiet=quiet)
+    if not ok and not quiet:
+        _warn("NUPM will not appear in Add/Remove Programs until registry registration succeeds")
+
+
+def _warm_server(bin_dir: Path) -> None:
+    """Start the persistent daemon so later commands are fast immediately."""
     subprocess.run([str(bin_dir / "nupm.cmd"), "daemon", "start"],
                    capture_output=True, text=True, timeout=20, check=False)
 
+
+def _print_summary(install_dir: Path, quiet: bool) -> None:
+    """Print the post-install next-steps summary."""
     if not quiet:
         print(f"nupm setup: installed to {install_dir}")
         print("Open a new terminal, then run these essentials:")
@@ -601,6 +761,39 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
         print("  nupm i python 3.13.2        # install a pinned tool")
         print("  nupm setup --dry-run        # preview missing dependencies")
         print("  nupm help all               # every command")
+
+
+def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
+            scope: str = "user", force: bool = False) -> int:
+    root = bundle_root()
+    payload = root / "payload"
+    if not payload.is_dir():
+        print("nupm setup: bundled payload is missing", file=sys.stderr)
+        return 1
+
+    _clean_stale_launchers(quiet)
+    _apply_force(install_dir, bin_dir, force, quiet)
+
+    install_dir.mkdir(parents=True, exist_ok=True)
+    if not quiet:
+        _info(f"installing NUPM {SETUP_VERSION}")
+        _info(f"host tuple is {host_tuple()}")
+        _info("verifying existing Python and launchers")
+
+    python_exe = provision_python(install_dir, quiet)
+    _copy_payload(install_dir, payload, quiet)
+
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    _write_launchers(install_dir, bin_dir, python_exe, quiet)
+    _configure_path(bin_dir, manage_path, scope, quiet)
+
+    if not _verify_install(bin_dir, quiet):
+        return 1
+
+    _register_shell(bin_dir, quiet)
+    _register_uninstall(install_dir, bin_dir, scope, quiet)
+    _warm_server(bin_dir)
+    _print_summary(install_dir, quiet)
     return 0
 
 
@@ -612,7 +805,7 @@ def uninstall(install_dir: Path, bin_dir: Path, quiet: bool,
         if directory.is_dir():
             shutil.rmtree(directory, ignore_errors=True)
     if not quiet:
-        print("nupm setup: uninstalled")
+        _ok("uninstall", "complete")
     return 0
 
 

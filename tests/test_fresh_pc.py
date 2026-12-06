@@ -87,6 +87,11 @@ def test_setup_exe_fallback_calls_bundled_exe(tmp_path, monkeypatch):
     bin_dir = tmp_path / "bin"
     monkeypatch.setattr(wi, "bundle_root", lambda: bundle)
     monkeypatch.setattr(wi, "add_to_path", lambda _d: False)
+    # Never let the installer write launcher copies into the real HOME; the
+    # fallback dir must live under tmp_path.
+    monkeypatch.setattr(wi, "fallback_path_dirs", lambda: [tmp_path / "fallback"])
+    monkeypatch.setattr(wi, "register_uninstall_entry", lambda *a, **k: True)
+    monkeypatch.setattr(wi, "enable_profile_scripts", lambda: False)
     monkeypatch.setattr(wi.subprocess, "run",
                         lambda *a, **kw: type("P", (), {"returncode": 0, "stdout": "nupm"})())
     rc = wi.install(tmp_path / "install", bin_dir, False, True)
