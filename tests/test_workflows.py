@@ -91,14 +91,15 @@ class TestRunnerSelection(unittest.TestCase):
                     if step.get("shell") == "bash":
                         assert "if" in step, f"unconditional bash step in {name}"
 
-    def test_both_workflows_use_self_hosted_runner(self):
-        root = Path(__file__).resolve().parent.parent / ".github" / "workflows"
-        for name in ("ci.yml", "release.yml"):
-            text = (root / name).read_text(encoding="utf-8")
-            self.assertIn("runs-on: self-hosted", text)
-            self.assertNotIn("runs-on: windows-latest", text)
-            self.assertNotIn("runs-on: ubuntu-latest", text)
-            self.assertNotIn("shell: pwsh", text)
+    def test_ci_workflow_uses_matrix_os_runner(self):
+        text = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("runs-on: ${{ matrix.os }}", text)
+        self.assertNotIn("macos-latest", text)
+
+    def test_release_workflow_uses_self_hosted_runner(self):
+        text = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn("runs-on: self-hosted", text)
+        self.assertNotIn("macos-latest", text)
 
 
 class TestReleaseWorkflow(unittest.TestCase):

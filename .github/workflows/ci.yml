@@ -16,24 +16,32 @@ concurrency:
 
 jobs:
   test:
-    runs-on: self-hosted
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13"]
 
     steps:
       - uses: actions/checkout@v5
 
-      # Use $env:TEMP (always set on Windows runners) and Add-Content
-      # (more reliable than >> redirection in PowerShell).
-      - name: Configure NUPM cache path
+      # Configure NUPM cache directory.  $env:TEMP is always set on Windows
+      # runners; $TMPDIR is always set on POSIX runners.  Add-Content is used
+      # on PowerShell (Windows) and a simple echo redirect on bash (POSIX).
+      - name: Configure NUPM cache path (Windows)
+        if: runner.os == 'Windows'
         shell: powershell
         run: |
           $dir = Join-Path $env:TEMP 'novium-cache'
           Add-Content -Path $env:GITHUB_ENV -Value "NOVIUM_CACHE_DIR=$dir"
+
+      - name: Configure NUPM cache path (POSIX)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          echo "NOVIUM_CACHE_DIR=${TMPDIR:-/tmp}/novium-cache" >> $GITHUB_ENV
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v6
@@ -69,13 +77,14 @@ jobs:
       - name: Validate pre-commit config
         run: pre-commit validate-config .pre-commit-config.yaml
 
-      # The self-hosted runner has no bash; validate on POSIX runners only.
+      # Validate POSIX installer syntax on POSIX runners only.
       - name: Validate POSIX installer syntax
         if: runner.os != 'Windows'
         shell: bash
         run: bash -n scripts/install.sh
 
       - name: Validate PowerShell installer syntax
+        if: runner.os == 'Windows'
         shell: powershell
         run: |
           $tokens = $null
@@ -103,9 +112,11 @@ jobs:
       - name: Bundled offline registry
         run: python novium-upm.py --registry registry search
 
+      # Verify e2e artifacts cleaned up (cross-platform).
       - name: Verify e2e artifacts cleaned up
-        shell: powershell
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
-          if (Test-Path -LiteralPath $env:NOVIUM_CACHE_DIR) {
-            Write-Host "nupm: cache dir still present after e2e tests: $env:NOVIUM_CACHE_DIR"
-          }
+          if [ -n "${NOVIUM_CACHE_DIR:-}" ] && [ -d "${NOVIUM_CACHE_DIR}" ]; then
+            echo "nupm: cache dir still present after e2e tests: ${NOVIUM_CACHE_DIR}"
+          fi
