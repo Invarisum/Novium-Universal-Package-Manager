@@ -27,18 +27,17 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # `runner` is not available in workflow-level `env`, so derive the cache
-      # path in a step and export it for all following steps.  On self-hosted
-      # runners `runner.temp` may be empty, so fall back to PowerShell's temp path.
+      # `RUNNER_TEMP` is a built-in Actions variable on every runner
+      # (self-hosted and GitHub-hosted alike).  Fall back to the .NET temp
+      # path if it is ever unset.
       - name: Configure NUPM cache path
         shell: powershell
-        env:
-          RUNNER_TEMP_DIR: ${{ runner.temp }}
         run: |
-          if (-not $env:RUNNER_TEMP_DIR) {
-            $env:RUNNER_TEMP_DIR = [System.IO.Path]::GetTempPath()
+          $temp = $env:RUNNER_TEMP
+          if (-not $temp) {
+            $temp = [System.IO.Path]::GetTempPath()
           }
-          $dir = Join-Path $env:RUNNER_TEMP_DIR 'novium-cache'
+          $dir = Join-Path $temp 'novium-cache'
           "NOVIUM_CACHE_DIR=$dir" >> $env:GITHUB_ENV
 
       - name: Set up Python ${{ matrix.python-version }}

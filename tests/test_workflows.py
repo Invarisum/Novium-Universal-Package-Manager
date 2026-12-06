@@ -63,7 +63,10 @@ class TestGithubActionsContexts(unittest.TestCase):
         text = path.read_text(encoding="utf-8")
         header = text.split("jobs:", 1)[0]
         self.assertNotIn("runner.", header)
-        self.assertIn("RUNNER_TEMP_DIR: ${{ runner.temp }}", text)
+        # Use the built-in RUNNER_TEMP env var (available on all runners),
+        # never the `runner` context in workflow-level env.
+        self.assertIn("$env:RUNNER_TEMP", text)
+        self.assertIn("[System.IO.Path]::GetTempPath()", text)
         self.assertIn(">> $env:GITHUB_ENV", text)
 
 
