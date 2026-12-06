@@ -27,18 +27,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # `RUNNER_TEMP` is a built-in Actions variable on every runner
-      # (self-hosted and GitHub-hosted alike).  Fall back to the .NET temp
-      # path if it is ever unset.
+      # Use .NET's temp path (works on every runner, self-hosted and
+      # GitHub-hosted alike).  Avoids depending on runner.temp which can
+      # be empty on self-hosted runners.
       - name: Configure NUPM cache path
         shell: powershell
         run: |
-          $temp = $env:RUNNER_TEMP
-          if (-not $temp) {
-            $temp = [System.IO.Path]::GetTempPath()
-          }
-          $dir = Join-Path $temp 'novium-cache'
-          "NOVIUM_CACHE_DIR=$dir" >> $env:GITHUB_ENV
+          $dir = Join-Path ([System.IO.Path]::GetTempPath()) 'novium-cache'
+          echo "NOVIUM_CACHE_DIR=$dir" >> $env:GITHUB_ENV
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v6

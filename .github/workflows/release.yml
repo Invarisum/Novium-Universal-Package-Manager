@@ -35,7 +35,7 @@ jobs:
       - name: Provide a python command from the py launcher
         shell: powershell
         run: |
-          $dir = Join-Path $env:RUNNER_TEMP 'pyshim'
+          $dir = Join-Path ([System.IO.Path]::GetTempPath()) 'pyshim'
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           $py = Get-Command py -ErrorAction SilentlyContinue
           if ($py) {
@@ -231,7 +231,7 @@ jobs:
       - name: Provide a python command from the py launcher
         shell: powershell
         run: |
-          $dir = Join-Path $env:RUNNER_TEMP 'pyshim'
+          $dir = Join-Path ([System.IO.Path]::GetTempPath()) 'pyshim'
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           $py = Get-Command py -ErrorAction SilentlyContinue
           if ($py) {
