@@ -63,11 +63,12 @@ class TestGithubActionsContexts(unittest.TestCase):
         text = path.read_text(encoding="utf-8")
         header = text.split("jobs:", 1)[0]
         self.assertNotIn("runner.", header)
-        # Use .NET's temp path (works on every runner), never the `runner`
-        # context in workflow-level env or $env:RUNNER_TEMP (empty on self-hosted).
+        # Use $env:TEMP (always set on Windows) and Add-Content (more
+        # reliable than >> redirection on self-hosted runners).
         self.assertNotIn("$env:RUNNER_TEMP", text)
-        self.assertIn("[System.IO.Path]::GetTempPath()", text)
-        self.assertIn(">> $env:GITHUB_ENV", text)
+        self.assertIn("$env:TEMP", text)
+        self.assertIn("Add-Content", text)
+        self.assertIn("$env:GITHUB_ENV", text)
 
 
 class TestRunnerSelection(unittest.TestCase):
