@@ -65,15 +65,7 @@ jobs:
           nupm --version
           novium --version
 
-      - name: Debug bash syntax check
-        shell: powershell
-        run: |
-          bash --version | Select-Object -First 1
-          bash -n scripts/install.sh
-          echo "bash -n exit code: $LASTEXITCODE"
-
       - name: Run unit tests
-        continue-on-error: true
         run: python -m pytest tests/ -q
 
       - name: Run end-to-end tests
