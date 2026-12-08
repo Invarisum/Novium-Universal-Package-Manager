@@ -316,7 +316,9 @@ def _make_zip(entries):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         for name, data in entries:
-            zf.writestr(name, data)
+            # zipfile on Python 3.10 indexes filename[-1] for plain string
+            # names, which blows up on the empty member name we test for.
+            zf.writestr(zipfile.ZipInfo(name) if not name else name, data)
     return buf.getvalue()
 
 

@@ -831,7 +831,9 @@ class TestFileLockExtras(unittest.TestCase):
         fake_fcntl = SimpleNamespace(flock=flock, LOCK_EX=2, LOCK_NB=4, LOCK_UN=8)
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "lock"
-            with patch.object(locking.os, "name", "posix"), \
+            # Patch the os module *as seen by locking*: a global os.name =
+            # "posix" makes pathlib build PosixPath on Windows (raises < 3.13).
+            with patch.object(locking, "os", SimpleNamespace(name="posix")), \
                     patch.object(locking, "fcntl", fake_fcntl, create=True):
                 lock = FileLock(path)
                 lock._fh = open(path, "a+")  # noqa: SIM115

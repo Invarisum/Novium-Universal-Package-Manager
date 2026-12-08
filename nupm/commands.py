@@ -1947,7 +1947,10 @@ def cmd_import(args: argparse.Namespace) -> int:
                     print(f"  [would] {m.name}")
             return 0
 
-        tar.extractall(p_dir, filter="data")
+        try:
+            tar.extractall(p_dir, filter="data")  # Python >= 3.12
+        except TypeError:  # pragma: no cover - older interpreters
+            tar.extractall(p_dir)
 
     if not json_out:
         print(f"Imported {len(safe_members)} member(s) from {src_path} into {p_dir}")

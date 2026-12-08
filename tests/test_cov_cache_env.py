@@ -14,6 +14,7 @@ import sys
 import tarfile
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -560,7 +561,10 @@ def test_safe_resolve_stops_at_a_self_parented_path(monkeypatch):
 
 
 def test_harden_permissions_posix_branches(tmp_path, monkeypatch):
-    monkeypatch.setattr(guard.os, "name", "posix")
+    # Patch the os module *as seen by guard*, not the real one: a global
+    # os.name = "posix" makes pathlib try to build PosixPath on Windows, which
+    # raises on Python < 3.13 and masks the actual failure.
+    monkeypatch.setattr(guard, "os", SimpleNamespace(name="posix", chmod=os.chmod))
     directory = tmp_path / "dir"
     directory.mkdir()
     target = directory / "file.txt"

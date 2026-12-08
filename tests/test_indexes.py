@@ -4,6 +4,7 @@ import http.server
 import json
 import os
 import socketserver
+import sys
 import tempfile
 import threading
 import unittest
@@ -213,7 +214,10 @@ class TestMarkers(unittest.TestCase):
         self.assertFalse(_marker_applies('not python_version >= "3"'))
 
     def test_in_operator(self):
-        self.assertTrue(_marker_applies('python_version in "3.13 3.12"'))
+        # ``in`` is a substring test against the running interpreter version.
+        current = f"{sys.version_info.major}.{sys.version_info.minor}"
+        self.assertTrue(_marker_applies(f'python_version in "{current} 9.9"'))
+        self.assertFalse(_marker_applies('python_version in "9.8 9.9"'))
 
     def test_unknown_keeps_dependency(self):
         self.assertTrue(_marker_applies('some_unknown_var == "x"'))
