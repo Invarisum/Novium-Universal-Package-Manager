@@ -95,7 +95,7 @@ class TestE2EHTTPRegistry(unittest.TestCase):
     """End-to-end tests against a real HTTP registry."""
 
     def setUp(self):
-        self._td = tempfile.TemporaryDirectory()
+        self._td = tempfile.TemporaryDirectory(ignore_errors=True)
         self.td = Path(self._td.name)
         self.proj = self.td / "app"
         self.proj.mkdir()
@@ -299,7 +299,7 @@ class TestE2ECIGate(unittest.TestCase):
     """End-to-end test for the full `nupm ci` gate."""
 
     def setUp(self):
-        self._td = tempfile.TemporaryDirectory()
+        self._td = tempfile.TemporaryDirectory(ignore_errors=True)
         self.td = Path(self._td.name)
         self.proj = self.td / "app"
         self.proj.mkdir()
