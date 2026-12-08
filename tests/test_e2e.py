@@ -306,10 +306,8 @@ class TestE2ECIGate(unittest.TestCase):
         os.environ["NOVIUM_CACHE_DIR"] = str(self.td / "cache")
 
     def tearDown(self):
-        try:
+        with contextlib.suppress(Exception):
             self._td.cleanup()
-        except Exception:
-            pass  # Windows temp dir cleanup can fail due to file locks
 
     def test_ci_passes_on_clean_project(self):
         # A project with no dependencies should pass the CI gate

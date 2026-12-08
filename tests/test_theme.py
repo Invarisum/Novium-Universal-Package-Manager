@@ -154,9 +154,9 @@ class TestTheme(unittest.TestCase):
         err = Tty()
         with (mock.patch.object(theme.sys, "stderr", err),
               mock.patch.object(theme, "enabled", lambda: True),
-              mock.patch.object(ux, "flag", lambda name: False)):
-            with theme.Spinner("working", interval=0.01):
-                time.sleep(0.05)
+              mock.patch.object(ux, "flag", lambda name: False),
+              theme.Spinner("working", interval=0.01)):
+            time.sleep(0.05)
         self.assertIn("\r", err.getvalue())
         self.assertIn("working", err.getvalue())
 

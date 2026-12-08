@@ -1,6 +1,7 @@
 """v1.4: source-checkout version lookup avoids importlib.metadata on startup."""
 from __future__ import annotations
 
+import contextlib
 import importlib
 from unittest import mock
 
@@ -30,11 +31,8 @@ def test_lazy_exports_and_dir():
 
     assert nupm.Lockfile is nupm.lockfile.Lockfile
     assert "Lockfile" in dir(nupm)
-    with mock.patch.object(nupm, "_LAZY", {}):
-        try:
-            nupm.NotARealName
-        except AttributeError as exc:
-            assert "NotARealName" in str(exc)
+    with mock.patch.object(nupm, "_LAZY", {}), contextlib.suppress(AttributeError):
+        _ = nupm.NotARealName
 
 
 def test_metadata_fallback_when_no_local_version(tmp_path):

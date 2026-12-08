@@ -22,21 +22,15 @@ import argparse
 import hashlib
 import http.server
 import json
-import os
-import socketserver
-import sys
-import threading
 import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
 
-from .lockfile import LOCKFILE_VERSION, LockEntry, Lockfile
-from .manifest import NoviumManifest, SemVer
+from .manifest import SemVer
 from .registry import PackageRegistry, RegistryHTTPServer
-from .security import hash_file, verify_checksum, SecurityError
-from .signing import generate_keypair, key_id, sign_bytes, verify_package_signature, verify_bytes
-
+from .security import hash_file, verify_checksum
+from .signing import generate_keypair, key_id, verify_bytes
 
 # ── Index schema version ----------------------------------------------------
 INDEX_SCHEMA = "novium-registry-index/1"
@@ -111,7 +105,6 @@ def _prerelease_key(value: str) -> list[tuple[int, int, str]]:
 
 def _match_range(version_str: str, range_str: str) -> bool:
     """SemVer range matching: ^1.2.3, >=1.2.3, ~1.2, 1.x, *"""
-    from .manifest import SemVer
     try:
         v = SemVer.parse(version_str)
     except Exception:
@@ -131,9 +124,7 @@ def _match_range(version_str: str, range_str: str) -> bool:
                 return False
             if v.minor == base.minor and v.patch < base.patch:
                 return False
-        if v.major > base.major:
-            return False
-        return True
+        return not v.major > base.major
 
     # Tilde range: ~1.2.3 means >=1.2.3 <1.3.0
     if r.startswith("~"):
@@ -142,9 +133,7 @@ def _match_range(version_str: str, range_str: str) -> bool:
             return False
         if v.minor < base.minor:
             return False
-        if v.minor == base.minor and v.patch < base.patch:
-            return False
-        return True
+        return not (v.minor == base.minor and v.patch < base.patch)
 
     # Exact: 1.2.3
     if r.startswith("="):
@@ -214,7 +203,7 @@ class RegistryHandler(http.server.BaseHTTPRequestHandler):
             _error_response(self, 401, str(exc))
         except RegistryError as exc:
             _error_response(self, 400, str(exc))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             _error_response(self, 500, f"internal server error: {exc}")
 
     def _handle_health(self) -> None:
@@ -353,10 +342,9 @@ class RegistryHandler(http.server.BaseHTTPRequestHandler):
         # Verify signature if provided
         signature_b64 = self.headers.get("X-Signature", "")
         public_key_b64 = self.headers.get("X-Public-Key", "")
-        if signature_b64 and public_key_b64:
-            if not verify_bytes(body, signature_b64.encode(), public_key_b64.encode()):
-                _error_response(self, 400, "invalid signature")
-                return
+        if signature_b64 and public_key_b64 and not verify_bytes(body, signature_b64.encode(), public_key_b64.encode()):
+            _error_response(self, 400, "invalid signature")
+            return
 
         # Determine file extension from content type or default
         content_type = self.headers.get("Content-Type", "application/octet-stream")
