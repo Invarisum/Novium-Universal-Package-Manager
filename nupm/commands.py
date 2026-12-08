@@ -4594,8 +4594,8 @@ def _cmd_lock_create(args: argparse.Namespace, p_dir: Path) -> int:
         return 1
 
     # Lazy import to avoid heavy dependencies at CLI startup
-    from .registry_resolver import RegistryResolver
     from .manifest import NoviumManifest
+    from .registry_resolver import RegistryResolver
 
     manifest_path = p_dir / "novium.json"
     try:
@@ -4603,7 +4603,7 @@ def _cmd_lock_create(args: argparse.Namespace, p_dir: Path) -> int:
     except FileNotFoundError:
         print(f"nupm lock create: {manifest_path} not found. Run `nupm init` first.", file=sys.stderr)
         return 1
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(f"nupm lock create: invalid manifest: {exc}", file=sys.stderr)
         return 1
 
@@ -4624,7 +4624,7 @@ def _cmd_lock_create(args: argparse.Namespace, p_dir: Path) -> int:
         )
         print(f"lock: resolved {len(lockfile.packages)} package(s), wrote novium.lock.json")
         return 0
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(f"nupm lock create: resolution failed: {exc}", file=sys.stderr)
         return 1
 
