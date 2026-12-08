@@ -27,13 +27,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # Force LF line endings per .gitattributes (*.sh text eol=lf):
-      # actions/checkout on Windows may produce CRLF despite .gitattributes,
-      # which breaks `bash -n` syntax checks on Git Bash. Renormalize to be
-      # certain no CRLF remains in tracked shell scripts.
-      - name: Renormalize line endings per .gitattributes
-        shell: powershell
-        run: git checkout --renormalize
+      # Force LF line endings on shell scripts: Windows checkouts may produce
+      # CRLF even with *.sh text eol=lf in .gitattributes, which breaks
+      # `bash -n` syntax checks on Git Bash. Strip CR bytes explicitly.
+      - name: Strip CRLF from shell scripts
+        shell: bash
+        run: sed -i 's/\r$//' scripts/*.sh
 
       # Configure NUPM cache directory.  $env:TEMP is always set on Windows
       # runners; $TMPDIR is always set on POSIX runners.  Add-Content is used
