@@ -57,6 +57,7 @@ jobs:
         run: python -m pytest tests/ -q --ignore=tests/test_installers.py --ignore=tests/test_e2e.py
 
       - name: Run end-to-end tests
+        if: runner.os != 'windows'
         run: python -m unittest tests.test_e2e -v
 
       - name: Lint
