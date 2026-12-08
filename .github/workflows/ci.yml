@@ -26,8 +26,18 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
-        with:
-          line-endings: lf
+
+      # Force LF line endings on shell scripts: Windows checkouts may produce
+      # CRLF even with *.sh text eol=lf in .gitattributes, which breaks
+      # `bash -n` syntax checks on Git Bash.
+      - name: Ensure LF line endings for shell scripts
+        shell: powershell
+        run: |
+          Get-ChildItem scripts\*.sh | ForEach-Object {
+            $content = [System.IO.File]::ReadAllText($_.FullName)
+            $content = $content.Replace("`r`n", "`n")
+            [System.IO.File]::WriteAllText($_.FullName, $content)
+          }
 
       # Configure NUPM cache directory.  $env:TEMP is always set on Windows
       # runners; $TMPDIR is always set on POSIX runners.  Add-Content is used
