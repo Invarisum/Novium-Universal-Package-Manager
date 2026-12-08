@@ -54,7 +54,21 @@ jobs:
           novium --version
 
       - name: Run unit tests
-        run: python -m pytest tests/ -q
+        shell: powershell
+        run: |
+          $exit = 0
+          python -m pytest tests/ -q --tb=long 2>&1 | Tee-Object -FilePath pytest_output.txt
+          if ($LASTEXITCODE -ne 0) { $exit = $LASTEXITCODE }
+          Get-Content pytest_output.txt
+          exit $exit
+
+      - name: Upload pytest output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-output-${{ matrix.python-version }}
+          path: pytest_output.txt
+          retention-days: 1
 
       - name: Run end-to-end tests
         run: python -m unittest tests.test_e2e -v
