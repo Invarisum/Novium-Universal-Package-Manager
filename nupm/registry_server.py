@@ -342,7 +342,7 @@ class RegistryHandler(http.server.BaseHTTPRequestHandler):
         # Verify signature if provided
         signature_b64 = self.headers.get("X-Signature", "")
         public_key_b64 = self.headers.get("X-Public-Key", "")
-        if signature_b64 and public_key_b64 and not verify_bytes(body, signature_b64.encode(), public_key_b64.encode()):
+        if signature_b64 and public_key_b64 and not verify_bytes(body, signature_b64.encode().decode(), public_key_b64.encode().decode()):
             _error_response(self, 400, "invalid signature")
             return
 
@@ -423,7 +423,7 @@ class RegistryHandler(http.server.BaseHTTPRequestHandler):
         if len(parts) >= 2:
             name = parts[0]
             version = parts[1]
-            registry = PackageRegistry(url=str(self.registry_dir),
+            registry = PackageRegistry(registry_url=str(self.registry_dir),
                                        trust_store=self.trust_store,
                                        require_signature=self.require_signature)
             index = registry.load_index()
