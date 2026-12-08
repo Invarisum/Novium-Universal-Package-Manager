@@ -185,18 +185,19 @@ class TestNewHelpers(unittest.TestCase):
             self.addCleanup(env.stop)
             old = os.getcwd()
             os.chdir(project)
-            self.addCleanup(os.chdir, old)
-            with contextlib.redirect_stdout(io.StringIO()):
-                cli.main(["--registry", str(REGISTRY), "install"])
-            bundle = root / "share.tar.gz"
-            out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                rc = cli.main(["cache", "share", "--path", str(project),
-                               "--out", str(bundle)])
-            self.assertEqual(rc, 0, out.getvalue())
-            self.assertTrue(bundle.is_file())
-            self.assertIn("shared bundle", out.getvalue())
-            os.chdir(old)  # leave the temp tree before TemporaryDirectory cleans it
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    cli.main(["--registry", str(REGISTRY), "install"])
+                bundle = root / "share.tar.gz"
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    rc = cli.main(["cache", "share", "--path", str(project),
+                                   "--out", str(bundle)])
+                self.assertEqual(rc, 0, out.getvalue())
+                self.assertTrue(bundle.is_file())
+                self.assertIn("shared bundle", out.getvalue())
+            finally:
+                os.chdir(old)  # leave the temp tree before TemporaryDirectory cleans it
 
 
 class TestShareCLI(unittest.TestCase):
