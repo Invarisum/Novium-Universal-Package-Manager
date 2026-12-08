@@ -16,8 +16,13 @@ concurrency:
 
 jobs:
   test:
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
 
     steps:
       - uses: actions/checkout@v5
@@ -31,10 +36,10 @@ jobs:
           $dir = Join-Path $env:TEMP 'novium-cache'
           Add-Content -Path $env:GITHUB_ENV -Value "NOVIUM_CACHE_DIR=$dir"
 
-      - name: Set up Python 3.13
+      - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v6
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: pyproject.toml
 
@@ -49,23 +54,7 @@ jobs:
           novium --version
 
       - name: Run unit tests
-        shell: powershell
-        run: |
-          $exit = 0
-          python -m pytest tests/ -q --tb=long 2>&1 | Tee-Object -FilePath pytest_output.txt
-          if ($LASTEXITCODE -ne 0) { $exit = $LASTEXITCODE }
-          Get-Content pytest_output.txt
-          exit 0  # always succeed so diagnostic steps can run
-
-      - name: Commit and push pytest output
-        if: always()
-        shell: powershell
-        run: |
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git config user.name "github-actions[bot]"
-          git add pytest_output.txt
-          git commit -m "diag: pytest output [skip ci]" 2>$null || true
-          git push origin HEAD:main 2>$null || true
+        run: python -m pytest tests/ -q
 
       - name: Run end-to-end tests
         run: python -m unittest tests.test_e2e -v
