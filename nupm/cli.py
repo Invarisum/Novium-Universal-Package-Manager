@@ -1228,8 +1228,9 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
 
     # lock: deterministic lockfile integrity (contentHash + checksums)
     p_lock = subparsers.add_parser("lock", help="Deterministic lockfile utilities")
-    p_lock.add_argument("action", choices=["verify", "hash", "show"])
+    p_lock.add_argument("action", choices=["verify", "hash", "show", "create"])
     p_lock.add_argument("--path", default=".")
+    p_lock.add_argument("--registry-url", default=None, help="Registry URL for `create` action (or set NOVIUM_REGISTRY)")
     p_lock.set_defaults(func=cmd_lock)
 
     # env: isolated environment management (venv + activation scripts)
