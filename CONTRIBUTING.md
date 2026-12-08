@@ -6,7 +6,7 @@ Thanks for helping improve the Novium Universal Package Manager.
 
 ```powershell
 python -m pip install -e ".[dev,signing]"   # ruff, mypy, coverage, hypothesis, pre-commit, cryptography
-python -m unittest discover -s tests        # 403 tests
+python -m pytest tests -q                  # 2,193 tests + 490 subtests
 pre-commit install                          # wire the same gates into git
 ```
 
@@ -20,7 +20,7 @@ Run the same gates CI runs (`.github/workflows/ci.yml`):
 ```powershell
 python -m ruff check .                      # lint
 python -m mypy                              # static types (nupm package)
-python -m coverage run -m unittest discover -s tests
+python -m coverage run -m pytest tests
 python -m coverage report
 python novium-upm.py lock verify            # lockfile integrity
 python novium-upm.py h --path . --no-workspace   # hardening gate

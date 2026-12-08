@@ -1442,7 +1442,10 @@ def _classify_error(
             return (f"unknown command '{bad}'", bad, notes,
                     f"nupm {suggestion or 'help all'} {rest}".strip(),
                     _joke_for(bad, suggestion or ""))
-        allowed = re.findall(r"'([^']*)'", message.split("(choose from", 1)[-1])
+        # 3.12 renders choices unquoted ("choose from lang, runtime");
+        # 3.10/3.11/3.13 quote them ("choose from 'lang', 'runtime'").
+        tail = message.split("(choose from", 1)[-1].rstrip(")")
+        allowed = [v.strip().strip("'") for v in tail.split(",") if v.strip()]
         name = re.search(r"argument (--?[\w-]+):", message)
         option = name.group(1) if name else "value"
         notes = [f"Valid values: {ux.yellow(', '.join(allowed))}"] if allowed else []

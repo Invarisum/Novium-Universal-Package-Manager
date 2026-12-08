@@ -12,7 +12,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-import tomllib
+try:  # Python >= 3.11
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10
+    import tomli as tomllib  # type: ignore[import-not-found,import-untyped]
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist" / "windows"

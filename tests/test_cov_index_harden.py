@@ -75,7 +75,11 @@ class TestMarkerParserEdges(unittest.TestCase):
         self.assertTrue(idx._marker_applies('(python_version >= "3"'))
 
     def test_not_in_and_dangling_not(self):
-        self.assertFalse(idx._marker_applies('python_version not in "3.13"'))
+        # ``in`` is a substring test, so use the running interpreter's version
+        # instead of hardcoding one (the suite runs on 3.10-3.13).
+        current = f"{sys.version_info.major}.{sys.version_info.minor}"
+        self.assertFalse(idx._marker_applies(f'python_version not in "{current}"'))
+        self.assertTrue(idx._marker_applies('python_version not in "0.0"'))
         self.assertTrue(idx._marker_applies('python_version not == "3"'))
 
     def test_operand_keywords_and_non_operands(self):

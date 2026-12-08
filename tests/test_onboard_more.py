@@ -160,8 +160,11 @@ def test_register_policy_change(monkeypatch, tmp_path):
     monkeypatch.setattr(onboard, "powershell_execution_policy", lambda: "Restricted")
     monkeypatch.setattr(onboard, "_set_powershell_policy", lambda: True)
     monkeypatch.setattr(onboard, "add_to_path", lambda *a: True)
+    # Pin the interpreter: on CI `python` is on PATH, so register() would probe
+    # it through the stubbed subprocess.run below (which has no stdout).
+    monkeypatch.setattr(onboard, "_python_command", lambda: (sys.executable, ()))
     monkeypatch.setattr(onboard.subprocess, "run", lambda *a, **kw: type(
-        "P", (), {"returncode": 0})())
+        "P", (), {"returncode": 0, "stdout": "", "stderr": ""})())
     info = onboard.register(scope="user", shells=["powershell"], yes=True)
     assert info["policy"] == "remotesigned"
     assert (tmp_path / "bin" / "nupm.cmd").is_file()

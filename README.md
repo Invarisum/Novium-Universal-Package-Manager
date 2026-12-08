@@ -788,7 +788,7 @@ Eight package domains are supported: `lang`, `cabi`, `model`, `dataset`, `crate`
 ## 9. Testing & CI
 
 ```bash
-python -m unittest discover -s tests -v        # 1,869 tests + 479 subtests
+python -m pytest tests -q                     # 2,193 tests + 490 subtests
 python -m ruff check .                         # lint
 python -m mypy nupm                            # type check
 python novium-upm.py lock verify               # contentHash + checksums
@@ -831,7 +831,7 @@ nupm init my-app --kind lang
 
 1. Fork the repo, create a feature branch
 2. Make changes, add tests under `tests/`
-3. Run `python -m unittest discover -s tests -v`
+3. Run `python -m pytest tests -q`
 4. Run `python -m ruff check .` and `python -m mypy nupm`
 5. Run `nupm h --path .` (hardening gate)
 6. Commit with GPG signing (`git commit -S`) using key `192AC7A0CB8D808D`
