@@ -67,6 +67,14 @@ class TestInstallerSyntax(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_posix_installer_has_lf_line_endings(self):
+        # CRLF on Windows checkouts breaks `bash -n`; enforce LF here so the
+        # syntax check passes on CI runners even when bash is unavailable locally.
+        data = (SCRIPTS / "install.sh").read_bytes()
+        self.assertNotIn(b"\r\n", data,
+                         "install.sh contains CRLF line endings; "
+                         "run `git add --renormalize scripts/install.sh` and commit")
+
     @unittest.skipUnless(shutil.which("powershell.exe"), "PowerShell not available")
     def test_windows_installer_parses(self):
         with tempfile.TemporaryDirectory() as td:

@@ -6,10 +6,6 @@
 *.pyi text
 
 # Shell scripts must stay LF on every checkout: CRLF breaks the heredoc and
-# shebang in install.sh, so `bash -n` fails on autoconfrl checkouts.
-*.sh text eol=lf
-
-# Shell scripts must stay LF on every checkout: CRLF breaks the heredoc and
 # shebang in install.sh, so `bash -n` fails on autocrlf checkouts.
 *.sh text eol=lf
 

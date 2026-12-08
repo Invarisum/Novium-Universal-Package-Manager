@@ -26,6 +26,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+        with:
+          line-endings: lf
 
       # Configure NUPM cache directory.  $env:TEMP is always set on Windows
       # runners; $TMPDIR is always set on POSIX runners.  Add-Content is used
