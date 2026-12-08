@@ -42,6 +42,11 @@ class TestBenchmark(unittest.TestCase):
         self.assertEqual(detect.call_args.kwargs, {"refresh": True})
         self.assertIn("median_ms", data)
 
+    def test_registry_latency_reads_bundled_registry(self):
+        data = benchmark.registry_latency(runs=1)
+        self.assertIsNotNone(data)
+        self.assertIn("median_ms", data)
+
     def test_registry_latency_missing_index(self):
         with mock.patch.object(benchmark, "Path") as path:
             path.return_value.resolve.return_value.parent.parent.__truediv__.return_value.__truediv__.return_value.is_file.return_value = False

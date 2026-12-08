@@ -102,6 +102,7 @@ def serve(*, host: str = "127.0.0.1", port: int = 0) -> int:
     finally:
         state_path().unlink(missing_ok=True)
         listener.close()
+    return 0
 
 
 def status() -> dict[str, Any]:

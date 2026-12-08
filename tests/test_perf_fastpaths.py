@@ -27,6 +27,16 @@ class TestFastMatch:
         assert fastmatch.bounded_distance("a" * 80, "b" * 80, 4) == 5
         assert fastmatch.bounded_distance("install", "install", 0) == 0
 
+    def test_edge_arguments(self):
+        assert fastmatch.bounded_distance("abc", "xyz", -1) == 0
+        assert fastmatch.bounded_distance("", "ab", 5) == 2
+        assert fastmatch.bounded_distance("", "abcdef", 2) == 3
+        assert fastmatch.similarity("", "x") == 0.0
+        assert fastmatch.similarity("same", "same") == 1.0
+        # Non-string and empty candidates are skipped.
+        assert fastmatch.closest("ax", ["", None, "ab"], 2) == ["ab"]
+        assert "install" in fastmatch.closest_command("instal", n=3)
+
     def test_correction_is_well_under_300ms(self):
         candidates = [f"package-{i:05d}" for i in range(20_000)]
         started = time.perf_counter()
@@ -75,6 +85,23 @@ class TestProgress:
         assert progress.bar(-10) == "[" + "-" * 20 + "]"
         assert progress.bar(1000) == "[" + "#" * 20 + "]"
 
+    def test_render_without_joke_and_stream_error_paths(self):
+        line = progress.render("x", 3, 0, 0.5, joke_index=-1)
+        assert progress.joke_at(0) not in line
+
+        class BadStream:
+            def write(self, text):
+                raise OSError("closed")
+
+            def flush(self):
+                raise OSError("closed")
+
+        live = progress.LiveProgress("lbl", 1, interval=0.01, stream=BadStream())
+        waits = iter([False, True])
+        live._stop.wait = lambda timeout: next(waits)  # type: ignore[method-assign]
+        live._run()
+        live.finish()
+
 
 class TestMetadataCache:
     def test_get_loader_and_ttl(self, monkeypatch, tmp_path):
@@ -91,6 +118,34 @@ class TestMetadataCache:
         fastcache.invalidate("test-key")
         assert fastcache.get("test-key", 60.0, loader) == {"value": 42}
         assert len(calls) == 2
+
+    def test_corrupt_entry_and_write_failure(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path))
+        path = fastcache._path_for("bad")
+        path.parent.mkdir(parents=True)
+        path.write_text("not json", encoding="utf-8")
+        assert fastcache.get("bad", 60.0, lambda: "fresh") == "fresh"
+        path.write_text('{"other": 1}', encoding="utf-8")
+        assert fastcache.get("bad", 60.0, lambda: "fresh2") == "fresh2"
+
+        def failing_replace(*args):
+            raise OSError("read-only cache")
+
+        monkeypatch.setattr(fastcache.os, "replace", failing_replace)
+        assert fastcache.get("write-fails", 60.0, lambda: 5) == 5
+
+    def test_invalidate_prefix_skips_corrupt_entries(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path))
+        meta = tmp_path / "meta"
+        meta.mkdir()
+        (meta / "broken.json").write_text("{oops", encoding="utf-8")
+        fastcache.get("keep", 60.0, lambda: 1)
+        assert fastcache.invalidate_prefix("keep") == 1
+
+    def test_cache_root_falls_back_to_home(self, monkeypatch):
+        for var in ("NOVIUM_CACHE_DIR", "NOVIUM_PKG_CACHE", "LOCALAPPDATA", "APPDATA"):
+            monkeypatch.delenv(var, raising=False)
+        assert fastcache.cache_root() == Path.home() / ".novium" / "pkg"
 
     def test_disabled_cache_calls_loader(self, monkeypatch, tmp_path):
         monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path))

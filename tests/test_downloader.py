@@ -573,5 +573,40 @@ class TestReadBytes(unittest.TestCase):
             read_bytes("ftp://example/x")
 
 
+class TestNativeTlsFallback(unittest.TestCase):
+    def test_platform_and_command_paths(self):
+        from types import SimpleNamespace
+
+        from nupm import downloader
+
+        with tempfile.TemporaryDirectory() as td:
+            dest = Path(td) / "artifact.bin"
+            with mock.patch.object(downloader.sys, "platform", "linux"):
+                self.assertFalse(downloader._native_tls_fallback("https://x/f", dest, 1.0))
+
+            calls = []
+
+            def fake_run(command, **kwargs):
+                calls.append(command)
+                return SimpleNamespace(returncode=0)
+
+            with (mock.patch.object(downloader.sys, "platform", "win32"),
+                  mock.patch.object(downloader.shutil, "which",
+                                    lambda name: "curl.exe" if "curl" in name else None),
+                  mock.patch.object(downloader.subprocess, "run", fake_run)):
+                # No file was written: the fallback reports failure.
+                self.assertFalse(downloader._native_tls_fallback("https://x/f", dest, 1.0))
+                dest.write_bytes(b"payload")
+                self.assertTrue(downloader._native_tls_fallback("https://x/f's", dest, 1.0))
+
+            with (mock.patch.object(downloader.sys, "platform", "win32"),
+                  mock.patch.object(downloader.shutil, "which",
+                                    lambda name: "powershell" if "powershell" in name else None),
+                  mock.patch.object(downloader.subprocess, "run",
+                                    side_effect=OSError("cannot spawn"))):
+                self.assertFalse(downloader._native_tls_fallback("https://x/f", dest, 1.0))
+            self.assertTrue(calls)
+
+
 if __name__ == "__main__":
     unittest.main()

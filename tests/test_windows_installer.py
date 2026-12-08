@@ -78,8 +78,8 @@ class TestWindowsInstaller(unittest.TestCase):
         self.assertEqual((fallback / "nupm.exe").read_bytes(), b"MZ-nupm")
 
     def test_install_prints_component_style_progress_when_not_quiet(self):
-        import io
         import contextlib
+        import io
 
         bin_dir = self.root / "bin"
         result = mock.Mock(returncode=0, stdout="nupm 1.2.0\n")

@@ -81,6 +81,18 @@ class TestShellHelpers(unittest.TestCase):
             with mock.patch.dict(os.environ, {"NOVIUM_HOME": td}):
                 self.assertEqual(shell.resolve_root(), Path(td).resolve())
 
+    def test_default_python_falls_back_to_which(self):
+        with (mock.patch.object(shell.sys, "executable", "not-a-real-python"),
+              mock.patch.object(shell.shutil, "which", lambda name: "found-python")):
+            self.assertEqual(shell._default_python(), "found-python")
+        with (mock.patch.object(shell.sys, "executable", "not-a-real-python"),
+              mock.patch.object(shell.shutil, "which", lambda name: None)):
+            self.assertEqual(shell._default_python(), "python")
+
+    def test_python_parts_resolves_missing_executable(self):
+        with mock.patch.object(shell.shutil, "which", lambda name: "resolved-python"):
+            self.assertEqual(shell._python_parts("missing-exe"), ("resolved-python", []))
+
     def test_default_profiles(self):
         self.assertTrue(shell.default_profile("pwsh").name.endswith(".ps1"))
         self.assertTrue(shell.default_profile("powershell").name == "profile.ps1")

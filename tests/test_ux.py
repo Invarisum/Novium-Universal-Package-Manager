@@ -67,6 +67,95 @@ class TestUXHelpers(unittest.TestCase):
             self.assertFalse(ux.confirm("Apply?"))
 
 
+class TestColorAndVT(unittest.TestCase):
+    def setUp(self):
+        self._vt = ux._vt_ready
+        ux._vt_ready = None
+
+    def tearDown(self):
+        ux._vt_ready = self._vt
+
+    def test_non_windows_short_circuit(self):
+        with mock.patch.object(ux.sys, "platform", "linux"):
+            self.assertTrue(ux._windows_vt_ready())
+
+    def test_cached_result_used_when_not_enabling(self):
+        ux._vt_ready = True
+        with mock.patch.object(ux.sys, "platform", "win32"):
+            self.assertTrue(ux._windows_vt_ready())
+
+    def _fake_ctypes(self, kernel32):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            windll=SimpleNamespace(kernel32=kernel32),
+            c_uint32=lambda: SimpleNamespace(value=0),
+            byref=lambda obj: obj,
+        )
+
+    def test_console_mode_enables_vt_when_ready(self):
+        class Kernel32:
+            mode = 0
+
+            def GetStdHandle(self, handle):
+                return handle
+
+            def GetConsoleMode(self, handle, ref):
+                ref.value = self.mode
+                return True
+
+            def SetConsoleMode(self, handle, value):
+                self.mode = value
+                return True
+
+        fake = self._fake_ctypes(Kernel32())
+        with (mock.patch.object(ux.sys, "platform", "win32"),
+              mock.patch.dict(ux.sys.modules, {"ctypes": fake})):
+            self.assertTrue(ux._windows_vt_ready(enable=True))
+        self.assertTrue(ux._vt_ready)
+
+    def test_console_mode_failure_returns_false(self):
+        class Kernel32:
+            def GetStdHandle(self, handle):
+                return handle
+
+            def GetConsoleMode(self, handle, ref):
+                return False
+
+        fake = self._fake_ctypes(Kernel32())
+        with (mock.patch.object(ux.sys, "platform", "win32"),
+              mock.patch.dict(ux.sys.modules, {"ctypes": fake})):
+            self.assertFalse(ux._windows_vt_ready(enable=False))
+        self.assertFalse(ux._vt_ready)
+
+    def test_ctypes_exception_is_swallowed(self):
+        class Kernel32:
+            def GetStdHandle(self, handle):
+                raise RuntimeError("no console")
+
+        fake = self._fake_ctypes(Kernel32())
+        with (mock.patch.object(ux.sys, "platform", "win32"),
+              mock.patch.dict(ux.sys.modules, {"ctypes": fake})):
+            self.assertFalse(ux._windows_vt_ready())
+
+    def test_color_enabled_respects_json_and_dumb_terminal(self):
+        ns = mock.Mock(quiet=False, global_json=True, global_yes=False,
+                       non_interactive=False, verbose=False, explain=False)
+        with ux.session(ns):
+            self.assertFalse(ux.color_enabled())
+
+        with mock.patch.object(ux.sys, "argv", ["nupm", "--json"]), \
+             mock.patch.object(ux, "in_session", lambda: False):
+            self.assertFalse(ux.color_enabled())
+
+        with mock.patch.dict("os.environ", {"TERM": "dumb"}, clear=True):
+            self.assertFalse(ux.color_enabled())
+
+    def test_color_helper_wrappers(self):
+        for helper in (ux.green, ux.bold, ux.red, ux.yellow, ux.cyan):
+            self.assertEqual(helper("plain"), "plain")
+
+
 class TestProgressAndTiming(unittest.TestCase):
     def test_formatters(self):
         self.assertEqual(ux.human_bytes(512), "512B")

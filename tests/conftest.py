@@ -12,3 +12,12 @@ import pytest
 @pytest.fixture(autouse=True)
 def _no_daemon_autostart(monkeypatch):
     monkeypatch.setenv("NOVIUM_NO_AUTODAEMON", "1")
+    yield
+    # A test that queues a real background job leaves the jobs worker thread
+    # running for the rest of the session; it would then race on the global
+    # _jobs_dir with later tests. Stop it between tests.
+    from nupm import jobs
+
+    jobs._stop_worker()
+    # Reset the signal so tests that drive _worker_loop() directly still run.
+    jobs._worker_stop.clear()

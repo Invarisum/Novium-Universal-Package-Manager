@@ -50,6 +50,7 @@ class TestTheme(unittest.TestCase):
             self.assertIn("\x1b[31m", theme.paint("x", "red"))
             self.assertIn("\x1b[1m", theme.paint("x", bold=True))
             self.assertIn("\x1b[2m", theme.dim("x"))
+            self.assertIn("\x1b[3m", theme.paint("x", italic=True))
             self.assertIn("\x1b[1;91m", theme.brand())
 
     def test_unicode_detection_prefers_stream_encoding(self):
@@ -60,6 +61,37 @@ class TestTheme(unittest.TestCase):
         stream.encoding = "utf-8"
         with mock.patch.object(theme.sys, "stdout", stream):
             self.assertTrue(theme.unicode_ok())
+
+    def test_unicode_detection_reconfigures_windows_tty(self):
+        out = mock.Mock(encoding="cp1252", isatty=lambda: True)
+        err = mock.Mock()
+        with (mock.patch.object(theme.sys, "stdout", out),
+              mock.patch.object(theme.sys, "stderr", err),
+              mock.patch.object(theme.sys, "platform", "win32")):
+            self.assertTrue(theme.unicode_ok())
+        out.reconfigure.assert_called_once_with(encoding="utf-8")
+        err.reconfigure.assert_called_once_with(encoding="utf-8")
+
+    def test_unicode_detection_reconfigure_failure_falls_back(self):
+        out = mock.Mock(encoding="cp1252", isatty=lambda: True)
+        out.reconfigure.side_effect = ValueError("cannot reconfigure")
+        with (mock.patch.object(theme.sys, "stdout", out),
+              mock.patch.object(theme.sys, "platform", "win32")):
+            self.assertFalse(theme.unicode_ok())
+
+    def test_unicode_detection_env_hints_and_platform_fallback(self):
+        stream = mock.Mock(encoding="")
+        with (mock.patch.object(theme.sys, "stdout", stream),
+              mock.patch.dict(os.environ, {"WT_SESSION": "1"}, clear=True)):
+            self.assertTrue(theme.unicode_ok())
+        with (mock.patch.object(theme.sys, "stdout", stream),
+              mock.patch.dict(os.environ, {}, clear=True),
+              mock.patch.object(theme.sys, "platform", "linux")):
+            self.assertTrue(theme.unicode_ok())
+        with (mock.patch.object(theme.sys, "stdout", stream),
+              mock.patch.dict(os.environ, {}, clear=True),
+              mock.patch.object(theme.sys, "platform", "win32")):
+            self.assertFalse(theme.unicode_ok())
 
     def test_glyph_fallbacks(self):
         ascii_glyphs = theme._Glyphs(False)
@@ -96,6 +128,7 @@ class TestTheme(unittest.TestCase):
             self.assertIn("Welcome to NUPM", banner)
             self.assertIn("1.4", banner)
             self.assertIn("wip", banner)
+            self.assertNotIn("wip", theme.banner("1.4"))
             self.assertIn("Tip:", theme.tip("run setup"))
             self.assertIn("[y/N]", theme.prompt("Continue?"))
             self.assertIn("[Y/n]", theme.prompt("Continue?", default=True))
@@ -108,6 +141,33 @@ class TestTheme(unittest.TestCase):
                 pass
             spinner.finish("done")
         self.assertEqual(err.getvalue(), "")
+
+    def test_spinner_animates_and_finishes_on_tty(self):
+        import time
+
+        from nupm import ux
+
+        class Tty(io.StringIO):
+            def isatty(self):
+                return True
+
+        err = Tty()
+        with (mock.patch.object(theme.sys, "stderr", err),
+              mock.patch.object(theme, "enabled", lambda: True),
+              mock.patch.object(ux, "flag", lambda name: False)):
+            with theme.Spinner("working", interval=0.01):
+                time.sleep(0.05)
+        self.assertIn("\r", err.getvalue())
+        self.assertIn("working", err.getvalue())
+
+        err2 = Tty()
+        with (mock.patch.object(theme.sys, "stderr", err2),
+              mock.patch.object(theme, "enabled", lambda: True),
+              mock.patch.object(ux, "flag", lambda name: False)):
+            spinner = theme.Spinner("second", interval=0.01)
+            with spinner:
+                spinner.finish("all done")
+        self.assertIn("all done", err2.getvalue())
 
     def test_panel_ignores_ansi_width(self):
         with (mock.patch.dict(os.environ, {"NO_COLOR": ""}, clear=False),

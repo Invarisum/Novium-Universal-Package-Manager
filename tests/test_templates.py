@@ -21,6 +21,32 @@ _MANIFEST_KIND = {"lang": "lang", "python": "python", "cabi": "cabi", "rust": "c
 _PLACEHOLDERS = ("{project_name}", "{version}", "{year}", "{module}", "{include_guard}")
 
 
+def test_render_keeps_extra_values():
+    files = render("lang", "app", values={"custom": 42})
+    assert files
+
+
+def test_atomic_write_failure_cleans_up(tmp_path, monkeypatch):
+    from nupm import templates
+
+    destination = tmp_path / "out.txt"
+
+    def failing_replace(src, dst):
+        raise OSError("read-only")
+
+    monkeypatch.setattr(templates.os, "replace", failing_replace)
+    with pytest.raises(TemplateError, match="cannot write"):
+        templates._atomic_write(destination, "data")
+    assert not list(tmp_path.glob(".nupm-tmp-*"))
+
+
+def test_create_project_target_is_a_file(tmp_path):
+    target = tmp_path / "file"
+    target.write_text("x", encoding="utf-8")
+    with pytest.raises(TemplateError, match="cannot create target directory"):
+        create_project("lang", "app", target)
+
+
 def test_registry_shape():
     assert set(REQUIRED) <= set(TEMPLATES)
     assert issubclass(TemplateError, RuntimeError)

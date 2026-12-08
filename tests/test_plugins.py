@@ -288,6 +288,108 @@ def test_plugin_hooks_collect_results_and_swallow_exceptions() -> None:
     assert plugins.plugin_hooks("boom") == []
 
 
+def test_entry_points_fallback_and_iteration_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(*args: Any, **kwargs: Any) -> Any:
+        if kwargs:
+            raise TypeError("no group argument")
+        raise RuntimeError("metadata backend down")
+
+    monkeypatch.setattr(plugins, "entry_points", boom)
+    assert plugins._iter_entry_points() == []
+
+    class BadIterable:
+        def __iter__(self):
+            raise RuntimeError("cannot iterate")
+
+    monkeypatch.setattr(plugins, "entry_points", lambda **kwargs: BadIterable())
+    assert plugins._iter_entry_points() == []
+
+
+def test_entrypoint_metadata_is_filtered(monkeypatch: pytest.MonkeyPatch) -> None:
+    entries = [
+        SimpleNamespace(name="nodist", value="nodist.mod:run", dist=None),
+        SimpleNamespace(name=123, value="bad.mod:run", dist=None),
+        SimpleNamespace(name="_hidden", value="hidden.mod:run", dist=None),
+        SimpleNamespace(name="", value="empty.mod:run", dist=None),
+    ]
+    monkeypatch.setattr(plugins, "entry_points", lambda **kwargs: entries)
+    found = plugins._entrypoint_plugins()
+    assert list(found) == ["nodist"]
+    assert found["nodist"].description == ""
+
+
+def test_broken_local_plugin_has_no_description() -> None:
+    _write_plugin("broken", "def (:\n")
+    assert plugins.discover_plugins()["broken"].description == ""
+
+
+def test_load_entrypoint_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = ModuleType("fake_ep_mod")
+    monkeypatch.setitem(sys.modules, "fake_ep_mod", module)
+    monkeypatch.setattr(
+        plugins, "entry_points", lambda **kwargs: [_fake_ep("epmod", "fake_ep_mod:run")]
+    )
+    assert plugins.load_plugin("epmod") is module
+
+
+def test_load_plugin_with_missing_location() -> None:
+    info = plugins.PluginInfo(
+        name="gone",
+        source="local",
+        location=str(Path("definitely-not-a-real-plugin-path")),
+        module_name="gone",
+    )
+    with pytest.raises(ImportError, match="does not exist"):
+        plugins._import_from_location(info)
+
+
+def test_load_settings_ignores_non_dict_json() -> None:
+    plugins.settings_path().parent.mkdir(parents=True, exist_ok=True)
+    plugins.settings_path().write_text("[1, 2]", encoding="utf-8")
+    assert plugins.load_settings() == {"enabled": [], "disabled": []}
+
+
+def test_save_settings_cleans_up_temp_file_on_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def failing_replace(*args: Any) -> None:
+        raise OSError("read-only destination")
+
+    monkeypatch.setattr(plugins.os, "replace", failing_replace)
+    with pytest.raises(OSError):
+        plugins.save_settings({"enabled": ["x"]})
+    assert not list(plugins.settings_path().parent.glob(".plugins-*"))
+
+
+def test_enable_disable_are_idempotent() -> None:
+    plugins.enable_plugin("x")
+    plugins.enable_plugin("x")
+    assert plugins.load_settings()["enabled"] == ["x"]
+    assert plugins._is_enabled("x", {"enabled": ["x"], "disabled": []})
+    plugins.disable_plugin("x")
+    plugins.disable_plugin("x")
+    assert plugins.load_settings()["disabled"] == ["x"]
+
+
+def test_registry_rejects_invalid_commands() -> None:
+    registry = plugins._Registry()
+    with pytest.raises(plugins.PluginError, match="non-empty"):
+        registry.command("", lambda args: 0)
+    with pytest.raises(plugins.PluginError, match="not callable"):
+        registry.command("x", "not callable")  # type: ignore[arg-type]
+
+
+def test_plugin_commands_ignore_invalid_declared_entries() -> None:
+    _write_plugin("weird", "COMMANDS = {'': lambda args: 0, 'num': 5}\n")
+    assert plugins.plugin_commands() == {}
+
+
+def test_plugin_hooks_skip_disabled_plugins() -> None:
+    _write_plugin("hooked", "HOOKS = {'ping': lambda **kwargs: 'ran'}\n")
+    plugins.disable_plugin("hooked")
+    assert plugins.plugin_hooks("ping") == []
+
+
 def test_format_plugin_list() -> None:
     _write_plugin("alpha", '"""First."""\n')
     _write_plugin("beta", '"""Second."""\n')

@@ -27,6 +27,7 @@ _jobs_dir: Path | None = None
 _worker: threading.Thread | None = None
 _worker_started = False
 _worker_lock = threading.Lock()
+_worker_stop = threading.Event()
 
 #: Default maximum number of retries for a failed background job.
 DEFAULT_MAX_RETRIES = 3
@@ -158,19 +159,34 @@ def _start_worker() -> None:
         if _worker_started:
             return
         _worker_started = True
+        _worker_stop.clear()
         _worker = threading.Thread(target=_worker_loop, daemon=True, name="nupm-jobs")
         _worker.start()
 
 
+def _stop_worker() -> None:
+    """Ask the background worker to exit and wait for it briefly.
+
+    The worker runs for the lifetime of the process in production; tests call
+    this so a worker never leaks into the next test and races on ``_jobs_dir``.
+    """
+    global _worker_started
+    with _worker_lock:
+        _worker_stop.set()
+        _worker_started = False
+        worker = _worker
+    if worker is not None and worker is not threading.current_thread():
+        worker.join(timeout=5)
+
+
 def _worker_loop() -> None:
     """Process queued jobs one at a time (respects the global op lock)."""
-    while True:
+    while not _worker_stop.is_set():
         job = _pop_next_job()
         if job is None:
-            # No work; sleep briefly and check again.
-            import time as _time
-
-            _time.sleep(1.0)
+            # No work; sleep briefly and check again (the stop flag is
+            # re-checked at the top of the loop).
+            time.sleep(1.0)
             continue
 
         job_id = job["id"]

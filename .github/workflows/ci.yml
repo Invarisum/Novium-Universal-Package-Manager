@@ -91,8 +91,9 @@ jobs:
       - name: Deterministic lockfile
         run: python novium-upm.py lock verify
 
+      # --no-workspace: CI checks out only this repo, not the whole Novium stack.
       - name: Hardening gate
-        run: python novium-upm.py h --path .
+        run: python novium-upm.py h --path . --no-workspace
 
       # Ensures the bundled registry survives packaging/clone (the .nupkg
       # archives are explicitly un-ignored in .gitignore).

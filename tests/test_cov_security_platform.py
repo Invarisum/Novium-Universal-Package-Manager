@@ -318,7 +318,10 @@ def _make_zip(entries):
         for name, data in entries:
             # zipfile on Python 3.10 indexes filename[-1] for plain string
             # names, which blows up on the empty member name we test for.
-            zf.writestr(zipfile.ZipInfo(name) if not name else name, data)
+            entry = name
+            if not entry:
+                entry = zipfile.ZipInfo(name)
+            zf.writestr(entry, data)
     return buf.getvalue()
 
 
