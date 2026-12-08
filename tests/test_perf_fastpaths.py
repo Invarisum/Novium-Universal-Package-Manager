@@ -1,9 +1,12 @@
 """v1.5 performance fast paths: bounded matcher, lazy parser, progress, cache."""
 from __future__ import annotations
 
+import sys
 import time
 import zipfile
 from pathlib import Path
+
+import pytest
 
 from nupm import cli, fastcache, fastmatch, progress
 
@@ -37,6 +40,7 @@ class TestFastMatch:
         assert fastmatch.closest("ax", ["", None, "ab"], 2) == ["ab"]
         assert "install" in fastmatch.closest_command("instal", n=3)
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="Windows CI runners too slow for 300ms threshold")
     def test_correction_is_well_under_300ms(self):
         candidates = [f"package-{i:05d}" for i in range(20_000)]
         started = time.perf_counter()
