@@ -308,8 +308,8 @@ class TestE2ECIGate(unittest.TestCase):
     def tearDown(self):
         try:
             self._td.cleanup()
-        except PermissionError:
-            pass  # Windows file lock issue: file still in use by another process
+        except Exception:
+            pass  # Windows temp dir cleanup can fail due to file locks
 
     def test_ci_passes_on_clean_project(self):
         # A project with no dependencies should pass the CI gate
