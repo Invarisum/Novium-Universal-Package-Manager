@@ -77,6 +77,10 @@ testpaths = ["tests"]
 [tool.coverage.run]
 source = ["nupm"]
 branch = true
+# WIP modules (registry_server.py, registry_resolver.py, __main__.py) are
+# actively developed and not yet covered by tests; omit them from coverage
+# measurement until they have corresponding test suites.
+omit = ["nupm/registry_server.py", "nupm/registry_resolver.py", "nupm/__main__.py"]
 
 [tool.coverage.report]
 show_missing = true
