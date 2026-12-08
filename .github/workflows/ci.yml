@@ -9,28 +9,37 @@ on:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
+# Cancel superseded runs on the same branch/PR instead of burning matrix jobs.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   test:
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
 
     steps:
       - uses: actions/checkout@v5
 
+      # Configure NUPM cache directory.  $env:TEMP is always set on Windows
+      # runners; $TMPDIR is always set on POSIX runners.  Add-Content is used
+      # on PowerShell (Windows) and a simple echo redirect on bash (POSIX).
       - name: Configure NUPM cache path (Windows)
         shell: powershell
         run: |
           $dir = Join-Path $env:TEMP 'novium-cache'
           Add-Content -Path $env:GITHUB_ENV -Value "NOVIUM_CACHE_DIR=$dir"
 
-      - name: Set up Python 3.13
+      - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v6
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: pyproject.toml
 
@@ -44,21 +53,49 @@ jobs:
           nupm --version
           novium --version
 
-      - name: Run unit tests (stop on first failure)
-        shell: powershell
-        run: |
-          $exit = 0
-          python -m pytest tests/ -q -x --tb=long 2>&1 | Tee-Object -FilePath pytest_output.txt
-          if ($LASTEXITCODE -ne 0) { $exit = $LASTEXITCODE }
-          Get-Content pytest_output.txt
-          exit 0
+      - name: Run unit tests
+        run: python -m pytest tests/ -q
 
-      - name: Commit and push pytest output
-        if: always()
+      - name: Run end-to-end tests
+        run: python -m unittest tests.test_e2e -v
+
+      - name: Lint
+        run: >-
+          python -m ruff check nupm tests novium.py nupm.py novium-upm.py
+          scripts/gen_registry.py
+
+      - name: Type check
+        run: python -m mypy nupm
+
+      - name: Validate pre-commit config
+        run: pre-commit validate-config .pre-commit-config.yaml
+
+      # Validate PowerShell installer syntax
+      - name: Validate PowerShell installer syntax
         shell: powershell
+        run: |-
+          $tokens = $null
+          $errors = $null
+          $file = (Resolve-Path 'scripts/install.ps1').Path
+          [void][System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+
+      - name: Coverage
         run: |
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git config user.name "github-actions[bot]"
-          git add pytest_output.txt
-          git commit -m "diag: pytest output [skip ci]" 2>$null || true
-          git push origin HEAD:main 2>$null || true
+          python -m coverage run -m pytest tests
+          python -m coverage report --fail-under=97
+
+      - name: Deterministic lockfile
+        run: python novium-upm.py lock verify
+
+      # --no-workspace: CI checks out only this repo, not the whole Novium stack.
+      - name: Hardening gate
+        run: python novium-upm.py h --path . --no-workspace
+
+      # Ensures the bundled registry survives packaging/clone (the .nupkg
+      # archives are explicitly un-ignored in .gitignore).
+      - name: Bundled offline registry
+        run: python novium-upm.py --registry registry search
