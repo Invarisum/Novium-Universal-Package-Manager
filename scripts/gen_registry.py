@@ -80,7 +80,7 @@ def build_index() -> dict[str, Any]:
             "version": version,
             "kind": manifest.get("kind", "lang"),
             "description": manifest.get("description", ""),
-            "url": archive.resolve().as_uri(),
+            "url": f"pkgs/{archive.name}",
             "sha256": sha256,
             "dependencies": manifest.get("dependencies", {}),
             "c_dependencies": manifest.get("c_dependencies", []),
