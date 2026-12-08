@@ -66,7 +66,7 @@ class TestShellRender(unittest.TestCase):
             (root / "novium-upm.py").write_text("", encoding="utf-8")
             nested = root / "a" / "b"
             nested.mkdir(parents=True)
-            self.assertEqual(shell.discover_root(nested), root)
+            self.assertEqual(shell.discover_root(nested), root.resolve())
 
 
 class TestShellHelpers(unittest.TestCase):

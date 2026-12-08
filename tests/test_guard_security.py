@@ -869,6 +869,7 @@ def test_safe_resolve_generated_relative_paths_never_escape(parts):
             resolved = guard.safe_resolve(base, candidate)
         except guard.SecurityError:
             return
+        base = base.resolve()
         assert resolved == base or base in resolved.parents
 
 

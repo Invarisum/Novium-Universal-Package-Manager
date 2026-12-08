@@ -44,7 +44,7 @@ class TestWorkspaceInstall(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(run.call_count, 2)
         for call in run.call_args_list:
-            self.assertIn(call.args[0], self.members.values())
+            self.assertIn(call.args[0], [p.resolve() for p in self.members.values()])
 
     def test_install_selected_member_with_flags(self):
         with mock.patch("nupm.install.execute_install", return_value=0) as run:
@@ -52,7 +52,7 @@ class TestWorkspaceInstall(unittest.TestCase):
                                                    offline=True))
         self.assertEqual(rc, 0)
         run.assert_called_once()
-        self.assertEqual(run.call_args.args[0], self.members["alpha"])
+        self.assertEqual(run.call_args.args[0], self.members["alpha"].resolve())
         self.assertTrue(run.call_args.kwargs["frozen"])
         self.assertTrue(run.call_args.kwargs["offline"])
 

@@ -56,7 +56,7 @@ class TestPureRunner(unittest.TestCase):
         rc, out = self._dry("build", "tiny")
         self.assertEqual(rc, 0)
         self.assertIn("nupm b", out)
-        self.assertIn(str(self.root / "tiny"), out)
+        self.assertIn(str((self.root / "tiny").resolve()), out)
 
     def test_build_current_project_dry_run(self):
         rc, out = self._dry("build")
@@ -126,7 +126,7 @@ class TestRunnerDispatch(unittest.TestCase):
              contextlib.redirect_stdout(io.StringIO()):
             rc = runner.main(["--stack", str(self.root), "build", "tiny"])
         self.assertEqual(rc, 0)
-        self.assertEqual(seen, [self.root / "tiny"])
+        self.assertEqual(seen, [(self.root / "tiny").resolve()])
 
     def test_dispatch_normalizes_system_exit(self):
         with mock.patch("nupm.cli.main", side_effect=SystemExit(3)), \

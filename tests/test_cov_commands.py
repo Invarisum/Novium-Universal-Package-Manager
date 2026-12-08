@@ -3011,7 +3011,7 @@ class TestCiEnvSigningRegister(_Base):
                                                          "--venv", "--dry-run"]))
             self.assertEqual(rc, 0)
             self.assertEqual(json.loads(self.stdout), {"project": "app"})
-            self.assertTrue(em.call_args.args[0] == self.td)
+            self.assertTrue(em.call_args.args[0] == self.td.resolve())
             self.assertTrue(mgr.create.call_args.kwargs["venv"])
             self._reset()
             rc = commands.cmd_env(self._env_args(action="create", extra=[

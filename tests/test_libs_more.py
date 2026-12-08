@@ -95,7 +95,8 @@ class TestSecurity(unittest.TestCase):
     def test_safe_join_and_hashes(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
-            self.assertTrue(security.safe_join(base, "a", "b").is_relative_to(base))
+            self.assertTrue(
+                security.safe_join(base, "a", "b").is_relative_to(base.resolve()))
             with self.assertRaises(security.SecurityError):
                 security.safe_join(base, "../../escape")
             f = base / "f"
