@@ -68,6 +68,12 @@ jobs:
       - name: Run unit tests
         run: python -m pytest tests/ -q
 
+      - name: Debug bash syntax check
+        shell: powershell
+        run: |
+          bash --version | head -1
+          bash -n scripts/install.sh; echo "bash -n exit code: $LASTEXITCODE"
+
       - name: Run end-to-end tests
         run: python -m unittest tests.test_e2e -v
 
