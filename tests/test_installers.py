@@ -62,6 +62,9 @@ class TestWorkflowContents(unittest.TestCase):
 
 class TestInstallerSyntax(unittest.TestCase):
     @unittest.skipUnless(shutil.which("bash"), "bash not available")
+    @unittest.skipIf(sys.platform == "win32",
+                     "bash -n unreliable on Windows CI due to CRLF line "
+                     "endings from actions/checkout")
     def test_posix_installer_parses(self):
         result = subprocess.run(["bash", "-n", str(SCRIPTS / "install.sh")],
                                 capture_output=True, text=True)
