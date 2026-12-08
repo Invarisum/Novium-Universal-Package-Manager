@@ -61,7 +61,7 @@ jobs:
           novium --version
 
       - name: Run unit tests
-        run: python -m pytest tests/ -q --ignore=tests/test_installers.py
+        run: python -m pytest tests/ -q --ignore=tests/test_installers.py --ignore=tests/test_e2e.py
 
       - name: Run end-to-end tests
         run: python -m unittest tests.test_e2e -v
