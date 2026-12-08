@@ -2909,6 +2909,8 @@ def cmd_export_cdeps(args: argparse.Namespace) -> int:
 
 def cmd_info(args: argparse.Namespace) -> int:
     name = args.package
+    # Lazy import: only the registry branch needs SemVer.
+    from .manifest import SemVer
     cache = PackageCache()
     pkgs = [p for p in cache.list_packages() if p.name == name]
     if pkgs:
@@ -4549,11 +4551,15 @@ def cmd_harden(args: argparse.Namespace) -> int:
 
 
 def cmd_lock(args: argparse.Namespace) -> int:
-    """Deterministic lockfile utilities: verify integrity, print content hash."""
+    """Deterministic lockfile utilities: create, verify integrity, print content hash."""
     p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+
+    if args.action == "create":
+        return _cmd_lock_create(args, p_dir)
+
     lock = Lockfile.load(p_dir)
     if lock is None:
-        print("No lockfile found. Run `nupm i` first.", file=sys.stderr)
+        print("No lockfile found. Run `nupm i` or `nupm lock create --registry-url <url>` first.", file=sys.stderr)
         return 1
 
     if args.action == "hash":
@@ -4578,6 +4584,49 @@ def cmd_lock(args: argparse.Namespace) -> int:
     for p in problems:
         print(f"  - {p}")
     return 1
+
+
+def _cmd_lock_create(args: argparse.Namespace, p_dir: Path) -> int:
+    """Resolve dependencies from the manifest against a registry and write novium.lock.json."""
+    registry_url = getattr(args, "registry_url", None) or os.environ.get("NOVIUM_REGISTRY", "")
+    if not registry_url:
+        print("nupm lock create: --registry-url is required (or set NOVIUM_REGISTRY).", file=sys.stderr)
+        return 1
+
+    # Lazy import to avoid heavy dependencies at CLI startup
+    from .registry_resolver import RegistryResolver
+    from .manifest import NoviumManifest
+
+    manifest_path = p_dir / "novium.json"
+    try:
+        manifest = NoviumManifest.load(manifest_path)
+    except FileNotFoundError:
+        print(f"nupm lock create: {manifest_path} not found. Run `nupm init` first.", file=sys.stderr)
+        return 1
+    except Exception as exc:  # noqa: BLE001
+        print(f"nupm lock create: invalid manifest: {exc}", file=sys.stderr)
+        return 1
+
+    requirements = dict(manifest.dependencies)
+    if not requirements:
+        # Write an empty lockfile
+        from .lockfile import Lockfile
+        lock = Lockfile()
+        lock.save(p_dir / "novium.lock.json")
+        print("lock: no dependencies, wrote empty novium.lock.json")
+        return 0
+
+    try:
+        resolver = RegistryResolver(registry_url=registry_url)
+        lockfile = resolver.resolve_and_lock(
+            requirements=requirements,
+            output_path=p_dir / "novium.lock.json",
+        )
+        print(f"lock: resolved {len(lockfile.packages)} package(s), wrote novium.lock.json")
+        return 0
+    except Exception as exc:  # noqa: BLE001
+        print(f"nupm lock create: resolution failed: {exc}", file=sys.stderr)
+        return 1
 
 
 def _sbom_component_map(path: Path) -> dict[str, str]:

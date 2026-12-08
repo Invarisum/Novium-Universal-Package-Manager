@@ -132,6 +132,18 @@ class PackageRegistry:
         if not self.url:
             return {"packages": {}}
 
+        # A Windows drive-letter path ("D:\a\...") is not a URL scheme: urlparse
+        # would read "D:" as the scheme and strip the drive letter from the path
+        # ("D:\a\..." -> "\a\..."). Normalize to an absolute file:// URL so the
+        # drive survives urlparse + url2pathname on every drive.
+        if (
+            len(self.url) >= 3
+            and self.url[0].isalpha()
+            and self.url[1] == ":"
+            and self.url[2] in "\\/"
+        ):
+            self.url = Path(self.url).as_uri()
+
         # Persistent cache for unsigned HTTP indexes: repeated commands do not
         # pay for a network round-trip. Signed indexes are always verified
         # fresh (a cache would bypass the trust gate), and local files are
