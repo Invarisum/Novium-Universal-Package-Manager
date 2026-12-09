@@ -2367,6 +2367,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     import shutil as _shutil
 
     from . import theme, ux
+    from .cache import PackageCache
 
     json_out = bool(getattr(args, "json", False))
     results: dict[str, Any] = {
