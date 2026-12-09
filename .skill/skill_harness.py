@@ -22,6 +22,7 @@ Usage
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -29,13 +30,10 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
 
 # Windows consoles default to cp1252 and choke on the protocol markers.
-try:
+with contextlib.suppress(Exception):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-except Exception:
-    pass
 
 HERE = Path(__file__).resolve().parent
 
@@ -437,7 +435,7 @@ class MockClient:
     name = "mock"
     model = "mock"
 
-    def send(self, system: str, user: str, meta: Optional[dict] = None) -> dict:
+    def send(self, system: str, user: str, meta: dict | None = None) -> dict:
         tid = (meta or {}).get("test_id", "")
         skilled = "OPERATOR SKILL" in (system or "")
         table = SKILL_MOCK if skilled else BASELINE_MOCK
@@ -459,8 +457,8 @@ except ImportError:
 
 
 class ProviderClient:
-    def __init__(self, name: str, config: dict, model: str, api_key: Optional[str] = None,
-                 base_url: Optional[str] = None, timeout: int = 120, retries: int = 2):
+    def __init__(self, name: str, config: dict, model: str, api_key: str | None = None,
+                 base_url: str | None = None, timeout: int = 120, retries: int = 2):
         if httpx is None:
             raise SystemExit("httpx is required for HTTP providers: pip install httpx")
         self.name = name
@@ -508,7 +506,7 @@ class ProviderClient:
                 headers[self.cfg["auth_header"]] = self.api_key
         return payload, headers
 
-    def send(self, system: str, user: str, meta: Optional[dict] = None) -> dict:
+    def send(self, system: str, user: str, meta: dict | None = None) -> dict:
         payload, headers = self._payload(system, user)
         url = f"{self.base_url}{self.cfg['endpoint']}"
         start = time.time()

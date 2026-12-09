@@ -13,6 +13,7 @@ Usage (when built as an exe)::
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import shutil
 import ssl
@@ -25,6 +26,7 @@ import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
+
 
 def _heartbeat(label: str, stop: threading.Event, interval: float = 2.0) -> None:
     """Print elapsed time immediately, then every ``interval`` seconds.
@@ -522,7 +524,7 @@ def provision_python(install_dir: Path, quiet: bool) -> str:
 
     # Fallback: Python may be installed but not on PATH. Check common locations.
     local_app = os.environ.get("LOCALAPPDATA", "")
-    program_files = os.environ.get("ProgramFiles", r"C:\Program Files")
+    program_files = os.environ.get("PROGRAMFILES", r"C:\Program Files")
     common_paths = [
         Path(local_app) / "Programs" / "Python" / "Python313" / "python.exe",
         Path(local_app) / "Programs" / "Python" / "Python312" / "python.exe",
@@ -853,10 +855,8 @@ def main(argv: list[str] | None = None) -> int:
     # A double-clicked setup EXE closes its console immediately on exit; hold it
     # open so the messages above can actually be read. Automation passes --quiet.
     if not quiet and rc == 0 and sys.stdin.isatty():
-        try:
+        with contextlib.suppress(EOFError, KeyboardInterrupt):
             input("nupm setup: press Enter to close this window")
-        except (EOFError, KeyboardInterrupt):
-            pass
     return rc
 
 
