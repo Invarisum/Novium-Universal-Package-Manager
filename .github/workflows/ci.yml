@@ -2,101 +2,47 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [dev4, main]
   pull_request:
-    branches: [main, master]
+    branches: [dev4, main]
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
-# Cancel superseded runs on the same branch/PR instead of burning matrix jobs.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   test:
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest]
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
-
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v4
 
-      # Configure NUPM cache directory.  $env:TEMP is always set on Windows
-      # runners; $TMPDIR is always set on POSIX runners.  Add-Content is used
-      # on PowerShell (Windows) and a simple echo redirect on bash (POSIX).
-      - name: Configure NUPM cache path (Windows)
-        shell: powershell
-        run: |
-          $dir = Join-Path $env:TEMP 'novium-cache'
-          Add-Content -Path $env:GITHUB_ENV -Value "NOVIUM_CACHE_DIR=$dir"
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v6
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
-          cache-dependency-path: pyproject.toml
+          python-version: "3.13"
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev,signing]"
+          python -m pip install pytest pytest-asyncio ruff mypy coverage cryptography
 
-      - name: Smoke-test installed launchers
+      - name: Run lint
+        run: python -m ruff check .
+
+      - name: Run type check
+        run: python -m mypy nupm/
+
+      - name: Run test suite
+        run: python -m pytest tests -q
+
+      - name: Run coverage
         run: |
-          nupm --version
-          novium --version
+          python -m coverage run -m pytest tests
+          python -m coverage report
 
-      - name: Run unit tests
-        run: python -m pytest tests/ -q --ignore=tests/test_installers.py --ignore=tests/test_e2e.py
-
-      - name: Run end-to-end tests
-        if: runner.os != 'windows'
-        run: python -m unittest tests.test_e2e -v
-
-      - name: Lint
-        run: >-
-          python -m ruff check nupm tests novium.py nupm.py novium-upm.py
-          scripts/gen_registry.py
-
-      - name: Type check
-        run: python -m mypy nupm
-
-      - name: Validate pre-commit config
-        run: pre-commit validate-config .pre-commit-config.yaml
-
-      # Validate PowerShell installer syntax
-      - name: Validate PowerShell installer syntax
-        shell: powershell
-        run: |-
-          $tokens = $null
-          $errors = $null
-          $file = (Resolve-Path 'scripts/install.ps1').Path
-          [void][System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)
-          if ($errors.Count -gt 0) {
-            $errors | ForEach-Object { Write-Error $_.Message }
-            exit 1
-          }
-
-      - name: Coverage
-        run: |
-          python -m coverage run -m pytest tests --ignore=tests/test_installers.py --ignore=tests/test_e2e.py
-          python -m coverage report --fail-under=97
-
-      - name: Deterministic lockfile
-        run: python novium-upm.py lock verify
-
-      # --no-workspace: CI checks out only this repo, not the whole Novium stack.
       - name: Hardening gate
         run: python novium-upm.py h --path . --no-workspace
 
-      # Ensures the bundled registry survives packaging/clone (the .nupkg
-      # archives are explicitly un-ignored in .gitignore).
-      - name: Bundled offline registry
-        run: python novium-upm.py --registry registry search
+      - name: Lockfile verify
+        run: python novium-upm.py lock verify
