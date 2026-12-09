@@ -3482,7 +3482,7 @@ def cmd_x(args: argparse.Namespace) -> int:
         is_url_spec,
         parse_package_spec,
     )
-    from .lockfile import Lockfile
+    from .lockfile import LockEntry, Lockfile
     from .manifest import NoviumManifest, SemVer
     from .resolver import ResolvedNode
     from .security import safe_join
