@@ -2368,6 +2368,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
     from . import theme, ux
     from .cache import PackageCache
+    from .registry import PackageRegistry
+    from .workspace import WorkspaceManager
+    from . import onboard
 
     json_out = bool(getattr(args, "json", False))
     results: dict[str, Any] = {
