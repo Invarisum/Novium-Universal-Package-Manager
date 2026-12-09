@@ -21,20 +21,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest]
+        os: [windows-latest, ubuntu-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13"]
 
     steps:
       - uses: actions/checkout@v5
 
       # Configure NUPM cache directory.  $env:TEMP is always set on Windows
-      # runners; $TMPDIR is always set on POSIX runners.  Add-Content is used
-      # on PowerShell (Windows) and a simple echo redirect on bash (POSIX).
+      # runners; $TMPDIR is always set on POSIX runners.
       - name: Configure NUPM cache path (Windows)
+        if: runner.os == 'windows'
         shell: powershell
         run: |
           $dir = Join-Path $env:TEMP 'novium-cache'
           Add-Content -Path $env:GITHUB_ENV -Value "NOVIUM_CACHE_DIR=$dir"
+
+      - name: Configure NUPM cache path (Linux)
+        if: runner.os == 'linux'
+        shell: bash
+        run: |
+          echo "NOVIUM_CACHE_DIR=$TMPDIR/novium-cache" >> $GITHUB_ENV
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v6
@@ -71,8 +77,9 @@ jobs:
       - name: Validate pre-commit config
         run: pre-commit validate-config .pre-commit-config.yaml
 
-      # Validate PowerShell installer syntax
+      # Validate PowerShell installer syntax (Windows only)
       - name: Validate PowerShell installer syntax
+        if: runner.os == 'windows'
         shell: powershell
         run: |-
           $tokens = $null
