@@ -1378,6 +1378,11 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
         for action in parser._actions:
             if isinstance(action, argparse._SubParsersAction):
                 action.metavar = "<command>"
+                choices = getattr(action, "_choices_actions", [])
+                action._choices_actions = [
+                    pseudo for pseudo in choices
+                    if pseudo.dest in EVERYDAY_COMMANDS or pseudo.dest == "help"
+                ]
                 break
     return parser
 
