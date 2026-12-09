@@ -2363,8 +2363,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     With --repair, automatically repairs missing or corrupt locked packages
     after the diagnostic check. With --json, emits structured output.
     """
-    import shutil as _shutil
     import json as _json
+    import shutil as _shutil
 
     from . import theme, ux
 
@@ -4022,7 +4022,7 @@ def cmd_help(args: argparse.Namespace) -> int:
     """
     import json as _json
 
-    from .cli import build_parser, EVERYDAY_COMMANDS
+    from .cli import build_parser
 
     json_out = bool(getattr(args, "json", False))
     advanced = bool(getattr(args, "advanced", False))
@@ -4048,7 +4048,7 @@ def cmd_help(args: argparse.Namespace) -> int:
         }))
         return 0
 
-    from . import theme, ux
+    from . import theme
 
     print(theme.header("Novium Package Manager — everyday commands"))
     print()
@@ -4595,9 +4595,10 @@ def cmd_b(args: argparse.Namespace) -> int:
 
 
 def cmd_r(args: argparse.Namespace) -> int:
+    import json as _json
+
     from .actions import do_run
     from .selfupdate import maybe_self_update
-    import json as _json
     project_dir = Path.cwd()
     software = getattr(args, "software", None)
     json_out = bool(getattr(args, "json", False))
