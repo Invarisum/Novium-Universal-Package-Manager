@@ -34,12 +34,15 @@ def unicode_ok() -> bool:
     session whose Python was started with a cp1252 stdout would raise
     UnicodeEncodeError the moment a ``✻`` is printed.
     """
+    # Never use box-drawing when output is captured/piped (tests, CI, scripts).
+    if not sys.stdout.isatty():
+        return False
     encoding = (getattr(sys.stdout, "encoding", "") or "").lower().replace("-", "").replace("_", "")
     if "utf8" in encoding or "utf" in encoding:
         return True
     # Modern Windows consoles can display these glyphs even when Python was
     # started with a legacy code page; opt in for interactive sessions only.
-    if encoding and sys.platform == "win32" and getattr(sys.stdout, "isatty", lambda: False)():
+    if encoding and sys.platform == "win32":
         try:
             out_reconfig = getattr(sys.stdout, "reconfigure", None)
             err_reconfig = getattr(sys.stderr, "reconfigure", None)

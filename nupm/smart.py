@@ -401,6 +401,8 @@ def quote_args(args: list[str]) -> str:
 
     Prevents `nupm r -- '& del /f /q C:\\'` style injection into the
     manifest-declared run command. Rejects NUL/newline payloads outright.
+    Uses double-quote style quoting on all platforms so behavior is
+    identical on Windows and POSIX.
     """
     parts: list[str] = []
     for a in args:
@@ -412,8 +414,5 @@ def quote_args(args: list[str]) -> str:
             # those characters cannot be safely passed through shell=True.
             if "%" in s or "!" in s:
                 raise ValueError("argument contains cmd.exe expansion characters")
-            parts.append('"' + s.replace('"', '""') + '"')
-        else:
-            import shlex
-            parts.append(shlex.quote(s))
+        parts.append('"' + s.replace('"', '""') + '"')
     return " ".join(parts)
