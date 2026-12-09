@@ -3485,6 +3485,7 @@ def cmd_x(args: argparse.Namespace) -> int:
     from .lockfile import Lockfile
     from .manifest import NoviumManifest, SemVer
     from .resolver import ResolvedNode
+    from .security import safe_join
 
     spec_str = args.package
     extra = list(args.extra or [])
