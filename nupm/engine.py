@@ -39,7 +39,7 @@ WINDOWS = sys.platform.startswith("win")
 
 
 def _platform() -> str:
-    return "windows" if WINDOWS else ("darwin" if sys.platform == "darwin" else "linux")
+    return "windows" if sys.platform.startswith("win") else ("darwin" if sys.platform == "darwin" else "linux")
 
 
 def _arch() -> str:
