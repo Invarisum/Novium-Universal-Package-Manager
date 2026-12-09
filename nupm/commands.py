@@ -3568,7 +3568,8 @@ def cmd_x(args: argparse.Namespace) -> int:
 
         # Find an executable entrypoint.
         entrypoint = None
-        for cand in ("run", "start", "main", entry.name,
+        for cand in ("run", "start", "main", "app.py", "main.py", "cli.py",
+                     "server.py", entry.name,
                      f"{entry.name}.exe", f"{entry.name}.cmd", f"{entry.name}.ps1",
                      "index.nvm", "main.nvm", "index.nvi", "main.nvi"):
             p = pkg_dir / cand
@@ -3579,7 +3580,7 @@ def cmd_x(args: argparse.Namespace) -> int:
             for f in sorted(pkg_dir.iterdir()):
                 if not f.is_file() or f.name == ".novium-package.json":
                     continue
-                if _os.access(f, _os.X_OK):
+                if _os.access(f, _os.X_OK) or f.suffix.lower() == ".py":
                     entrypoint = f
                     break
         if entrypoint is None:
