@@ -95,11 +95,23 @@ class PackageCache:
     def _init_dirs(self) -> None:
         from .guard import harden_permissions
 
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.downloads_dir.mkdir(parents=True, exist_ok=True)
-        self.packages_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            self.root.mkdir(parents=True, exist_ok=True)
+        except (OSError, PermissionError):
+            pass
+        try:
+            self.downloads_dir.mkdir(parents=True, exist_ok=True)
+        except (OSError, PermissionError):
+            pass
+        try:
+            self.packages_dir.mkdir(parents=True, exist_ok=True)
+        except (OSError, PermissionError):
+            pass
         for path in (self.root, self.downloads_dir, self.packages_dir):
-            harden_permissions(path)
+            try:
+                harden_permissions(path)
+            except (OSError, PermissionError):
+                pass
 
     def package_path(self, name: str, version: str | SemVer, kind: str = "lang") -> Path:
         """Get canonical directory path for a cached package."""
