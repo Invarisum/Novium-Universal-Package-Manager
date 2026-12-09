@@ -313,7 +313,7 @@ def cmd_add(args: argparse.Namespace) -> int:
             m.save(p_dir)
             if not json_out:
                 print(f"nupm add: tagged {len(specs)} package(s) with '{profile}' profile.")
-        if json_out:
+        if json_out and not flags["dry_run"]:
             print(_json.dumps({"ok": rc == 0, "action": "add", "results": results,
                                "profile": profile}))
         return rc
@@ -329,7 +329,7 @@ def cmd_add(args: argparse.Namespace) -> int:
         m.save(Path.cwd())
         if not json_out:
             print(f"nupm add: tagged '{args.package}' with '{profile}' profile.")
-    if json_out:
+    if json_out and not flags["dry_run"]:
         name, _, _ = parse_package_spec(args.package)
         print(_json.dumps({"ok": rc == 0, "action": "add", "package": name,
                            "profile": profile}))
@@ -390,7 +390,7 @@ def cmd_remove(args: argparse.Namespace) -> int:
             print(f"Removed dependency '{name}'. Updating packages...")
     rc = execute_install(p_dir, registry_url=args.registry or "",
                          **flags)
-    if json_out:
+    if json_out and not flags["dry_run"]:
         print(_json.dumps({"ok": rc == 0, "action": "remove", "package": name}))
     return rc
 
