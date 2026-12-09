@@ -1475,13 +1475,13 @@ def cmd_install(args: argparse.Namespace) -> int:
                                       package_spec=spec, **flags)
             if spec_rc != 0:
                 rc = spec_rc
-        if json_out:
+        if json_out and not flags["dry_run"]:
             print(_json.dumps({"ok": rc == 0, "action": "install", "from_file": from_file}))
         return rc
     json_out = bool(getattr(args, "json", False))
     rc = execute_install(Path.cwd(), registry_url=args.registry or "",
                          **flags)
-    if json_out:
+    if json_out and not flags["dry_run"]:
         print(_json.dumps({"ok": rc == 0, "action": "install"}))
     return rc
 
