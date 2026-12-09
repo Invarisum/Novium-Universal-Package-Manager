@@ -2478,8 +2478,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         return fix_rc
 
     if getattr(args, "repair", False):
-        if not json_out:
-            print("\nnupm doctor: running repair check...")
+        print("\nnupm doctor: running repair check...")
         repair_args = argparse.Namespace(
             path=getattr(args, "path", "."),
             registry=getattr(args, "registry", ""),
