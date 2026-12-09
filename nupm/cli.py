@@ -404,12 +404,12 @@ class _FamilyHelpAction(argparse.Action):
 #: Commands shown by default (``nupm`` with no args shows an interactive picker
 #: of these six; everything else is one ``nupm help all`` or ``--advanced`` away).
 EVERYDAY_COMMANDS: frozenset[str] = frozenset({
-    "add", "i",        # add a package
-    "run", "r",        # run the project
-    "install",         # install all declared deps
-    "doctor",          # scan + fix the machine
-    "remove",          # uninstall a package
-    "help",            # show help
+    "init", "add", "i",        # add a package
+    "run", "r",                # run the project
+    "install",                 # install all declared deps
+    "doctor",                  # scan + fix the machine
+    "remove",                  # uninstall a package
+    "help",                    # show help
 })
 
 
