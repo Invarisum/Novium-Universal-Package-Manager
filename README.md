@@ -633,6 +633,21 @@ dependency), a header-only `cabi` sample and a `python` helper. See
 `registry/README.md`; regenerate it with `python scripts/gen_registry.py`.
 Relative package URLs in a custom index resolve against the index location.
 
+> **NUPM does not automatically search the internet.** By default it resolves
+> packages only from the local cache and the registry you point it at
+> (`--registry URL`, `NOVIUM_REGISTRY`, or the bundled `registry/`). `nupm
+> search` and `nupm install` will *not* scan the web for a package — if nothing
+> is found you get a "not found" error, not a silent download.
+>
+> To fetch from the internet you must opt in explicitly:
+> - `nupm --registry https://example.com/registry.json search <pkg>`
+> - `nupm install --registry https://example.com/registry.json <pkg>`
+> - `nupm i --from-url https://example.com/tool.zip --name tool --exe bin/tool.exe`
+>
+> For installing Python/Runtimes directly (downloading from a vendor URL), use
+> `nupm i python@3.13.17` (or `nupm i python 3.13.17`) — the `@version` form
+> triggers a direct toolchain download rather than a registry lookup.
+
 ### Supply chain
 
 | Command | Purpose |

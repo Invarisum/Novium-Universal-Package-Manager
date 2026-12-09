@@ -168,6 +168,73 @@ def _interactive() -> bool:
                 or os.environ.get("NOVIUM_QUIET") or os.environ.get("NOVIUM_JSON"))
 
 
+def _interactive_picker() -> int:
+    """Show a tiny 6-item menu when the user types just `nupm` (no subcommand).
+
+    AI agents never reach here — they call `nupm add python --json` directly.
+    """
+    from . import theme, ux
+
+    print(theme.header(f"Novium Package Manager v{_pkg_version}"))
+    print()
+    print("What do you want to do?")
+    print()
+    items = [
+        ("1", "add",    "install a package into this project"),
+        ("2", "run",    "sync deps, build if needed, then run the project"),
+        ("3", "install","install everything declared in novium.json"),
+        ("4", "doctor", "check and fix this machine (PATH, toolchain, registry)"),
+        ("5", "remove", "uninstall a package and re-sync"),
+        ("6", "advanced", "show every command (power users)"),
+    ]
+    for num, cmd, desc in items:
+        print(f"  {num}. {ux.bold(cmd)} — {desc}")
+    print()
+
+    if not _interactive():
+        print("nupm: no subcommand given and stdin is not a TTY.", file=sys.stderr)
+        print("   Try: nupm add <pkg>  |  nupm install  |  nupm doctor --fix", file=sys.stderr)
+        print("   Use nupm help all for the full command reference.", file=sys.stderr)
+        return 2
+
+    try:
+        pick = input(theme.prompt("Pick a number: ")).strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return 130
+
+    choice = pick.lower().strip()
+    # Accept either the number or the command name.
+    cmd_map = {
+        "1": "add", "2": "run", "3": "install", "4": "doctor",
+        "5": "remove", "6": "advanced",
+        "add": "add", "run": "run", "install": "install",
+        "doctor": "doctor", "remove": "remove", "advanced": "advanced",
+        "help": "advanced",
+    }
+    target = cmd_map.get(choice)
+    if target is None:
+        print(f"nupm: '{pick}' is not a valid choice.", file=sys.stderr)
+        return 2
+
+    if target == "advanced":
+        # Re-enter main with --advanced so the full parser is shown.
+        return main(["--advanced", "help"])
+
+    if target == "add":
+        try:
+            name = input(theme.prompt("Package name: ")).strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return 130
+        if not name:
+            print("nupm add: package name required.", file=sys.stderr)
+            return 2
+        return main(["add", name])
+
+    return main([target])
+
+
 _PYTHON_WARNED = False
 
 
@@ -334,10 +401,15 @@ class _FamilyHelpAction(argparse.Action):
         parser.exit(0)
 
 
-#: Commands shown in the default help. Everything else is one `nupm help all` away.
+#: Commands shown by default (``nupm`` with no args shows an interactive picker
+#: of these six; everything else is one ``nupm help all`` or ``--advanced`` away).
 EVERYDAY_COMMANDS: frozenset[str] = frozenset({
-    "init", "add", "i", "install", "remove", "list", "setup",
-    "b", "build", "r", "run", "t", "test",
+    "add", "i",        # add a package
+    "run", "r",        # run the project
+    "install",         # install all declared deps
+    "doctor",          # scan + fix the machine
+    "remove",          # uninstall a package
+    "help",            # show help
 })
 
 
@@ -359,12 +431,15 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     parser.add_argument("--verbose", action="store_true", help="Show extra context")
     parser.add_argument("--explain", action="store_true",
                         help="Show security/policy context for decisions and failures")
+    parser.add_argument("--advanced", action="store_true",
+                        help="Show every command (same as `nupm help all`)")
     subparsers = parser.add_subparsers(dest="command", required=True,
                                        action=_ThemeSubParsersAction)
 
     # discovery / calm UX
     p_help = subparsers.add_parser("help", help="Show every command (default help shows the everyday ones)")
     p_help.add_argument("topic", nargs="?", choices=["all"], help="all")
+    p_help.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
     p_help.set_defaults(func=cmd_help)
 
     p_quick = subparsers.add_parser("quickstart", help="Friendly first-run check")
@@ -668,6 +743,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                        help="Apply repairs without prompting (with --repair)")
     p_doc.add_argument("--no-verify", action="store_true",
                        help="Skip checksum verification (with --repair)")
+    p_doc.add_argument("--json", action="store_true",
+                       help="Emit machine-readable JSON")
     p_doc.set_defaults(func=cmd_doctor)
 
     # verify
@@ -977,6 +1054,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_r.add_argument("--no-sync", action="store_true")
     p_r.add_argument("--no-env", action="store_true", help="Ignore .novium/env isolation")
     p_r.add_argument("--software", help="Workspace member to run (name or path)")
+    p_r.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
     p_r.set_defaults(func=cmd_r)
 
     p_run = subparsers.add_parser("run", help="Alias for `r`")
@@ -984,6 +1062,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_run.add_argument("--no-sync", action="store_true")
     p_run.add_argument("--no-env", action="store_true", help="Ignore .novium/env isolation")
     p_run.add_argument("--software", help="Workspace member to run (name or path)")
+    p_run.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
     p_run.set_defaults(func=cmd_r)
 
     p_t = subparsers.add_parser("t", help="Test current project (declared task or nupm stress)")
@@ -1035,7 +1114,9 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_comp.set_defaults(func=cmd_completion)
 
     # joke: because even package managers need a sense of humor
-    p_joke = subparsers.add_parser("joke", help="Print a package-manager-themed joke")
+    p_joke = subparsers.add_parser("joke", help="Print package-manager-themed jokes")
+    p_joke.add_argument("count", nargs="?", type=int, default=1,
+                        help="How many jokes to print (default: 1)")
     p_joke.set_defaults(func=joke_command)
 
     # fetch / download: standalone resumable, checksum-verified downloader
@@ -1289,15 +1370,14 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                        help="Exit non-zero if any component declares no license")
     p_lic.set_defaults(func=cmd_licenses)
 
+    # Keep every command invocable; `show_all` only controls what the help
+    # formatter displays. Power users can still call `nupm registry sync`,
+    # `nupm ci`, etc. directly even when --advanced is not given.
+    parser._show_all = show_all
     if not show_all:
         for action in parser._actions:
             if isinstance(action, argparse._SubParsersAction):
                 action.metavar = "<command>"
-                choices = getattr(action, "_choices_actions", [])
-                action._choices_actions = [
-                    pseudo for pseudo in choices
-                    if pseudo.dest in EVERYDAY_COMMANDS or pseudo.dest == "help"
-                ]
                 break
     return parser
 
@@ -1497,6 +1577,16 @@ def main(argv: list[str] | None = None) -> int:
     if fast_argv in (["--version"], ["-V"]):
         print(f"nupm {_pkg_version}")
         raise SystemExit(0)
+
+    # No arguments at all → interactive picker (human only; agents use commands).
+    if not fast_argv:
+        return _interactive_picker()
+
+    # `--advanced` shows every command (same as `nupm help all`).
+    show_all = "--advanced" in fast_argv
+    if show_all:
+        fast_argv = [a for a in fast_argv if a != "--advanced"]
+
     global _PARSER_ERROR_HANDLED, _PARSER_ARGV, _PARSER_CORRECTION, _PARSER_JOKE
     _PARSER_ERROR_HANDLED = False
     _PARSER_ARGV = list(fast_argv)
@@ -1549,7 +1639,7 @@ def main(argv: list[str] | None = None) -> int:
             print(troll.line(joke), file=sys.stderr)
         raise SystemExit(2)
 
-    parser = build_parser()
+    parser = build_parser(show_all=show_all)
     try:
         args = parser.parse_args(argv)
         # A few subcommands declare their own --registry; prefer it when given,
@@ -1561,6 +1651,9 @@ def main(argv: list[str] | None = None) -> int:
         # should honour it too unless they explicitly opted out.
         if getattr(args, "global_json", False) and hasattr(args, "json") and not args.json:
             args.json = True
+        # --advanced was stripped before parsing; surface it on args so
+        # subcommands (e.g. `nupm --advanced help`) can see it.
+        args.advanced = show_all
     except SystemExit as exc:
         # argparse calls sys.exit(2) on an invalid subcommand; suggest a
         # correction before giving up. Code 0 (--help/--version) must
