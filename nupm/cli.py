@@ -1373,7 +1373,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     # Keep every command invocable; `show_all` only controls what the help
     # formatter displays. Power users can still call `nupm registry sync`,
     # `nupm ci`, etc. directly even when --advanced is not given.
-    parser._show_all = show_all
+    parser._show_all = show_all  # type: ignore[attr-defined]
     if not show_all:
         for action in parser._actions:
             if isinstance(action, argparse._SubParsersAction):

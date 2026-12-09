@@ -36,7 +36,7 @@ class FileLock:
         assert self._fh is not None
         if os.name == "nt":
             self._fh.seek(0)
-            msvcrt.locking(self._fh.fileno(), msvcrt.LK_NBLCK, 1)
+            msvcrt.locking(self._fh.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
         else:
             fcntl.flock(self._fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)  # type: ignore[attr-defined]
 
@@ -44,7 +44,7 @@ class FileLock:
         assert self._fh is not None
         if os.name == "nt":
             self._fh.seek(0)
-            msvcrt.locking(self._fh.fileno(), msvcrt.LK_UNLCK, 1)
+            msvcrt.locking(self._fh.fileno(), msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined]
         else:
             fcntl.flock(self._fh.fileno(), fcntl.LOCK_UN)  # type: ignore[attr-defined]
 
