@@ -15,7 +15,7 @@
         ▼                       ▼               ▼               ▼                       ▼
   ┌───────────────┐       ┌───────────────┐ ┌───────────┐ ┌───────────────┐       ┌───────────────┐
   │  Novium Lang  │       │  Native C ABI │ │ AI Models │ │ RAG Datasets  │       │ Agent Skills  │
-  │ .nvm/.nvi/.nvw│       │  Runtime/Emu  │ │ GGUF/LLM  │ │ Embeddings/FAISS │    │ MCP / Hermes  │
+  │ .nom/.nom/.nom│       │  Runtime/Emu  │ │ GGUF/LLM  │ │ Embeddings/FAISS │    │ MCP / Hermes  │
   └───────────────┘       └───────────────┘ └───────────┘ └───────────────┘       └───────────────┘
         │                       │               │               │                       │
         └───────────────────────┴───────────────┼───────────────┴───────────────────────┘
@@ -56,6 +56,12 @@ iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases
 > ```powershell
 > Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 > ```
+
+> **Windows SmartScreen:** Because the Windows installer is an unsigned PyInstaller
+> executable, Microsoft Defender SmartScreen may show "unknown publisher" on first
+> run. Click **More info → Run anyway**, or right-click the file → **Properties** →
+> **Unblock**. For details on distribution, signing, and avoiding SmartScreen, see
+> [docs/WINDOWS.md](docs/WINDOWS.md).
 
 The script installer downloads a **lean source bundle** (`nupm-source.zip`, a
 few MB) instead of the full GitHub tarball (which includes ~130 MB of CI
@@ -241,7 +247,7 @@ Each one **auto-syncs dependencies first** when `novium.json` changed or the loc
 
 ## 3. NUPM's own runtime & version manager
 
-NUPM ships with its own runtime family (the Novium language `.nvm`/`.nvi`/`.nvw` toolchain and the native `libnovium_runtime`). Runtimes are versioned like any other package and managed with `nupm runtime`:
+NUPM ships with its own runtime family (the Novium language `.nom`/`.nom`/`.nom` toolchain and the native `libnovium_runtime`). Runtimes are versioned like any other package and managed with `nupm runtime`:
 
 ```bash
 # Install a runtime from a local directory or URL
