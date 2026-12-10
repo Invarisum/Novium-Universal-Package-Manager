@@ -37,9 +37,11 @@ def unicode_ok() -> bool:
     encoding = (getattr(sys.stdout, "encoding", "") or "").lower().replace("-", "").replace("_", "")
     if "utf8" in encoding or "utf" in encoding:
         return True
-    # Modern Windows consoles can display these glyphs even when Python was
-    # started with a legacy code page; opt in for interactive sessions only.
-    if encoding and sys.platform == "win32":
+    # Non-UTF-8 encoding: on Windows, box-drawing only works on interactive
+    # terminals where we can reconfigure to UTF-8.
+    if sys.platform == "win32":
+        if not sys.stdout.isatty():
+            return False
         try:
             out_reconfig = getattr(sys.stdout, "reconfigure", None)
             err_reconfig = getattr(sys.stderr, "reconfigure", None)
