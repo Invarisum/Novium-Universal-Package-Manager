@@ -13,6 +13,7 @@ import contextlib
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -824,6 +825,7 @@ class TestFileLockExtras(unittest.TestCase):
                 raise RuntimeError("boom")
             self.assertIsNone(lock._fh)
 
+    @unittest.skipIf(sys.platform == "win32", "POSIX-only: os.name='posix' raises on Windows")
     def test_posix_lock_and_unlock_branches(self):
         # Force the non-Windows branch with a fake fcntl so it is covered on
         # every platform (the real module only imports fcntl on POSIX).
