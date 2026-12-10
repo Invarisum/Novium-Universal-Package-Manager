@@ -10,7 +10,7 @@
 ## Reporting a vulnerability
 
 Please **do not** open a public issue for security problems. Instead, email
-`security@novium.org` with:
+`molordavaa.1@gmail.com` with:
 
 - a description of the issue and its impact,
 - a minimal reproduction (manifest/lockfile/registry inputs where relevant),
@@ -18,8 +18,8 @@ Please **do not** open a public issue for security problems. Instead, email
 - any suggested remediation.
 
 We aim to acknowledge reports within 3 business days and to provide a
-remediation plan within 10 business days. Please give us a reasonable window to
-ship a fix before public disclosure.
+remediation plan within 5-9 business days. Vulnerability closure might take more than 10 business days depending on criticality level. Please give us a reasonable window to
+ship a fix before public disclosure and announcement. 
 
 ## Threat model & existing mitigations
 
