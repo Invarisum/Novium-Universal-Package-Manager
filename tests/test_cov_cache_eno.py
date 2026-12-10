@@ -13,6 +13,7 @@ import shutil
 import sys
 import tarfile
 import unittest
+import unittest
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -76,6 +77,7 @@ def test_default_cache_root_env_override(monkeypatch, tmp_path):
     assert PackageCache.default_cache_root() == (tmp_path / "explicit").resolve()
 
 
+@unittest.skipIf(sys.platform != "win32", "Windows-only: uses APPDATA/LOCALAPPDATA env vars")
 def test_default_cache_root_win_appdata_and_localappdata(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
