@@ -222,7 +222,7 @@ pip install -e .
 - **Windows CMD:** `bin/nupm.cmd`
 - **Bash / POSIX:** `bin/nupm`
 
-### Tiny commands (memorize these)
+### Tiny commands
 
 Every member folder also carries a `nupm.py` shim, so from **any** project directory:
 
@@ -238,6 +238,8 @@ Every member folder also carries a `nupm.py` shim, so from **any** project direc
 Each one **auto-syncs dependencies first** when `novium.json` changed or the lockfile is stale — no manual sync ever needed.
 
 **Zero-config tasks.** A manifest `ecosystem.nupm.<task>` command always wins, but NUPM also infers build/run/test/lint from the project itself: `package.json` scripts (`npm`/`pnpm`/`yarn run …`), Makefile targets (`make …`), and conventional commands for Cargo, Go, CMake and Python (`cargo test`, `go test ./...`, `ctest`, `python -m pytest -q`, `ruff check .`). Most projects need no task declarations at all.
+
+For the full command reference, see [docs/COMMANDS.md](docs/COMMANDS.md).
 
 ---
 
@@ -402,31 +404,17 @@ See `docs/UX.md` and `docs/JSON_SCHEMA.md`.
 
 ---
 
-## 5. Commands by category
+## 5. Commands
 
-### Dependencies & install
+For the complete command reference with every flag, option, and example, see
+[docs/COMMANDS.md](docs/COMMANDS.md).
 
-| Command | Purpose |
-|---------|---------|
-| `nupm init <name>` | Create a `novium.json` manifest |
-| `nupm add <spec>` | Add & install a dependency (`[kind:]name[@version]`, URL, or `--editable <path>`) |
-| `nupm remove <pkg>` | Remove a dependency & re-sync |
-| `nupm install` / `i` | Resolve + install all declared deps, write the lockfile |
-| `nupm i <pkg>` / `nupm install <pkg>` | Add & install one package; family aliases (`compiler`, `runtime`, `emulator`, `lang`, `upm`) install the matching toolchain as active (`nupm i compiler` == `nupm runtime install novium-compiler <version> <member-path> --kind compiler --active`) |
-| `nupm sync` | Re-synchronize deps with the lockfile (`--frozen` supported) |
-| `nupm update` / `up` | Update deps to newest compatible versions (`--bump patch\|minor\|major`) |
-| `nupm upgrade` | Alias for `update` |
-| `nupm reinstall` | Force re-download/re-install all locked packages, bypassing cache |
-| `nupm install --target NAME` | Select target-specific artifacts (e.g. `novium_n1`), falling back to universal ones; recorded in the lockfile |
-| `nupm i --estimate` / `nupm install --estimate` | Preview the resolution plan, archive sizes and a rough download time (changes nothing) |
-
-### NUPM's own install engine
-
-NUPM can install external tools **itself** — no winget, apt, pip or brew needed.
-It downloads vendor release archives directly, verifies and safely extracts
-them into a private store (`%LOCALAPPDATA%\Novium\tools` on Windows,
-`~/.novium/tools` elsewhere), writes launchers into the global bin directory,
-and records everything in `tools/installed.json`.
+NUPM's own install engine can install external tools **itself** — no winget,
+apt, pip or brew needed. It downloads vendor release archives directly,
+verifies and safely extracts them into a private store
+(`%LOCALAPPDATA%\Novium\tools` on Windows, `~/.novium/tools` elsewhere),
+writes launchers into the global bin directory, and records everything in
+`tools/installed.json`.
 
 Built-in recipes: `python` (Windows embeddable runtime), `uv`, `cmake`, `ninja`,
 `node` and `go`. Other tools (e.g. `cargo`, `git`) still print a manual command.
@@ -440,9 +428,6 @@ nupm i --global uv              # machine-wide launchers
 
 Override locations with `NOVIUM_TOOLS_DIR`. Downloads can be pinned to an exact
 SHA-256 via the engine API (`nupm.engine.install(..., sha256=...)`).
-
-For a full command reference see [COMMANDS.md](COMMANDS.md); for CI setup and
-parallel self-hosted runners see [docs/CI.md](docs/CI.md).
 
 **Install anything from a URL** using the same engine — no recipe required:
 
@@ -466,246 +451,6 @@ and prints a warning — only use it on a trusted network.
 
 `nupm i python 3.14.0` also checks the Windows `py` launcher (`py -3.14`) before
 downloading, so versions above 3.13 installed via `py` are recognised.
-
-### Installing external tools with a version
-
-External tools are installed through NUPM's onboarding engine, and a version can
-be given as a second argument or with `@`:
-
-```bash
-nupm i python 3.13.2          # pinned Python (winget --version on Windows)
-nupm i python@3.13.2          # same thing
-nupm i uv 0.5.0               # pinned uv
-nupm i --global python 3.13.2 # machine-wide (needs elevation)
-```
-
-Without a version, an already-satisfied tool is reported as installed; with a
-version, NUPM plans the exact upgrade/downgrade. Manual-only tools (for example
-`cargo` on Windows) print the command to run yourself.
-
-### Example: installing `uv`
-
-`uv` is an external Python tool, not a package in the bundled offline registry,
-so NUPM installs it via onboarding, a profile, or a backend. Pick one route:
-
-**1. Onboarding (works on a fresh PC, asks before installing)**
-
-```bash
-nupm setup --only uv --with-optional            # scan, show the plan, approve
-nupm setup --only uv --with-optional --yes      # non-interactive / scripts
-nupm setup --only uv --with-optional --global   # machine-wide (needs elevation)
-```
-
-Example plan (dry run, nothing changed):
-
-```
-+─ System scan  (user) ─────────────────────────+
-|   x uv  missing                               |
-+───────────────────────────────────────────────+
-
- -- Proposed actions  (1) --
-  * install uv  winget install --id astral-sh.uv ... --scope user
-```
-
-**2. Developer profile (installs `uv` alongside python, rust, go, cmake, …)**
-
-```bash
-nupm i --dev                 # add the dev profile to the manifest and install it
-nupm i --dev --estimate      # preview packages, sizes and download ETA first
-```
-
-**3. Delegate to a package manager you already have**
-
-```bash
-nupm i uv --via pip          # pip install uv, recorded in the software ledger
-nupm i requests --via uv     # once uv exists, use it as NUPM's Python backend
-```
-
-Afterwards `nupm toolchain detect` lists it and `nupm software list` records its
-version and path. To pin it into a project manifest as a normal dependency,
-register your own source with `nupm register-local` / `nupm register-cloud`
-first — the bundled offline registry intentionally ships only NUPM sample
-packages.
-
-### Local file & cloud source tracking (live sync)
-
-| Command | Purpose |
-|---------|---------|
-| `nupm register-local <name> <path>` | Register a local file/directory as a watched source |
-| `nupm register-cloud <name> <url>` | Register a cloud URL as a watched source |
-| `nupm register list` | List all registered sources + projects using them |
-| `nupm register sync` | Re-install changed sources into **every** project that uses them |
-| `nupm register remove <name>` | Drop a registered source |
-
-Register once, then `nupm add <name>` depends on it. When the source changes, `nupm install` picks it up automatically, and `nupm register sync` propagates the change to all projects.
-
-### External package managers (unified facade)
-
-NUPM can drive the package managers you already use. Every operation is
-recorded in the software ledger, and `--via` never uses a shell:
-
-```bash
-nupm i requests --via pip                 # or uv, cargo, go, apt
-nupm remove requests --via pip
-nupm list --via cargo
-nupm search numpy --via pip --dry-run
-```
-
-`apt` requires explicit `--yes` and is never automated. See `docs/SOFTWARE.md`.
-
-### Task trust
-
-Declared or auto-detected build/run/test/lint commands execute with `shell=True`
-(like `npm run`). NUPM asks once per command and remembers the decision:
-
-```bash
-nupm t                                    # first use prompts
-nupm task allow "python -m pytest -q"     # remember an approval
-nupm task trust                           # show policy + counts
-NOVIUM_TASK_POLICY=always nupm t          # opt in for automation
-NOVIUM_TASK_POLICY=never nupm t           # deny all tasks
-```
-
-Trust data lives in `.novium/task-trust.json` and is keyed by a SHA-256 of the
-command. In non-interactive contexts tasks are denied unless `--yes` or an
-`always` policy is set.
-
-### Plugins & scaffolding
-
-```bash
-nupm plugin list                       # discover installed plugins
-nupm plugin enable <name>              # third-party commands/hooks
-nupm new list                          # built-in templates
-nupm new python my-app                 # scaffold a project
-```
-
-Workspace members resolve to each other locally during install; use
-`nupm workspace link` to inspect the local links. See `docs/SOFTWARE.md`.
-
-A composite GitHub Action is available at `.github/actions/setup-nupm` and
-portable Linux/macOS artifacts are built by `scripts/build_linux_packages.py`.
-
-### One-off execution
-
-| Command | Purpose |
-|---------|---------|
-| `nupm x <spec> [args...]` | Run a package **without** touching `novium.json` or the lockfile |
-
-Resolves + fetches into a temp directory, runs its entrypoint, leaves your project untouched.
-
-### Maintenance
-
-| Command | Purpose |
-|---------|---------|
-| `nupm prune [--dry-run] [--yes] [--json]` | Remove packages not required by `novium.json` |
-| `nupm config [get\|set\|list] <key> [value]` | Manage configuration values |
-| `nupm export [--out FILE] [--dry-run] [--json]` | Export manifest + lockfile + locked packages to a tarball |
-| `nupm import <archive> [--dry-run] [--json]` | Restore a project export tarball + run install |
-| `nupm cache [list\|clean\|verify\|objects\|gc\|du\|share\|export\|import]` | Manage the global package cache (`du` = disk usage, `share` = project bundle) |
-| `nupm clean [--all] [--software NAME]` | Remove project `.novium/` artifacts |
-
-### Git cooperation
-
-| Command | Purpose |
-|---------|---------|
-| `nupm git ignore [--path DIR]` | Append Novium entries (`.novium/`, `vendor/`, `dist/`, `*.nupkg`) to `.gitignore` |
-| `nupm git status [--path DIR]` | Show tracked/ignored/untracked status of Novium files |
-| `nupm git init [--path DIR]` | `git init`, add `.gitignore`, commit `novium.json` |
-
-### Inspect
-
-| Command | Purpose |
-|---------|---------|
-| `nupm list [--kind K] [--json]` | List locked packages |
-| `nupm tree` | Display dependency tree |
-| `nupm why <pkg>` | Explain why a package is present |
-| `nupm why-not <name>@<version>` | Explain whether a version is installable under the current constraints |
-| `nupm info <pkg> [--registry URL]` | Show package details (cache/lockfile, or registry lookup) |
-| `nupm outdated [--workspace] [--json] [--digest]` | Show newer versions matching each requirement; `--digest` prints grouped upgrade commands |
-| `nupm verify` | Verify installed packages vs. lockfile checksums |
-
-### Registry & publishing
-
-| Command | Purpose |
-|---------|---------|
-| `nupm pack [path]` | Pack directory into `.nupkg` archive |
-| `nupm publish [path]` | Publish to a local registry |
-| `nupm serve [--dir DIR] [--port PORT]` | Start local HTTP package registry |
-| `nupm index {pypi\|crates} <name>` | Query an upstream ecosystem index |
-
-A small registry is bundled in `registry/`, so NUPM works offline out of the box.
-Point any registry-aware command at the directory (or its `registry.json`):
-
-```bash
-nupm --registry registry search
-nupm --registry registry info hello-novium
-nupm --registry registry install novium-std-math
-```
-
-It contains `hello-novium` (two versions), `novium-std-math` (with a transitive
-dependency), a header-only `cabi` sample and a `python` helper. See
-`registry/README.md`; regenerate it with `python scripts/gen_registry.py`.
-Relative package URLs in a custom index resolve against the index location.
-
-> **NUPM does not automatically search the internet.** By default it resolves
-> packages only from the local cache and the registry you point it at
-> (`--registry URL`, `NOVIUM_REGISTRY`, or the bundled `registry/`). `nupm
-> search` and `nupm install` will *not* scan the web for a package — if nothing
-> is found you get a "not found" error, not a silent download.
->
-> To fetch from the internet you must opt in explicitly:
-> - `nupm --registry https://example.com/registry.json search <pkg>`
-> - `nupm install --registry https://example.com/registry.json <pkg>`
-> - `nupm i --from-url https://example.com/tool.zip --name tool --exe bin/tool.exe`
->
-> For installing Python/Runtimes directly (downloading from a vendor URL), use
-> `nupm i python@3.13.17` (or `nupm i python 3.13.17`) — the `@version` form
-> triggers a direct toolchain download rather than a registry lookup.
-
-### Supply chain
-
-| Command | Purpose |
-|---------|---------|
-| `nupm sbom [--format cyclonedx\|spdx] [--workspace] [--diff A B]` | Emit a CycloneDX/SPDX SBOM from the lockfile |
-| `nupm licenses [--allow A,B] [--deny X,Y] [--strict]` | License inventory + policy gate |
-| `nupm audit [--advisories FILE] [--no-vuln] [--json]` | Manifest/lockfile audit + offline OSV-style vulnerability scan |
-| `nupm keygen [--out DIR]` | Generate Ed25519 signing keypair |
-| `nupm sign-index [--key FILE]` | Sign a local `registry.json` |
-| `nupm trust [list\|add\|remove\|rotate]` | Manage pinned publisher keys (TOFU) |
-
-### Meta
-
-| Command | Purpose |
-|---------|---------|
-| `nupm self-update [--check]` / `up-self` | Check versions; reinstalling the local checkout requires `NOVIUM_SELF_UPDATE_LOCAL=1` |
-| `nupm completion <bash\|zsh\|powershell>` | Print a shell completion script |
-| `nupm shell init <powershell\|pwsh\|bash\|zsh>` | Print/install shim overrides + `NOVIUM_*` `$env:` setup |
-| `nupm shell prompt [--theme plain\|compact\|color\|minimal]` | Compact one-line status for shell prompts |
-| `nupm quickstart` | Friendly first-run check |
-| `nupm explain [command] [--json]` | Policy, audit history and tool context (or deep-dive a failed command) |
-| `nupm doctor [--registry URL] [--repair] [--fix]` | Diagnostics; `--fix` applies safe repairs in one shot |
-| `nupm manifest [--path DIR] [--json]` | Validate/print the project manifest |
-| `nupm lock <verify\|hash\|show>` | Deterministic lockfile utilities |
-| `nupm env <create\|show\|activate\|clean\|run>` | Isolated environment management |
-| `nupm vendor [--out DIR] [--dry-run] [--offline] [--json]` | Materialize locked tree into `./vendor` |
-| `nupm fetch \| download <url>... [--from FILE] [--background]` | Parallel checksum-verified downloader; manifest lines are `url [dest] [sha256]` |
-| `nupm stress [--tier quick\|standard\|ruthless\|apocalypse]` | Run the Universal Stress Framework |
-| `nupm ci \| check` | One-shot gate: sync→build→test→harden→lock→audit→sbom |
-| `nupm job <list\|status\|cancel>` | Background job management |
-| `nupm fix [--yes]` | Diagnose & auto-repair common project issues |
-| `nupm rollback [--yes]` | Revert to previous install snapshot |
-| `nupm bundle <create\|list\|install\|remove>` | Named package bundles |
-| `nupm joke` | Print a package-manager-themed joke |
-
-### Workspace & live-source automation
-
-| Command | Purpose |
-|---------|---------|
-| `nupm workspace install [--members A,B] [--frozen] [--offline]` | Resolve/install every workspace member (or a subset) in one pass |
-| `nupm register watch [--interval N]` | Poll registered sources and auto-propagate changes (Ctrl-C to stop) |
-| `python scripts/gen_c_abi.py [--check]` | Regenerate / verify the Python C-ABI codes from `novium_pkg_abi.h` |
-
-The `nupm novium` family CLI also accepts `outdated`, `ci` and `check` as per-member actions.
 
 ---
 
