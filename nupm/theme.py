@@ -34,9 +34,6 @@ def unicode_ok() -> bool:
     session whose Python was started with a cp1252 stdout would raise
     UnicodeEncodeError the moment a ``✻`` is printed.
     """
-    # Never use box-drawing when output is captured/piped (tests, CI, scripts).
-    if not sys.stdout.isatty():
-        return False
     encoding = (getattr(sys.stdout, "encoding", "") or "").lower().replace("-", "").replace("_", "")
     if "utf8" in encoding or "utf" in encoding:
         return True

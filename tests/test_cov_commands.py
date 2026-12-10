@@ -3413,7 +3413,7 @@ class TestResidualBranches(_Base):
 
     def test_bundle_datetime_failure_and_confirm_yes(self):
         with mock.patch("datetime.datetime") as dt:
-            dt.nom.side_effect = OSError("no clock")
+            dt.now.side_effect = OSError("no clock")
             rc = self._call(commands.cmd_bundle, path=str(self.td),
                             action="create", name="b", specs=["curl"],
                             force=False)
