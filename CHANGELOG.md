@@ -875,7 +875,7 @@ First unified release covering the entire Novium software stack.
   aliases `build`, `run`, `test`, `install`-family, `self-update`/`up-self`.
 - `nupm r -- <args>` forwards arguments to the application.
 - Manifest-driven execution: `ecosystem.nupm.build` / `ecosystem.nupm.run`
-  (fallback: CMake / Cargo / Go / Python / `.nvm` auto-detection).
+  (fallback: CMake / Cargo / Go / Python / `.nom` auto-detection).
 
 ### Added — Self-syncing builds
 - `nupm/smart.py`: dependency auto-sync before every `b`/`r` using lockfile

@@ -968,7 +968,7 @@ def test_handler_install_all_source_paths_and_post_install(tmp_path, module_name
 
     if handler.kind == "lang":
         pkg = tmp_path / ".novium" / "packages" / node.name / node.version
-        (pkg / "mod.nvm").write_text("", encoding="utf-8")
+        (pkg / "mod.nom").write_text("", encoding="utf-8")
     if handler.kind == "model":
         pkg = tmp_path / ".novium" / "models" / node.name / node.version
         (pkg / "weights.gguf").write_text("", encoding="utf-8")

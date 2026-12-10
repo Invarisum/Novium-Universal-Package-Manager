@@ -47,7 +47,7 @@ _LANG_FILES: dict[str, str] = {
   "license": "MIT"
 }
 """,
-    "hello.nvm": """\
+    "hello.nom": """\
 # {project_name} {version}
 print("Hello from {project_name}!")
 """,
@@ -58,7 +58,7 @@ A Novium language project built for the 2024 edition.
 
 ## Run
 
-    novium run hello.nvm
+    novium run hello.nom
 
 Scaffolded by NUPM in {year}.
 """,
@@ -252,7 +252,7 @@ Members are declared in `novium.workspace.json`; each member carries its own
 TEMPLATES: dict[str, TemplateInfo] = {
     "lang": TemplateInfo(
         name="lang",
-        description="Novium .nvm language project (edition 2024).",
+        description="Novium .nom language project (edition 2024).",
         files=_LANG_FILES,
     ),
     "python": TemplateInfo(

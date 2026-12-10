@@ -918,8 +918,8 @@ def test_detect_run_plan_system_detection(tmp_path):
         ("go.mod", "go"),
         ("pyproject.toml", "python"),
         ("setup.py", "python"),
-        ("app.nvm", "novium-lang"),
-        ("app.nvi", "novium-lang"),
+        ("app.nom", "novium-lang"),
+        ("app.nom", "novium-lang"),
     ]
     for filename, expected in cases:
         marker = tmp_path / filename

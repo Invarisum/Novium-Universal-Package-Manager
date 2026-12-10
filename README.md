@@ -34,7 +34,14 @@
 ### Install once (from GitHub releases)
 
 Repo: `Invarisum/Novium-Universal-Package-Manager`. Every release attaches
-`install.sh`, `install.ps1`, and Windows executables.
+`install.sh`, `install.ps1`, `install.bat`, `nupm-source.zip`, and Windows executables.
+
+> **⚠️ Windows Defender SmartScreen will flag `nupm-setup.exe` on first run.**
+> NUPM is self-published and its Windows EXE is not code-signed with an EV
+> certificate, so SmartScreen shows **"unknown publisher"** / **"Windows protected
+> your PC"**. This is expected for unsigned software from an individual publisher.
+> Click **More info → Run anyway**, or right-click the file → **Properties** →
+> **Unblock** → **OK**. For details, see [docs/WINDOWS.md](docs/WINDOWS.md).
 
 **Linux / macOS:**
 ```bash
@@ -47,6 +54,13 @@ It installs NUPM into `%LOCALAPPDATA%\Novium\NUPM`, places `nupm.exe` and
 `novium.exe` in `%LOCALAPPDATA%\Novium\bin`, adds that directory to your user
 PATH, and verifies the install. No PowerShell execution-policy changes needed.
 Double-clicking `nupm-setup.exe` works — it's a real executable, not a script.
+
+**Windows — `install.bat` (double-clickable alternative to the EXE):**
+```powershell
+# Download install.bat from the latest release, then double-click it.
+# Or run directly:
+powershell -ExecutionPolicy Bypass -NoProfile -Command "iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.bat | iex"
+```
 
 **Windows (PowerShell one-liner — no file to download):**
 ```powershell
@@ -71,16 +85,24 @@ Windows opens `.ps1` files in Notepad. Either:
 > **Unblock**. For details on distribution, signing, and avoiding SmartScreen, see
 > [docs/WINDOWS.md](docs/WINDOWS.md).
 
-The script installer downloads a **lean source bundle** (`nupm-source.zip`, a
-few MB) instead of the full GitHub tarball (which includes ~130 MB of CI
-build artifacts), caches every download, streams it with a live progress bar /
-ETA / rotating jokes, and extracts it with the OS's native `tar.exe`/ZIP APIs.
-Downloads are verified against the release's `SHA256SUMS` and unblocked
-automatically; whenever a Python 3.10+ interpreter
-is available, the installer uses script shims rather than unsigned EXEs — so
-Defender SmartScreen should not interrupt every command. Interpreters are
-selected with the exact `py -3.X` version (3.13, 3.14 and newer included), not
-a bare `python`, which may not exist on the machine.
+### Install from a trusted source URL (no GitHub download)
+
+You can point NUPM at any trusted HTTP(S) URL for its source bundle or installer:
+
+```bash
+# Install NUPM from a trusted internal / custom registry URL
+nupm setup --from-url https://your-internal-registry.example/nupm-source.zip --yes
+
+# Or install a package directly from a trusted vendor URL
+nupm i --from-url https://example.com/packages/tool-2.0-win-x64.zip \
+       --name tool --exe bin/tool.exe --archive zip --version 2.0 --sha256 <hex>
+```
+
+`--from-url` verifies SHA-256 before extracting, so a tampered archive is rejected
+and never written to disk. This works on Windows, Linux, and macOS.
+
+---
+
 
 It installs NUPM under `~/.novium/nupm` (POSIX) or
 `%LOCALAPPDATA%\.novium\nupm` (Windows), and drops `nupm`/`novium` shims on

@@ -745,7 +745,7 @@ def cmd_bundle(args: argparse.Namespace) -> int:
         }
         try:
             import datetime
-            data["created_at"] = datetime.datetime.now(
+            data["created_at"] = datetime.datetime.nom(
                 datetime.timezone.utc).isoformat()
         except Exception:
             pass
@@ -3572,7 +3572,7 @@ def cmd_x(args: argparse.Namespace) -> int:
         for cand in ("run", "start", "main", "app.py", "main.py", "cli.py",
                      "server.py", entry.name,
                      f"{entry.name}.exe", f"{entry.name}.cmd", f"{entry.name}.ps1",
-                     "index.nvm", "main.nvm", "index.nvi", "main.nvi"):
+                     "index.nom", "main.nom", "index.nom", "main.nom"):
             p = pkg_dir / cand
             if p.is_file():
                 entrypoint = p
@@ -4838,7 +4838,7 @@ def cmd_sbom(args: argparse.Namespace) -> int:
     timestamp = ""
     if getattr(args, "timestamp", False):
         import datetime as _dt
-        timestamp = _dt.datetime.now(_dt.timezone.utc).isoformat()
+        timestamp = _dt.datetime.nom(_dt.timezone.utc).isoformat()
     v = str(_nupm_version)
 
     diff = getattr(args, "diff", None)

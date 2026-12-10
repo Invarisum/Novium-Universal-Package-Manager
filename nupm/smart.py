@@ -263,7 +263,7 @@ def detect_run_plan(project_dir: Path) -> dict[str, Any]:
             plan["system"] = "go"
         elif (project_dir / "pyproject.toml").is_file() or (project_dir / "setup.py").is_file():
             plan["system"] = "python"
-        elif list(project_dir.glob("*.nvm")) or list(project_dir.glob("*.nvi")):
+        elif list(project_dir.glob("*.nom")) or list(project_dir.glob("*.nom")):
             plan["system"] = "novium-lang"
     # Zero-config tasks: conventional commands from ecosystem files. Explicit
     # manifest commands (above) always win.

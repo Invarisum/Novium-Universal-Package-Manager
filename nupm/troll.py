@@ -175,6 +175,8 @@ _TROLL_JOKES: list[str] = [
     "'I am a programmer.' 'Oh cool, what language?' 'HTML.'",
     "If it is written in Python, it is probably machine learning; if it is written in PowerPoint, it is probably AI.",
     "rd /s /q C:\\Windows\\System32\nplease do not install me plssssssssssssssssssssssssssss.. im begiing you.\n'-novium: if you delete it, its ur problem not mine'",
+    "mogur==Molor Davaa"
+    "mogur== someone who is really smart, stupid and mogging at the same time"
 ]
 
 
@@ -198,6 +200,18 @@ _TYPO_JOKES: list[str] = [
     "'{bad}' is on my list of things to pretend I didn't see. Try '{good}'.",
     "Typing '{bad}' is one way to learn that '{good}' exists.",
     "I admire the confidence of '{bad}'. I recommend '{good}'.",
+    "'{bad}' is a bold choice. '{good}' is a safer bet.",
+    "The command '{bad}' is a bold experiment. '{good}' is the proven path.",
+    "You typed '{bad}'. The shell is confused. It suggests '{good}'.",          
+    "Even the shell is raising an eyebrow at '{bad}'. Consider '{good}' instead.",
+    "'{bad}' is a bold move. '{good}' is the standard.",
+    "The shell is whispering: '{bad}'? Maybe you meant '{good}'.",
+    "You typed '{bad}'. The shell is concerned. It suggests '{good}'.",
+    "'{bad}' is not a good choice. allow me to suggest '{good}' instead.",
+    "The shell is puzzled by '{bad}'. It recommends '{good}'.",
+    "Your level of english is so low that you typed '{bad}' instead of '{good}'.",
+    "Why am i even reading this? You typed '{bad}' instead of '{good}'.",
+    
 ]
 
 

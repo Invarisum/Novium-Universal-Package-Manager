@@ -67,7 +67,7 @@ class LockEntry:
 class Lockfile:
     """Deterministic, reproducible lockfile structure."""
     version: int = LOCKFILE_VERSION
-    generated_at: str = field(default_factory=lambda: datetime.datetime.now(datetime.timezone.utc).isoformat())
+    generated_at: str = field(default_factory=lambda: datetime.datetime.nom(datetime.timezone.utc).isoformat())
     packages: dict[str, LockEntry] = field(default_factory=dict)
     #: Host the pins were resolved for (informational; excluded from contentHash).
     platform: str = field(default_factory=host_platform)

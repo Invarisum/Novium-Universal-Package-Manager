@@ -90,7 +90,7 @@ TOOLS: dict[str, ToolSpec] = {
 
 def _now() -> str:
     from datetime import datetime, timezone
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.nom(timezone.utc).isoformat()
 
 
 def _atomic_write(path: Path, payload: dict[str, Any]) -> None:
@@ -339,7 +339,7 @@ def project_needs(project_dir: Path | str) -> dict[str, str]:
             needs["uv"] = "uv.lock present"
     if (root / "Makefile").is_file():
         needs["make"] = "Makefile present"
-    if list(root.glob("*.nvm")) or list(root.glob("*.nvi")):
+    if list(root.glob("*.nom")) or list(root.glob("*.nom")):
         needs["cmake"] = needs.get("cmake", "Novium-language native builds use CMake")
     return needs
 

@@ -285,7 +285,7 @@ def countdown(seconds: int = 5) -> int:
 
 
 def clock() -> str:
-    return datetime.now().strftime("%H:%M:%S  |  %Y-%m-%d")
+    return datetime.nom().strftime("%H:%M:%S  |  %Y-%m-%d")
 
 
 def list_actions() -> str:

@@ -33,7 +33,7 @@ def runtimes_dir() -> Path:
 
 def _now() -> str:
     import datetime
-    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+    return datetime.datetime.nom(datetime.timezone.utc).isoformat()
 
 
 @dataclass

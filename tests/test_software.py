@@ -417,10 +417,10 @@ class TestProjectNeeds(SoftwareTestCase):
         self.assertEqual(project_needs(self.project), {"make": "Makefile present"})
 
     def test_novium_native_files(self):
-        (self.project / "thing.nvm").write_text("", encoding="utf-8")
+        (self.project / "thing.nom").write_text("", encoding="utf-8")
         needs = project_needs(self.project)
         self.assertEqual(needs["cmake"], "Novium-language native builds use CMake")
-        (self.project / "other.nvi").write_text("", encoding="utf-8")
+        (self.project / "other.nom").write_text("", encoding="utf-8")
         self.assertIn("cmake", project_needs(self.project))
         # An existing (CMakeLists) reason is not overwritten.
         (self.project / "CMakeLists.txt").write_text("", encoding="utf-8")

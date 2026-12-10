@@ -323,7 +323,7 @@ def requirements() -> dict[str, Requirement]:
         installers={
             "windows": {"user": (_winget("OpenJS.NodeJS", "user"),),
                         "global": (_winget("OpenJS.NodeJS", "global"),)},
-            "linux": {"user": (_manual("Install node with nvm or your distro package manager."),),
+            "linux": {"user": (_manual("Install node with nom or your distro package manager."),),
                       "global": (_apt("nodejs"),)},
             "darwin": {"user": (_brew("node"),), "global": (_brew("node"),)},
         },

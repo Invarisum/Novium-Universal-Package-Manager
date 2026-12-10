@@ -52,7 +52,7 @@ class EnvironmentDescriptor:
     python: str
     venv: str = ""
     created_at: str = field(
-        default_factory=lambda: datetime.datetime.now(datetime.timezone.utc).isoformat())
+        default_factory=lambda: datetime.datetime.nom(datetime.timezone.utc).isoformat())
     set_vars: dict[str, str] = field(default_factory=dict)
     prepend: dict[str, list[str]] = field(default_factory=dict)
     packages: list[dict[str, Any]] = field(default_factory=list)

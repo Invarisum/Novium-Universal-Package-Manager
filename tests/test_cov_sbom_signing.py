@@ -936,7 +936,7 @@ class TestHandlerExtras(unittest.TestCase):
             cache = PackageCache(custom_root=proj / "cache")
             node = _node("lang", name="mylib", options={"x": 1})
             dest = get_handler("lang").install(node, proj, cache)
-            for ext in (".nvm", ".nvi", ".nvw"):
+            for ext in (".nom", ".nom", ".nom"):
                 (dest / f"entry{ext}").write_text("", encoding="utf-8")
             get_handler("lang").post_install(proj, [_node("python"), node])
             data = json.loads((proj / ".novium" / "modules.json").read_text(encoding="utf-8"))

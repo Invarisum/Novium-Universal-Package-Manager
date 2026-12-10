@@ -1,7 +1,7 @@
 """Novium Universal Package Manager (NUPM).
 
 A unified, multi-domain package manager engineered for the entire Novium software stack:
-- Novium Programming Language (.nvm, .nvi, .nvw)
+- Novium Programming Language (.nom, .nom, .nom)
 - Native C/C++ ABI libraries & headers (Runtime, Emulator, AI Compiler)
 - AI Model checkpoints & weights (GGUF, Safetensors, ONNX, Llama.cpp)
 - RAG datasets & vector store indexes (Embeddings, FAISS/HNSW, Tokenizers)
