@@ -10,6 +10,26 @@ NUPM for Windows without spending money on code-signing certificates.
 
 ---
 
+## ⚠️ Important: `.ps1` files do not run when double-clicked
+
+On Windows, double-clicking `install.ps1` **opens it in Notepad** — it does not
+run it. Never tell users to "download and run `install.ps1`" by double-clicking.
+
+Use one of these instead:
+
+| Method | Command / Action |
+|--------|-----------------|
+| **One-liner (best)** | `iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.ps1 \| iex` |
+| **Run downloaded .ps1** | Right-click `install.ps1` → **Run with PowerShell** |
+| **PowerShell terminal** | `powershell -ExecutionPolicy Bypass -File install.ps1` |
+| **Double-click EXE** | Download `nupm-setup.exe` and double-click it |
+
+If you're distributing NUPM to Windows users, **lead with `nupm-setup.exe`** or
+the `iwr ... \| iex` one-liner. Never link directly to `install.ps1` and expect
+users to double-click it.
+
+---
+
 ## 1. Ship source-first, not EXE-first (recommended)
 
 The single most effective way to avoid SmartScreen is to **not make a raw

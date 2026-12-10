@@ -46,12 +46,20 @@ curl -fsSL https://github.com/Invarisum/Novium-Universal-Package-Manager/release
 It installs NUPM into `%LOCALAPPDATA%\Novium\NUPM`, places `nupm.exe` and
 `novium.exe` in `%LOCALAPPDATA%\Novium\bin`, adds that directory to your user
 PATH, and verifies the install. No PowerShell execution-policy changes needed.
+Double-clicking `nupm-setup.exe` works — it's a real executable, not a script.
 
-**Windows (PowerShell script alternative):**
+**Windows (PowerShell one-liner — no file to download):**
 ```powershell
 iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.ps1 | iex
 # the installer asks once to scan/install missing tools; add -Yes to approve, -Global for all users
 ```
+
+If you downloaded `install.ps1` instead of piping it, **do not double-click it** —
+Windows opens `.ps1` files in Notepad. Either:
+- Right-click `install.ps1` → **Run with PowerShell**, or
+- Open PowerShell and run: `powershell -ExecutionPolicy Bypass -File install.ps1`, or
+- Just use the one-liner above and skip downloading the file entirely.
+
 > If PowerShell's execution policy blocks the script, run this first:
 > ```powershell
 > Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
