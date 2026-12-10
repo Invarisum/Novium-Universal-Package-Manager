@@ -39,7 +39,7 @@ def unicode_ok() -> bool:
         return True
     # Non-UTF-8 encoding: on Windows, box-drawing only works on interactive
     # terminals where we can reconfigure to UTF-8.
-    if sys.platform == "win32":
+    if sys.platform == "win32" and encoding:
         if not sys.stdout.isatty():
             return False
         try:
