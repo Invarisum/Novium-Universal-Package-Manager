@@ -181,7 +181,7 @@ def _record(project_dir: Path, command: str, decision: str) -> None:
     if not any(e.get("hash") == digest for e in data[decision]):
         entry: dict[str, Any] = {"hash": digest, "command": str(command)}
         if decision == "allow":
-            entry["approved_at"] = datetime.nom(timezone.utc).isoformat(timespec="seconds")
+            entry["approved_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         data[decision].append(entry)
     save_trust(project_dir, data)
 

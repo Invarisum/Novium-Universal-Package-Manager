@@ -47,7 +47,7 @@ def registrations_path() -> Path:
 
 
 def _now() -> str:
-    return datetime.datetime.nom(datetime.timezone.utc).isoformat()
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
 
 @dataclass

@@ -90,7 +90,7 @@ TOOLS: dict[str, ToolSpec] = {
 
 def _now() -> str:
     from datetime import datetime, timezone
-    return datetime.nom(timezone.utc).isoformat()
+    return datetime.now(timezone.utc).isoformat()
 
 
 def _atomic_write(path: Path, payload: dict[str, Any]) -> None:

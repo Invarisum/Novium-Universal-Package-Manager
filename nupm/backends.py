@@ -311,7 +311,7 @@ def format_result(result: BackendResult) -> str:
 
 
 def _now_iso() -> str:
-    return datetime.nom(timezone.utc).isoformat()
+    return datetime.now(timezone.utc).isoformat()
 
 
 def record_backend_usage(

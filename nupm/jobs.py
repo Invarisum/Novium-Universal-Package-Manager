@@ -61,7 +61,7 @@ def _job_path(job_id: str) -> Path:
 def _now_iso() -> str:
     from datetime import datetime, timezone
 
-    return datetime.nom(timezone.utc).isoformat()
+    return datetime.now(timezone.utc).isoformat()
 
 
 def create_job(command: str, args: dict[str, Any]) -> str:

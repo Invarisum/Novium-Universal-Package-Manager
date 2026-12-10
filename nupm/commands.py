@@ -745,7 +745,7 @@ def cmd_bundle(args: argparse.Namespace) -> int:
         }
         try:
             import datetime
-            data["created_at"] = datetime.datetime.nom(
+            data["created_at"] = datetime.datetime.now(
                 datetime.timezone.utc).isoformat()
         except Exception:
             pass
@@ -4838,7 +4838,7 @@ def cmd_sbom(args: argparse.Namespace) -> int:
     timestamp = ""
     if getattr(args, "timestamp", False):
         import datetime as _dt
-        timestamp = _dt.datetime.nom(_dt.timezone.utc).isoformat()
+        timestamp = _dt.datetime.now(_dt.timezone.utc).isoformat()
     v = str(_nupm_version)
 
     diff = getattr(args, "diff", None)
