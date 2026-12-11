@@ -215,7 +215,7 @@ class Lockfile:
             if ":" not in name and base in seen and seen[base] != kind:
                 problems.append(
                     f"{base}: present as both '{seen[base]}' and '{kind}' "
-                    f"— kind-unaware tools will conflate them")
+                    f"- kind-unaware tools will conflate them")
             elif ":" not in name:
                 seen.setdefault(base, kind)
             try:
@@ -236,6 +236,6 @@ class Lockfile:
             problems.append("contentHash: absent (legacy lockfile — run `nupm i` to stamp)")
         elif actual != self.content_hash:
             problems.append(
-                f"contentHash: mismatch (stored {self.content_hash[:16]}…, "
-                f"recomputed {actual[:16]}…) — lockfile was edited or corrupted")
+                f"contentHash: mismatch (stored {self.content_hash[:16]}..., "
+                f"recomputed {actual[:16]}...) - lockfile was edited or corrupted")
         return problems

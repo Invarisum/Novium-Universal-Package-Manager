@@ -8,11 +8,24 @@ from __future__ import annotations
 
 import argparse
 import os
+import subprocess
 import sys
-from typing import NoReturn
+from pathlib import Path
+from typing import Any, NoReturn
 
 from . import __version__ as _pkg_version
-from . import fastmatch
+
+# fastmatch is only needed for typo correction / error handling; import lazily
+# so normal command execution doesn't pay for it.
+fastmatch: Any = None
+
+
+def _ensure_fastmatch() -> Any:
+    global fastmatch
+    if fastmatch is None:
+        from . import fastmatch as _fm
+        fastmatch = _fm
+    return fastmatch
 
 
 class _LazyModule:
@@ -188,7 +201,7 @@ def _interactive_picker() -> int:
         ("6", "advanced", "show every command (power users)"),
     ]
     for num, cmd, desc in items:
-        print(f"  {num}. {ux.bold(cmd)} — {desc}")
+        print(f"  {num}. {ux.bold(cmd)} - {desc}")
     print()
 
     if not _interactive():
@@ -274,18 +287,8 @@ def _maybe_start_daemon(command: str) -> None:
 
         if daemon.status().get("running"):
             return
-        import subprocess
-        import sys
-        from pathlib import Path
 
-        script = Path(__file__).resolve().parent / "daemon.py"
-        flags = 0
-        if sys.platform == "win32":
-            flags = (getattr(subprocess, "DETACHED_PROCESS", 0)
-                     | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
-        subprocess.Popen([sys.executable, str(script)],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         creationflags=flags, close_fds=True)
+        daemon.spawn_detached(daemon.spawn_argv())
     except Exception:
         pass  # performance optimisation only; never fail a command for it
 
@@ -417,7 +420,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     parser = _HighlightParser(
         prog="nupm",
         formatter_class=_ThemeHelpFormatter,
-        description="Novium Universal Package Manager (NUPM) — Unified package and asset manager for the Novium stack.",
+        description="Novium Universal Package Manager (NUPM) - Unified package and asset manager for the Novium stack.",
     )
     parser.add_argument("--registry", default="", help="Registry URL or local path override")
     parser.add_argument("--version", action="version", version=f"nupm {_pkg_version}")
@@ -755,6 +758,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_clean = subparsers.add_parser("clean", help="Clean project .novium directory and artifacts")
     p_clean.add_argument("--all", action="store_true", help="Remove all .novium caches, lockfiles, and link maps")
     p_clean.add_argument("--software", help="Operate on a workspace member (name or path)")
+    p_clean.add_argument("--dry-run", action="store_true", help="Report what would be cleaned without deleting")
     p_clean.set_defaults(func=cmd_clean)
 
     # info
@@ -1395,7 +1399,7 @@ def _suggest_command(mistyped: str, parser: argparse.ArgumentParser) -> str | No
     if not subparsers_actions:
         return None
     choices = list(subparsers_actions[0].choices.keys())
-    matches = fastmatch.closest(mistyped, choices, n=1, cutoff=0.5)
+    matches = _ensure_fastmatch().closest(mistyped, choices, n=1, cutoff=0.5)
     return matches[0] if matches else None
 
 
@@ -1545,7 +1549,7 @@ def _classify_error(
             opt for action in parser._actions for opt in getattr(action, "option_strings", [])
             if opt.startswith("-")
         ]
-        close = [item for item in fastmatch.closest(bad, options, n=2, cutoff=0.6)
+        close = [item for item in _ensure_fastmatch().closest(bad, options, n=2, cutoff=0.6)
                  if item != bad]
         notes = []
         if bad.startswith("-") and close:
@@ -1574,6 +1578,20 @@ def _classify_error(
     return (message, None, [], "nupm help all", _joke_for())
 
 
+def _find_fast_exe() -> Path | None:
+    """Find ``nupm-fast.exe`` next to the running executable.
+
+    The native fast client forwards argv to the persistent daemon over a
+    socket, keeping every command under ~50 ms since Python is already
+    loaded in the daemon process.
+    """
+    exe = Path(sys.executable).resolve()
+    for cand in (exe.with_name("nupm-fast.exe"), exe.parent / "nupm-fast.exe"):
+        if cand.is_file():
+            return cand
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     # Fast path: `--version` needs no handlers, so skip building the full
     # parser (and importing every command module) entirely.
@@ -1583,20 +1601,70 @@ def main(argv: list[str] | None = None) -> int:
         print(f"nupm {_pkg_version}")
         raise SystemExit(0)
 
+    # Internal flag: start the persistent daemon as a detached process.
+    # Used by daemon.spawn_argv() to spawn the daemon from a frozen EXE
+    # where ``sys.executable`` is nupm.exe (not python.exe), so we can't run
+    # ``daemon.py`` directly.
+    if fast_argv == ["_internal_daemon"]:
+        os.environ["NOVIUM_IN_DAEMON"] = "1"
+        from . import daemon
+        daemon.serve()
+        raise SystemExit(0)
+
     # No arguments at all → interactive picker (human only; agents use commands).
     if not fast_argv:
         return _interactive_picker()
+
+    # Numeric shortcut: `nupm 4` → `nupm doctor` (picker options 1-6).
+    if len(fast_argv) == 1 and fast_argv[0] in ("1", "2", "3", "4", "5", "6"):
+        _picker_map = {"1": "add", "2": "run", "3": "install", "4": "doctor",
+                       "5": "remove", "6": ("--advanced", "help")}
+        target = _picker_map[fast_argv[0]]
+        if isinstance(target, tuple):
+            return main(list(target))
+        return main([str(target)])
 
     # `--advanced` shows every command (same as `nupm help all`).
     show_all = "--advanced" in fast_argv
     if show_all:
         fast_argv = [a for a in fast_argv if a != "--advanced"]
+    if not fast_argv:
+        # `--advanced` with no command → show the full command reference.
+        return main(["help", "all"])
 
     global _PARSER_ERROR_HANDLED, _PARSER_ARGV, _PARSER_CORRECTION, _PARSER_JOKE
     _PARSER_ERROR_HANDLED = False
     _PARSER_ARGV = list(fast_argv)
     _PARSER_CORRECTION = None
     _PARSER_JOKE = ""
+
+    # --- Delegate to the persistent daemon via nupm-fast.exe ---------------
+    # The installed `nupm` shim already tries nupm-fast.exe first, so this
+    # only matters when nupm.exe is invoked directly. When a daemon state
+    # file exists, hand argv to the native client (which fails fast with
+    # exit 3 if the daemon is dead/wedged) and relay its result; the daemon
+    # keeps Python loaded so warm commands run in ~10-80 ms. No subprocess
+    # timeout here: the native client bounds connect/accept itself, and
+    # killing it mid-command would double-execute mutating commands.
+    # _maybe_start_daemon() (finally block below) starts the daemon after
+    # this process finishes, so the *next* invocation is fast.
+    if not os.environ.get("NOVIUM_IN_DAEMON"):
+        from . import daemon
+
+        if daemon.status().get("running"):
+            _fast_exe = _find_fast_exe()
+            if _fast_exe is not None:
+                try:
+                    _r = subprocess.run(
+                        [str(_fast_exe), *fast_argv],
+                        capture_output=True, text=True, check=False,
+                    )
+                    if _r.returncode != 3:  # 3 = daemon not available / fallback
+                        sys.stdout.write(_r.stdout)
+                        sys.stderr.write(_r.stderr)
+                        return _r.returncode
+                except (OSError, subprocess.SubprocessError):
+                    pass  # fall through to Python processing
 
     # Fast typo path: avoid building the full parser (which imports every
     # command module) when the first non-flag token isn't a command at all.
@@ -1614,7 +1682,7 @@ def main(argv: list[str] | None = None) -> int:
         suspect = token
         break
     if suspect and suspect not in _KNOWN_COMMANDS:
-        fast_matches = fastmatch.closest(suspect, _KNOWN_COMMANDS, n=1, cutoff=0.5)
+        fast_matches = _ensure_fastmatch().closest(suspect, _KNOWN_COMMANDS, n=1, cutoff=0.5)
         guess = fast_matches[0] if fast_matches else ""
         print(_render_error_line("nupm", f"unknown command '{suspect}'", suspect),
               file=sys.stderr)

@@ -3,14 +3,21 @@ from __future__ import annotations
 
 import contextlib
 import importlib
+import re
+from pathlib import Path
 from unittest import mock
 
 import nupm
 
 
+def _pyproject_version() -> str:
+    text = (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text(encoding="utf-8")
+    return re.search(r'(?m)^version\s*=\s*"([^"]+)"', text).group(1)  # type: ignore[union-attr]
+
+
 def test_source_version_reads_pyproject():
-    assert nupm._source_version() == "1.4.0rc16"
-    assert nupm.__version__ == "1.4.0rc16"
+    assert nupm._source_version() == _pyproject_version()
+    assert nupm.__version__ == _pyproject_version()
 
 
 def test_source_version_missing_file_returns_empty(tmp_path):
@@ -43,5 +50,5 @@ def test_metadata_fallback_when_no_local_version(tmp_path):
           mock.patch("importlib.metadata.version",
                      side_effect=PackageNotFoundError)):
         importlib.reload(nupm)
-        assert nupm.__version__ == "1.4.0rc16"
+        assert nupm.__version__ == nupm._FALLBACK_VERSION
     importlib.reload(nupm)

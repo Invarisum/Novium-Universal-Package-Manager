@@ -73,6 +73,7 @@ def test_handle_catches_system_exit(monkeypatch):
     payload += (1).to_bytes(4, "little") + b"x"
     left.sendall(payload)
     daemon.handle(right, "secret")
+    assert left.recv(1) == b"K"  # ack byte sent once the request is read
     assert int.from_bytes(left.recv(4), "little", signed=True) == 7
     left.close()
 
@@ -154,6 +155,7 @@ def test_handle_survives_command_error(monkeypatch):
     payload += (1).to_bytes(4, "little") + b"x"
     left.sendall(payload)
     daemon.handle(right, "secret")
+    assert left.recv(1) == b"K"
     header = left.recv(8)
     assert int.from_bytes(header[:4], "little", signed=True) == 1
     left.close()
@@ -180,6 +182,7 @@ def test_handle_runs_command_over_socket(monkeypatch):
 
     left.sendall(payload)
     daemon.handle(right, token)
+    assert left.recv(1) == b"K"
     header = left.recv(8)
     code = int.from_bytes(header[:4], "little", signed=True)
     size = int.from_bytes(header[4:], "little")

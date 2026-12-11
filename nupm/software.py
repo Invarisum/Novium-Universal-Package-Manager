@@ -246,10 +246,15 @@ def detect_tools(names: list[str] | None = None,
             _DETECT_CACHE[key] = (time.monotonic(), deepcopy(result))
             return result
     result = {}
-    for name in ordered:
-        info = detect_tool(name)
-        if info is not None:
-            result[name] = info
+    # Probes spawn `<tool> --version` subprocesses; run them concurrently
+    # so a cold detection costs roughly the slowest single probe instead
+    # of the sum of all of them (keeps `toolchain detect` well under 500 ms).
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=min(8, len(ordered) or 1)) as pool:
+        for name, info in zip(ordered, pool.map(detect_tool, ordered), strict=True):
+            if info is not None:
+                result[name] = info
     _DETECT_CACHE[key] = (time.monotonic(), deepcopy(result))
     _save_detection_cache(_detection_signature(ordered), result)
     return result

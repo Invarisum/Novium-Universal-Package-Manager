@@ -177,6 +177,13 @@ static int try_daemon(int argc, char** argv) {
 #endif
         return 3;
     }
+    // State files written by older builds may use \r\n; getline leaves the
+    // trailing \r on the token, which would fail the daemon's token check.
+    for (std::string* field : {&port_text, &token}) {
+        while (!field->empty() && (field->back() == '\r' || field->back() == '\n'
+                                   || field->back() == ' '))
+            field->pop_back();
+    }
     int port = std::atoi(port_text.c_str());
     int sock = static_cast<int>(socket(AF_INET, SOCK_STREAM, 0));
     if (sock < 0) {
@@ -186,18 +193,22 @@ static int try_daemon(int argc, char** argv) {
         return 3;
     }
     // A stale state file must never make every command hang for seconds.
+    // The daemon sends a 1-byte ack as soon as it has read the full
+    // request, so this short timeout only bounds connect/accept/ack;
+    // the response itself gets a long timeout below (first-call imports
+    // and installs legitimately take seconds).
 #ifdef _WIN32
-    DWORD socket_timeout = 500;  // ms
+    DWORD send_timeout = 2000;  // ms
+    DWORD recv_timeout = 2000;  // ms, until the ack byte arrives
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO,
-               reinterpret_cast<const char*>(&socket_timeout), sizeof(socket_timeout));
+               reinterpret_cast<const char*>(&recv_timeout), sizeof(recv_timeout));
     setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO,
-               reinterpret_cast<const char*>(&socket_timeout), sizeof(socket_timeout));
+               reinterpret_cast<const char*>(&send_timeout), sizeof(send_timeout));
 #else
-    struct timeval socket_timeout;
-    socket_timeout.tv_sec = 0;
-    socket_timeout.tv_usec = 500000;
-    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &socket_timeout, sizeof(socket_timeout));
-    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &socket_timeout, sizeof(socket_timeout));
+    struct timeval send_timeout = {2, 0};
+    struct timeval recv_timeout = {2, 0};
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &recv_timeout, sizeof(recv_timeout));
+    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &send_timeout, sizeof(send_timeout));
 #endif
     sockaddr_in address;
     std::memset(&address, 0, sizeof(address));
@@ -229,6 +240,30 @@ static int try_daemon(int argc, char** argv) {
 #endif
         return 3;
     }
+    // Wait for the daemon's ack byte (sent once the full request has been
+    // read). Failure here means a dead/wedged daemon: fall back fast.
+    char ack = 0;
+    if (recv(sock, &ack, 1, 0) != 1 || ack != 'K') {
+#ifdef _WIN32
+        closesocket(sock); WSACleanup();
+#else
+        close(sock);
+#endif
+        return 3;
+    }
+    // Request accepted: allow each response chunk generous time. This is
+    // a per-recv() timeout, so long-running commands that stream output
+    // progress are unaffected; only a truly wedged daemon hits it.
+#ifdef _WIN32
+    DWORD long_recv_timeout = 60000;  // ms per recv()
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO,
+               reinterpret_cast<const char*>(&long_recv_timeout),
+               sizeof(long_recv_timeout));
+#else
+    struct timeval long_recv_timeout = {60, 0};
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &long_recv_timeout,
+               sizeof(long_recv_timeout));
+#endif
     char header[8];
     if (!read_all(sock, header, 8)) return 3;
     uint32_t code = get32(header);
@@ -311,8 +346,13 @@ int main(int argc, char** argv) {
     if (suspect.empty()) return 3;
     for (const char* command : COMMANDS) {
         if (suspect == command) {
-            if (suspect != "daemon" && suspect != "help") return try_daemon(argc, argv);
-            return 3;
+            // `daemon` always runs in-process (it manages the server this
+            // client talks to). Plain `help` is served by the Python CLI;
+            // `help all` is a normal command and delegates like the rest.
+            if (suspect == "daemon") return 3;
+            if (suspect == "help" && !(argc >= 3 && std::strcmp(argv[2], "all") == 0))
+                return 3;
+            return try_daemon(argc, argv);
         }
     }
     std::string best;

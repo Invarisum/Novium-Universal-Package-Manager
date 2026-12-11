@@ -592,7 +592,7 @@ def cmd_repair(args: argparse.Namespace) -> int:
     except Exception as exc:  # pragma: no cover - defensive
         print(f"warning: could not materialize environment: {exc}",
               file=sys.stderr)
-    print("nupm repair: complete — environment refreshed.")
+    print("nupm repair: complete - environment refreshed.")
     return 0
 
 
@@ -889,7 +889,7 @@ def cmd_fix(args: argparse.Namespace) -> int:
                 fixes.append(f"profile package '{name}' ({prof}) missing from lockfile")
 
     if not fixes:
-        print("nupm fix: no issues found — project looks healthy.")
+        print("nupm fix: no issues found - project looks healthy.")
         return 0
 
     print(f"nupm fix: found {len(fixes)} issue(s) in {p_dir}:")
@@ -979,8 +979,10 @@ def cmd_rollback(args: argparse.Namespace) -> int:
         print("  [rollback] restored novium.json from snapshot.")
 
     # Re-install to match the restored state
+    flags = _install_flags(args)
+    flags.pop("from_file", None)
     rc = execute_install(p_dir, registry_url=args.registry or "",
-                         **_install_flags(args))
+                         **flags)
     if rc == 0:
         print("nupm rollback: reinstalled to match restored snapshot.")
         return 0
@@ -2186,7 +2188,7 @@ def cmd_cache(args: argparse.Namespace) -> int:
 
 def _outdated_rows(p_dir: Path, registry_url: str) -> list[str]:
     """Rows describing which requirements could upgrade, for one project."""
-    from .manifest import VersionConstraint
+    from .manifest import SemVer, VersionConstraint
 
     manifest = NoviumManifest.load(p_dir)
     cache = PackageCache()
@@ -2366,11 +2368,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     import json as _json
     import shutil as _shutil
 
-    from . import theme, ux
+    from . import onboard, theme, ux
     from .cache import PackageCache
     from .registry import PackageRegistry
     from .workspace import WorkspaceManager
-    from . import onboard
 
     json_out = bool(getattr(args, "json", False))
     results: dict[str, Any] = {
@@ -2396,10 +2397,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     cache = PackageCache()
     results["cache_root"] = str(cache.root)
     results["cache_exists"] = cache.root.is_dir()
-    results["cached_packages"] = len(cache.list_packages())
+    cached_packages = cache.list_packages()
+    results["cached_packages"] = len(cached_packages)
     if not json_out:
         print(f"cache root: {cache.root} ({'exists' if cache.root.is_dir() else 'MISSING'})")
-        print(f"packages: {len(cache.list_packages())} cached")
+        print(f"packages: {len(cached_packages)} cached")
 
     reg_url = args.registry or os.environ.get("NOVIUM_REGISTRY", "") or "(none configured)"
     results["registry"] = reg_url
@@ -2420,15 +2422,23 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                 print(f"  UNREACHABLE: {exc}")
             return 1
 
-    from . import onboard
-
     for tool in ("cmake", "ninja", "go", "cargo", "node"):
         found = _shutil.which(tool)
         results["tools"][tool] = found or None
         if not json_out:
             print(f"  tool {tool}: {found or 'NOT ON PATH'}")
 
-    python = onboard.detect(onboard.requirements()["python"])
+    # Python detection and the PowerShell policy probe both spawn
+    # subprocesses; run them concurrently so doctor stays fast on
+    # Windows (each spawn is 100-400 ms there).
+    from concurrent.futures import ThreadPoolExecutor
+
+    _reqs = onboard.requirements()
+    with ThreadPoolExecutor(max_workers=2) as _pool:
+        _fut_python = _pool.submit(onboard.detect, _reqs["python"])
+        _fut_policy = _pool.submit(onboard.powershell_execution_policy)
+        python = _fut_python.result()
+        policy = _fut_policy.result()
     python_path = python.get("path") or sys.executable
     python_version = f" {python['version']}" if python.get("version") else ""
     results["python"] = {
@@ -2451,7 +2461,6 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     results["launchers"] = {"dir": str(launcher_dir), "on_path": state == "on PATH"}
     if not json_out:
         print(f"launchers: {launcher_dir} ({state})")
-    policy = onboard.powershell_execution_policy()
     if policy and policy != "n/a":
         results["powershell_policy"] = policy
         if not json_out:
@@ -3108,7 +3117,7 @@ def cmd_info(args: argparse.Namespace) -> int:
             return 0
 
     print(f"Package '{name}' not found in cache or local project.", file=sys.stderr)
-    print(trollify(f"Tip: try 'nupm joke' — {random_joke()}"), file=sys.stderr)
+    print(trollify(f"Tip: try 'nupm joke' - {random_joke()}"), file=sys.stderr)
     return 1
 
 
@@ -3238,6 +3247,7 @@ def cmd_clean(args: argparse.Namespace) -> int:
     from .smart import _run_shell, declared_task
 
     software = getattr(args, "software", None)
+    dry_run = bool(getattr(args, "dry_run", False))
     p_dir = Path.cwd()
     if software:
         resolved = _resolve_workspace_member(software)
@@ -3251,27 +3261,39 @@ def cmd_clean(args: argparse.Namespace) -> int:
             return _run_shell(declared, p_dir)
     novium_dir = p_dir / ".novium"
     cleaned: list[str] = []
+    would_clean: list[str] = []
 
     if args.all:
-        if novium_dir.is_dir():
-            shutil.rmtree(novium_dir, ignore_errors=True)
-            cleaned.append(str(novium_dir))
-        lock_file = p_dir / "novium.lock.json"
-        if lock_file.is_file():
-            lock_file.unlink(missing_ok=True)
-            cleaned.append(str(lock_file))
-        cdeps = p_dir / ".novium-cdeps.json"
-        if cdeps.is_file():
-            cdeps.unlink(missing_ok=True)
-            cleaned.append(str(cdeps))
+        targets = [(novium_dir, str(novium_dir)),
+                   (p_dir / "novium.lock.json", "novium.lock.json"),
+                   (p_dir / ".novium-cdeps.json", ".novium-cdeps.json")]
     else:
+        targets = []
         if novium_dir.is_dir():
             for sub in novium_dir.iterdir():
                 if sub.is_dir() and sub.name in ("packages", "models", "datasets", "crates", "python", "skills", "hardware"):
-                    shutil.rmtree(sub, ignore_errors=True)
-                    cleaned.append(str(sub))
+                    targets.append((sub, str(sub)))
 
-    if cleaned:
+    for target, label in targets:
+        if dry_run:
+            if target.is_dir() or target.is_file():
+                would_clean.append(label)
+        else:
+            if target.is_dir():
+                shutil.rmtree(target, ignore_errors=True)
+                cleaned.append(label)
+            elif target.is_file():
+                target.unlink(missing_ok=True)
+                cleaned.append(label)
+
+    if dry_run:
+        if would_clean:
+            print(f"Would clean {len(would_clean)} directory/file path(s):")
+            for c in would_clean:
+                print(f"  - {c}")
+        else:
+            print("Nothing to clean.")
+    elif cleaned:
         print(f"Cleaned {len(cleaned)} directory/file path(s):")
         for c in cleaned:
             print(f"  - {c}")
@@ -4055,7 +4077,7 @@ def cmd_help(args: argparse.Namespace) -> int:
 
     from . import theme
 
-    print(theme.header("Novium Package Manager — everyday commands"))
+    print(theme.header("Novium Package Manager - everyday commands"))
     print()
     print("  add <pkg>       Install a package + add it to your project")
     print("  run             Sync deps, build if needed, then run the project")
@@ -4152,7 +4174,7 @@ def cmd_explain(args: argparse.Namespace) -> int:
     detected = ", ".join(sorted(recs["detected"])) or "(none)"
     print(f"Detected tools: {detected}")
     for item in recs["missing"]:
-        print(f"Needs attention: {item['name']} — {item['reason']}")
+        print(f"Needs attention: {item['name']} - {item['reason']}")
         ux.hint(item["hint"])
     if not recs["missing"]:
         print("No missing tools detected.")
@@ -4161,8 +4183,6 @@ def cmd_explain(args: argparse.Namespace) -> int:
 
 def cmd_daemon(args: argparse.Namespace) -> int:
     """Control the persistent NUPM server used by the native fast client."""
-    import subprocess as _subprocess
-
     from . import daemon, theme
 
     action = (getattr(args, "action", "") or "status").lower()
@@ -4181,18 +4201,13 @@ def cmd_daemon(args: argparse.Namespace) -> int:
         if info["running"]:
             print(theme.status("ok", "nupm daemon", "already running"))
             return 0
-        flags = 0
-        if sys.platform == "win32":
-            flags = getattr(_subprocess, "DETACHED_PROCESS", 0) | \
-                getattr(_subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-        script = Path(__file__).resolve().parent / "daemon.py"
-        _subprocess.Popen([sys.executable, str(script)],
-                          stdout=_subprocess.DEVNULL, stderr=_subprocess.DEVNULL,
-                          creationflags=flags)
+        daemon.spawn_detached(daemon.spawn_argv())
+        # Poll briefly so `daemon start` only reports success once the
+        # server is actually listening. The shell snippet only calls this
+        # when no state file exists, so in steady state this never runs.
         for _ in range(50):
-            info = daemon.status()
-            if info["running"]:
-                print(theme.status("ok", "nupm daemon", "started"))
+            if daemon.status().get("running"):
+                print(theme.status("ok", "nupm daemon", "started (background)"))
                 return 0
             time.sleep(0.1)
         print(theme.status("error", "nupm daemon", "failed to start"), file=sys.stderr)
@@ -4522,7 +4537,10 @@ def cmd_toolchain(args: argparse.Namespace) -> int:
     project = Path(path_value).resolve()
 
     if action in ("detect", "list"):
-        tools = detect_tools(refresh=True)
+        # refresh=False honours the 30 s in-process / 6 h disk caches (the
+        # disk-cache signature includes resolved paths, so a newly
+        # installed tool still shows up immediately).
+        tools = detect_tools()
         if json_out:
             print(_json.dumps(tools, indent=2, sort_keys=True))
         else:
@@ -5004,7 +5022,7 @@ def cmd_licenses(args: argparse.Namespace) -> int:
             star = "*" if r["root"] else " "
             print(f"  {star} {r['name']} {r['version']} [{r['kind']}]  {r['license']}")
         summary = ", ".join(f"{lic}: {n}" for lic, n in sorted(counts.items()))
-        print(f"\n{len(rows)} component(s) — {summary}")
+        print(f"\n{len(rows)} component(s) - {summary}")
         if unknown:
             print(f"{len(unknown)} component(s) declare no license.")
         for v in violations:
@@ -5151,7 +5169,7 @@ def cmd_ci(args: argparse.Namespace) -> int:
     if json_out:
         print(json.dumps({"ok": ok, "stages": stages}, indent=2, sort_keys=True))
         return 0 if ok else 1
-    print(f"nupm ci — {p_dir}")
+    print(f"nupm ci - {p_dir}")
     marks = {"pass": "PASS", "fail": "FAIL", "skip": "SKIP"}
     for s in stages:
         print(f"  [{marks[s['status']]:4}] {s['stage']:7} {s['detail']}")

@@ -1098,7 +1098,7 @@ def _execute_install_inner(
     refreshed = _refresh_registered_sources(manifest, cache, project_dir)
     if refreshed and not json_out:
         print(f"nupm install: registered source(s) changed: {', '.join(refreshed)} "
-              f"— reinstalling from the live source.")
+              f"- reinstalling from the live source.")
 
     trust_store = None
     if publisher_key or require_signature:
@@ -1318,7 +1318,7 @@ def _execute_install_inner(
                     )
                     if all_cached:
                         if not json_out:
-                            print("Lockfile current and all packages cached — skipping resolution.")
+                            print("Lockfile current and all packages cached - skipping resolution.")
                         stamp_lockfile(project_dir)
                         # Keep the PATH environment current even on cache hits.
                         if not dry_run:
@@ -1626,7 +1626,7 @@ def _execute_install_inner(
             for err in fetch_errors:
                 print(f"nupm install: fetch failed: {err}", file=sys.stderr)
             if _graceful():
-                print("nupm install: degraded — skipping failed fetches, continuing",
+                print("nupm install: degraded - skipping failed fetches, continuing",
                       file=sys.stderr)
             else:
                 print("nupm install: aborting on failed fetch(es)", file=sys.stderr)

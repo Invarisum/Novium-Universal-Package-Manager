@@ -485,7 +485,7 @@ class TestEnvRun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
             _write_manifest(d)
-            rc, out = _run(["env", "run", "--", "python", "-c",
+            rc, out = _run(["env", "run", "--", sys.executable, "-c",
                             "print('ENVE_OK')"], d)
             self.assertEqual(rc, 0)
             self.assertIn("ENVE_OK", out)

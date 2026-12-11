@@ -45,7 +45,8 @@ def test_simulate_fresh_scan_marks_everything_missing():
     assert all(not info["installed"] for info in found.values())
 
 
-def test_simulate_fresh_plan_is_json_serializable():
+def test_simulate_fresh_plan_is_json_serializable(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
     result = onboard.run_setup(simulate_fresh=True, dry_run=True, no_register=True)
     encoded = json.dumps(result)
     assert "winget install" in encoded

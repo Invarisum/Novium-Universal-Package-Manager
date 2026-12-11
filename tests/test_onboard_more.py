@@ -41,8 +41,13 @@ def test_apply_plan_upgrade_and_elevation(monkeypatch):
     action = onboard.Action("git", "git", "upgrade", "2.1", "current", "why", (step,))
     monkeypatch.setattr(onboard, "is_admin", lambda: False)
     monkeypatch.setattr(onboard.shutil, "which", lambda exe: None)
+    # Elevation is attempted (UAC/sudo); a declined/failed elevation is a
+    # failure, not a silent skip.
+    monkeypatch.setattr(onboard, "elevate_and_run", lambda argv, label="": 1)
     result = onboard.apply_plan([action], yes=True, scope="global")
-    assert result["skipped"] == ["git"]
+    assert result["failed"] == [{"key": "git", "code": 1}]
+    assert result["applied"] == []
+    assert result["skipped"] == []
 
 
 def test_apply_plan_subprocess_error(monkeypatch):

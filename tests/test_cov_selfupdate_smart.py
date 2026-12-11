@@ -1239,4 +1239,6 @@ def test_quote_args_windows(monkeypatch):
 @unittest.skipIf(sys.platform == "win32", "POSIX shell quoting test")
 def test_quote_args_posix(monkeypatch):
     monkeypatch.setattr(os, "name", "posix")
-    assert smart.quote_args(["a b", "plain", "$HOME"]) == "'a b' plain '$HOME'"
+    # quote_args deliberately uses double-quote style on all platforms
+    # (documented in smart.quote_args) for identical behavior everywhere.
+    assert smart.quote_args(["a b", "plain", "$HOME"]) == '"a b" "plain" "$HOME"'

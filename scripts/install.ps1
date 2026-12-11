@@ -122,16 +122,20 @@ function Write-InstallProgress {
         $text = ("`r  {0}: {1} {2,3}% ({3}/{4}) ~{5}s left  {6}" -f `
             $Label, $bar, $pct, $Done, $Total, $eta, $joke.PadRight(52).Substring(0, 52))
     } else {
-        $text = ("`r  {0}: {1} bytes ({2:N1}s elapsed)  {3}" -f `
-            $Label, $Done, $Elapsed, $joke)
+        # No content-length: show bytes + a spinning marker so it never looks frozen.
+        $spin = @('|','/','-','\\')[$script:ProgressTick % 4]
+        $text = ("`r  {0}: {1} bytes ({2:N1}s elapsed) {3}  {4}" -f `
+            $Label, $Done, $Elapsed, $spin, $joke.PadRight(52).Substring(0, 52))
     }
+    # Pad to a fixed width so remnants from a previously longer line are cleared.
+    $text = $text.PadRight(140).Substring(0, 140)
     [Console]::Error.Write($text)
     [Console]::Error.Flush()
 }
 
 function Complete-InstallProgress {
     param([string]$Label, [long]$Done)
-    [Console]::Error.Write(("`r  {0}: done ({1} bytes)                                               `n" -f $Label, $Done))
+    [Console]::Error.Write(("`r  {0}: done ({1} bytes)                                                                       `n" -f $Label, $Done))
     [Console]::Error.Flush()
 }
 
@@ -155,6 +159,7 @@ function Write-InstallHeartbeat {
             $joke = $script:InstallJokes[$script:ProgressTick % $script:InstallJokes.Count]
             $script:ProgressTick++
             $text = ("`r  {0}: {1:N1}s elapsed  {2}" -f $script:HeartbeatLabel, $elapsed, $joke.PadRight(52).Substring(0, 52))
+            $text = $text.PadRight(140).Substring(0, 140)
             [Console]::Error.Write($text)
             [Console]::Error.Flush()
         }
@@ -166,7 +171,7 @@ function Finish-InstallHeartbeat {
     $script:HeartbeatStop = $true
     try { $script:InstallHeartbeat.Stop() } catch { }
     $script:InstallHeartbeat = $null
-    [Console]::Error.Write("`r                                                                                                                                         `n")
+    [Console]::Error.Write("`r                                                                                                                                                                                                                    `n")
     [Console]::Error.Flush()
 }
 
@@ -279,12 +284,17 @@ function Download-FileFast {
         $file = [IO.File]::Create($OutFile)
         try {
             $buffer = New-Object byte[] (1MB)
+            $lastPct = -1
             while (($read = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
                 $file.Write($buffer, 0, $read)
                 $done += $read
-                if ($sw.Elapsed.TotalSeconds -ge 0.2) {
+                # Update at least every 50ms, or whenever the percentage tick
+                # changes so fast downloads still show visible movement.
+                $pctNow = if ($Total -gt 0) { [int]($done * 100.0 / $Total) } else { -1 }
+                if ($sw.Elapsed.TotalSeconds -ge 0.05 -or $pctNow -ne $lastPct) {
                     Write-InstallProgress -Label $Label -Done $done -Total $total -Elapsed $sw.Elapsed.TotalSeconds
                     $sw.Restart()
+                    $lastPct = $pctNow
                 }
             }
         } finally {
@@ -326,6 +336,117 @@ function Download-FileFast {
         }
         return $false
     }
+}
+
+# --- Parallel downloads -------------------------------------------------------
+# Downloads multiple files concurrently using runspaces. Each runspace runs an
+# independent HttpClient stream, so the overall wall-clock time is set by the
+# slowest file rather than the sum of all files. Progress is printed per-file
+# from its own runspace; the joke tick is per-runspace so jokes still cycle.
+function Download-FilesParallel {
+    param(
+        [parameter(Mandatory)]
+        [hashtable[]]$Items,   # @(@{Url=...; OutFile=...; Label=...; ExpectedSha256=...; TimeoutSec=...}, ...)
+        [int]$MaxJobs = 4
+    )
+    if ($Items.Count -eq 0) { return $true }
+
+    $runspacePool = [RunspaceFactory]::CreateRunspacePool()
+    $runspacePool.SetMaxRunspaces($MaxJobs)
+    $runspacePool.Open()
+
+    $handles = @()
+    foreach ($item in $Items) {
+        $ps = [PowerShell]::Create()
+        $ps.RunspacePool = $runspacePool
+        $ps.AddScript({
+            param($Url, $OutFile, $Label, $ExpectedSha256, $TimeoutSec)
+            $ErrorActionPreference = 'Continue'
+            try {
+                Add-Type -AssemblyName System.Net.Http -ErrorAction SilentlyContinue
+                $client = New-Object System.Net.Http.HttpClient
+                $client.Timeout = [TimeSpan]::FromSeconds($TimeoutSec)
+                $response = $client.GetAsync($Url).Result
+                $response.EnsureSuccessStatusCode() | Out-Null
+                $total = [long]$response.Content.Headers.ContentLength
+                $stream = $response.Content.ReadAsStreamAsync().Result
+                $targetDir = Split-Path -Parent $OutFile
+                if (-not [string]::IsNullOrEmpty($targetDir)) {
+                    New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+                }
+                $file = [IO.File]::Create($OutFile)
+                $done = 0L
+                $sw = [Diagnostics.Stopwatch]::StartNew()
+                $tick = 0
+                $buffer = New-Object byte[] (1MB)
+                while (($read = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                    $file.Write($buffer, 0, $read)
+                    $done += $read
+                    $tick++
+                    # Print a compact per-line progress from this runspace.
+                    if ($sw.Elapsed.TotalSeconds -ge 0.1 -or $tick -eq 1) {
+                        $joke = @("It's not stuck...", "Reticulating splines...", "Downloading...",
+                                  "Dependency hell called...", "Have you tried turning it off...",
+                                  "npm install --save-procrastination", "Your build is like fine wine...",
+                                  "404: Common sense not found.")[$tick % 8]
+                        $pct = if ($total -gt 0) { [int]($done * 100.0 / $total) } else { 0 }
+                        $barW = 16
+                        $filled = [int]($barW * $pct / 100)
+                        $bar = '[' + ('#' * $filled) + ('-' * ($barW - $filled)) + ']'
+                        $rate = if ($sw.Elapsed.TotalSeconds -gt 0) { $done / $sw.Elapsed.TotalSeconds } else { 0 }
+                        $eta = if ($rate -gt 0) { [int](($total - $done) / $rate) } else { 0 }
+                        $text = ("`r  [{0}] {1} {2,3}% ({3}/{4}) ~{5}s  {6}" -f
+                            $Label, $bar, $pct, $done, $total, $eta, $joke.PadRight(44).Substring(0, 44))
+                        $text = $text.PadRight(120).Substring(0, 120)
+                        [Console]::Error.Write($text)
+                        [Console]::Error.Flush()
+                        $sw.Restart()
+                    }
+                }
+                $file.Dispose()
+                $stream.Dispose()
+                $response.Dispose()
+                $client.Dispose()
+                if ($ExpectedSha256) {
+                    $actual = (Get-FileHash -LiteralPath $OutFile -Algorithm SHA256).Hash.ToLowerInvariant()
+                    if ($actual -ne $ExpectedSha256.ToLowerInvariant()) {
+                        throw "SHA-256 mismatch for $Label"
+                    }
+                }
+                $text = ("`r  [{0}] done ({1} bytes)                                                        `n" -f $Label, $done)
+                [Console]::Error.Write($text)
+                [Console]::Error.Flush()
+                [pscustomobject]@{ Label = $Label; Success = $true }
+            } catch {
+                [Console]::Error.Write(("`r  [{0}] FAILED: {1}`n" -f $Label, $_.Exception.Message))
+                [Console]::Error.Flush()
+                [pscustomobject]@{ Label = $Label; Success = $false }
+            }
+        })
+        $ps.AddArgument($item.Url)
+        $ps.AddArgument($item.OutFile)
+        $ps.AddArgument($item.Label)
+        $ps.AddArgument($item.ExpectedSha256)
+        $ps.AddArgument($item.TimeoutSec)
+        $handle = $ps.BeginInvoke()
+        $handles += [pscustomobject]@{ Handle = $handle; PowerShell = $ps; Label = $item.Label }
+    }
+
+    $allSuccess = $true
+    foreach ($h in $handles) {
+        try {
+            $results = $h.PowerShell.EndInvoke($h.Handle)
+        } catch {
+            $allSuccess = $false
+        }
+        $h.PowerShell.Dispose()
+    }
+
+    $runspacePool.Close()
+    $runspacePool.Dispose()
+    [Console]::Error.Write("`n")
+    [Console]::Error.Flush()
+    return $allSuccess
 }
 
 # --- Fast, safe extraction --------------------------------------------------
@@ -814,27 +935,45 @@ function Fetch-Frozen {
     }
     $frozenHashes = Get-ReleaseHashes -Tag $frozenTag
     New-Item -ItemType Directory -Force -Path $installDir | Out-Null
-    foreach ($name in @('nupm.exe', 'novium.exe')) {
-        $target = Join-Path $installDir $name
-        $expected = if ($frozenHashes.ContainsKey($name)) { $frozenHashes[$name] } else { "" }
-        if (-not (Download-FileFast -Url "$base/$name" -OutFile $target `
-                    -Label $name -TimeoutSec 120 -ExpectedSha256 $expected)) {
-            Write-Warning "nupm: could not download $name."
-            return $false
+
+    # Download all self-contained EXEs in parallel.
+    $dlItems = @(
+        @{ Url = "$base/nupm.exe";       OutFile = Join-Path $installDir 'nupm.exe';       Label = 'nupm.exe';       ExpectedSha256 = if ($frozenHashes.ContainsKey('nupm.exe'))       { $frozenHashes['nupm.exe'] }       else { "" }; TimeoutSec = 120 }
+        @{ Url = "$base/novium.exe";     OutFile = Join-Path $installDir 'novium.exe';     Label = 'novium.exe';     ExpectedSha256 = if ($frozenHashes.ContainsKey('novium.exe'))     { $frozenHashes['novium.exe'] }     else { "" }; TimeoutSec = 120 }
+        @{ Url = "$base/nupm-fast.exe";  OutFile = Join-Path $installDir 'nupm-fast.exe';  Label = 'nupm-fast.exe';  ExpectedSha256 = if ($frozenHashes.ContainsKey('nupm-fast.exe')) { $frozenHashes['nupm-fast.exe'] } else { "" }; TimeoutSec = 60  }
+    )
+    if (-not (Download-FilesParallel -Items $dlItems -MaxJobs 3)) {
+        Write-Warning "nupm: one or more parallel downloads failed; falling back to one-at-a-time."
+        foreach ($name in @('nupm.exe', 'novium.exe')) {
+            $target = Join-Path $installDir $name
+            $expected = if ($frozenHashes.ContainsKey($name)) { $frozenHashes[$name] } else { "" }
+            if (-not (Download-FileFast -Url "$base/$name" -OutFile $target `
+                        -Label $name -TimeoutSec 120 -ExpectedSha256 $expected)) {
+                Write-Warning "nupm: could not download $name."
+                return $false
+            }
+            Unblock-File -LiteralPath $target -ErrorAction SilentlyContinue
         }
-        # Remove the Mark-of-the-Web: a downloaded unsigned EXE otherwise
-        # triggers Defender SmartScreen on *every* launch.
-        Unblock-File -LiteralPath $target -ErrorAction SilentlyContinue
-    }
-    # The native fast client is bundled in releases; if a tag predates it,
-    # Python remains the fallback.
-    $fast = Join-Path $installDir 'nupm-fast.exe'
-    $fastSha = if ($frozenHashes.ContainsKey('nupm-fast.exe')) { $frozenHashes['nupm-fast.exe'] } else { "" }
-    if (Download-FileFast -Url "$base/nupm-fast.exe" -OutFile $fast `
-            -Label "nupm-fast" -TimeoutSec 60 -ExpectedSha256 $fastSha) {
-        Unblock-File -LiteralPath $fast -ErrorAction SilentlyContinue
+        $fast = Join-Path $installDir 'nupm-fast.exe'
+        $fastSha = if ($frozenHashes.ContainsKey('nupm-fast.exe')) { $frozenHashes['nupm-fast.exe'] } else { "" }
+        if (Download-FileFast -Url "$base/nupm-fast.exe" -OutFile $fast `
+                -Label "nupm-fast" -TimeoutSec 60 -ExpectedSha256 $fastSha) {
+            Unblock-File -LiteralPath $fast -ErrorAction SilentlyContinue
+        } else {
+            Write-Warning "nupm: native fast client unavailable; using Python fallback."
+        }
     } else {
-        Write-Warning "nupm: native fast client unavailable; using Python fallback."
+        # Remove Mark-of-the-Web so Defender SmartScreen doesn't block on every launch.
+        foreach ($name in @('nupm.exe', 'novium.exe', 'nupm-fast.exe')) {
+            $target = Join-Path $installDir $name
+            if (Test-Path -LiteralPath $target) {
+                Unblock-File -LiteralPath $target -ErrorAction SilentlyContinue
+            }
+        }
+        $fast = Join-Path $installDir 'nupm-fast.exe'
+        if (-not (Test-Path -LiteralPath $fast)) {
+            Write-Warning "nupm: native fast client unavailable; using Python fallback."
+        }
     }
     Write-Host "nupm: downloaded self-contained executables -> $installDir"
     return $true
@@ -848,6 +987,7 @@ function Write-Launchers {
 
     if ($ExePath) {
         $fastPrefix = ""
+        $fastPs = ""
         if (Test-Path -LiteralPath (Join-Path $binDir "nupm-fast.exe")) {
             $fastPrefix = @"
 if exist "%~dp0nupm-fast.exe" (
@@ -857,9 +997,16 @@ if exist "%~dp0nupm-fast.exe" (
 )
 :python
 "@
+            $fastPs = @"
+`$fast = Join-Path `$PSScriptRoot 'nupm-fast.exe'
+if (Test-Path -LiteralPath `$fast) {
+  & `$fast @args
+  if (`$LASTEXITCODE -ne 3) { exit `$LASTEXITCODE }
+}
+"@
         }
         $psShim = @"
-& "$ExePath" @args
+$fastPs& "$ExePath" @args
 exit `$LASTEXITCODE
 "@
         $cmdShim = @"
@@ -1086,7 +1233,17 @@ Add-ToPath -Dir $binDir
 Ensure-CommandVisible
 Register-PowerShell
 
+# Initialize a project manifest so the install is immediately usable.
+Write-Host "nupm: initializing project manifest (novium.json)..."
+& (Join-Path $binDir "nupm.cmd") init --force *> $null
+if ($LASTEXITCODE -ne 0) {
+    Write-Warning "nupm: init finished with exit code $LASTEXITCODE; run 'nupm init' manually."
+} else {
+    Write-Host "nupm: manifest initialized."
+}
+
 # Smoke-test the launchers before declaring success.
+Write-Host "nupm: smoke-testing launchers..."
 foreach ($name in @('nupm', 'novium')) {
     $launcher = Join-Path $binDir "$name.cmd"
     & $launcher --version *> $null
@@ -1094,12 +1251,19 @@ foreach ($name in @('nupm', 'novium')) {
         throw "nupm: error: $name launcher failed its smoke test."
     }
 }
+Write-Host "nupm: launchers verified."
 
 # One approval at the end finishes the whole machine setup.
 Complete-Setup
 
 Write-Host ""
-& (Join-Path $binDir "nupm.cmd") daemon start *> $null
+Write-Host "nupm: starting background daemon (keeps later commands instant)..."
+Write-InstallHeartbeat -Label "daemon start" -Interval 1.0
+try {
+    & (Join-Path $binDir "nupm.cmd") daemon start *> $null
+} finally {
+    Finish-InstallHeartbeat
+}
 
 Write-Host "nupm: installed successfully."
 Write-Host "  Launchers: $binDir\nupm.ps1, $binDir\nupm.cmd, $binDir\novium.ps1, $binDir\novium.cmd"

@@ -197,7 +197,7 @@ BIN_DIR = "bin"
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\NUPM"
 
 #: Version kept in sync with pyproject.toml.
-SETUP_VERSION = "1.4.0rc16"
+SETUP_VERSION = "1.4.0rc17"
 
 
 def bundle_root() -> Path:
@@ -449,8 +449,8 @@ def register_uninstall_entry(install_dir: Path, bin_dir: Path, scope: str = "use
             setup_dst = setup_src
 
         winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "Novium Universal Package Manager")
+        winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "Novium Systems division")
         winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, SETUP_VERSION)
-        winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "Novium Core Engineering")
         winreg.SetValueEx(key, "InstallLocation", 0, winreg.REG_SZ, str(install_dir))
         winreg.SetValueEx(key, "UninstallString", 0, winreg.REG_SZ,
                           f'"{setup_dst}" --uninstall')
@@ -647,8 +647,28 @@ def _write_launchers(install_dir: Path, bin_dir: Path, python_exe: str | None,
         if source.is_file():
             shutil.copy2(source, exe)
         if exe.is_file():
-            cmd = f'@echo off\r\n"{exe}" %*\r\nexit /b %ERRORLEVEL%\r\n'
-            ps = f'& "{exe}" @args\r\nexit $LASTEXITCODE\r\n'
+            if name == "nupm":
+                # Try the native fast client first (daemon-backed, ~10-80 ms);
+                # exit 3 means "no daemon" and falls through to the EXE.
+                cmd = ('@echo off\r\n'
+                       'if exist "%~dp0nupm-fast.exe" (\r\n'
+                       '  "%~dp0nupm-fast.exe" %*\r\n'
+                       '  if errorlevel 3 goto python\r\n'
+                       '  exit /b %ERRORLEVEL%\r\n'
+                       ')\r\n'
+                       ':python\r\n'
+                       f'"{exe}" %*\r\n'
+                       'exit /b %ERRORLEVEL%\r\n')
+                ps = ("$fast = Join-Path $PSScriptRoot 'nupm-fast.exe'\r\n"
+                      "if (Test-Path -LiteralPath $fast) {\r\n"
+                      "  & $fast @args\r\n"
+                      "  if ($LASTEXITCODE -ne 3) { exit $LASTEXITCODE }\r\n"
+                      "}\r\n"
+                      f'& "{exe}" @args\r\n'
+                      'exit $LASTEXITCODE\r\n')
+            else:
+                cmd = f'@echo off\r\n"{exe}" %*\r\nexit /b %ERRORLEVEL%\r\n'
+                ps = f'& "{exe}" @args\r\nexit $LASTEXITCODE\r\n'
         else:
             script = install_dir / entry
             if python_exe:
@@ -665,7 +685,14 @@ def _write_launchers(install_dir: Path, bin_dir: Path, python_exe: str | None,
                 cmd = ('@echo off\r\n' + fast_block + ':python\r\n'
                        f'"{python_exe}" "{script}" %*\r\n'
                        'exit /b %ERRORLEVEL%\r\n')
-                ps = (f'& "{python_exe}" "{script}" @args\r\n'
+                fast_ps = ""
+                if fast.is_file() and name == "nupm":
+                    fast_ps = ("$fast = Join-Path $PSScriptRoot 'nupm-fast.exe'\r\n"
+                               "if (Test-Path -LiteralPath $fast) {\r\n"
+                               "  & $fast @args\r\n"
+                               "  if ($LASTEXITCODE -ne 3) { exit $LASTEXITCODE }\r\n"
+                               "}\r\n")
+                ps = (fast_ps + f'& "{python_exe}" "{script}" @args\r\n'
                       'exit $LASTEXITCODE\r\n')
             else:
                 cmd = (

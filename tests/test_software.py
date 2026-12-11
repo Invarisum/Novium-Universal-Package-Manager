@@ -740,7 +740,9 @@ class TestToolchainCLI(SoftwareTestCase):
         with mock.patch.object(software, "detect_tools", return_value=detected) as dt:
             rc, out, _ = self._capture(["toolchain", "detect", "--json"])
         self.assertEqual(rc, 0)
-        self.assertTrue(dt.call_args.kwargs.get("refresh"))
+        # Detection uses the TTL/disk caches (paths are part of the disk
+        # signature), so a warm daemon answers in milliseconds.
+        self.assertFalse(dt.call_args.kwargs.get("refresh", False))
         self.assertEqual(json.loads(out), detected)
 
     def test_toolchain_list_text_and_not_found(self):

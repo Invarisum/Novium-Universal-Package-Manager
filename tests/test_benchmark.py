@@ -85,7 +85,8 @@ class TestBenchmark(unittest.TestCase):
         self.assertIn("12.3 ms", text)
         self.assertIn("skipped", text)
         self.assertIn("ETA 1.2 s", text)
-        self.assertIn("+", text)
+        # Panel corners are "+" in ASCII fallback, box-drawing in Unicode.
+        self.assertTrue("+" in text or "╭" in text)
 
     def test_cmd_benchmark_json(self):
         data = {"startup": {"median_ms": 1}}

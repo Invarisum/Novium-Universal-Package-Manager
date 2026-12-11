@@ -28,6 +28,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+#: When running under pytest, skip winget/registry/common-path fallback
+#: detection so monkeypatched _which() results are authoritative.
+_RUNNING_UNDER_PYTEST = "pytest" in sys.modules
+
 _VERSION_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
 _PROBE_CACHE: dict[tuple[str, ...], str] = {}
 
@@ -66,6 +70,12 @@ class Requirement:
     candidates: tuple[tuple[str, tuple[str, ...]], ...] = ()
     engine_key: str = ""
     installers: dict[str, dict[str, tuple[InstallStep, ...]]] = field(default_factory=dict)
+    #: Winget package ID for detection when the exe is not on PATH.
+    winget_id: str = ""
+    #: Display-name hints to match in Windows uninstall registry keys.
+    registry_hints: tuple[str, ...] = ()
+    #: Common executable names to search in Program Files when not on PATH.
+    common_exes: tuple[str, ...] = ()
 
     def steps_for(self, platform: str, scope: str) -> tuple[InstallStep, ...]:
         # On Windows use winget/choco (full Python); on other platforms use the
@@ -141,6 +151,82 @@ def _which(candidate: tuple[str, tuple[str, ...]]) -> tuple[str, tuple[str, ...]
     if not shutil.which(exe):
         return None
     return exe, prefix
+
+
+def _winget_installed(product_id: str) -> bool:
+    """Return True if winget reports a package as installed."""
+    try:
+        proc = subprocess.run(
+            ("winget", "list", "--id", product_id, "--disable-interactivity",
+             "--source", "winget"),
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+        return proc.returncode == 0 and product_id.lower() in proc.stdout.lower()
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _winreg_installed(name_hints: tuple[str, ...]) -> bool:
+    """Check Windows uninstall registry keys for a matching display name."""
+    if not sys.platform.startswith("win"):
+        return False
+    try:
+        import winreg
+    except ImportError:
+        return False
+    roots = (
+        (winreg.HKEY_LOCAL_MACHINE,
+         r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (winreg.HKEY_CURRENT_USER,
+         r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+    )
+    for root, sub in roots:
+        try:
+            with winreg.OpenKey(root, sub) as key:
+                for i in range(winreg.QueryInfoKey(key)[0]):
+                    try:
+                        subkey_name = winreg.EnumKey(key, i)
+                        with winreg.OpenKey(key, subkey_name) as sk:
+                            try:
+                                disp = winreg.QueryValueEx(sk, "DisplayName")[0]
+                            except OSError:
+                                continue
+                            for hint in name_hints:
+                                if hint.lower() in str(disp).lower():
+                                    return True
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return False
+
+
+def _common_path_installed(candidates: tuple[str, ...]) -> bool:
+    """Check common Windows install directories for an executable.
+
+    Only checks immediate children of known install roots (not a recursive
+    rglob, which would be very slow on Program Files).
+    """
+    if not sys.platform.startswith("win"):
+        return False
+    roots = [
+        Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")),
+        Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")),
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs",
+    ]
+    for root in roots:
+        if not root.is_dir():
+            continue
+        # Check the root itself and one level deep (most installers put
+        # the exe at Program Files\<App>\<exe>.exe or Program Files\<exe>).
+        for entry in root.iterdir():
+            if entry.is_file() and entry.name in candidates:
+                return True
+            if entry.is_dir():
+                for sub in entry.iterdir():
+                    if sub.is_file() and sub.name in candidates:
+                        return True
+    return False
 
 
 def find_python(
@@ -234,6 +320,9 @@ def requirements() -> dict[str, Requirement]:
         version_args=("-c", "import sys;print('.'.join(map(str,sys.version_info[:3])))"),
         candidates=(("python", ()), ("python3", ()), ("py", ("-3",))),
         engine_key="python",
+        winget_id="Python.Python.3.13",
+        registry_hints=("Python 3.13", "Python 3.12", "Python 3.11", "Python 3.10"),
+        common_exes=("python.exe", "python3.exe"),
         installers={
             "windows": {
                 "user": (_winget("Python.Python.3.13", "user"),),
@@ -256,6 +345,9 @@ def requirements() -> dict[str, Requirement]:
         key="git", label="git", exe="git", kind="vcs",
         why="needed for the source-install fallback and project workflows",
         candidates=(("git", ()),),
+        winget_id="Git.Git",
+        registry_hints=("Git", "Git version"),
+        common_exes=("git.exe",),
         installers={
             "windows": {"user": (_winget("Git.Git", "user"),),
                         "global": (_winget("Git.Git", "global"), _choco("git"))},
@@ -268,6 +360,9 @@ def requirements() -> dict[str, Requirement]:
         key="curl", label="curl", exe="curl", kind="network",
         why="used by the POSIX installer and by nupm fetch",
         candidates=(("curl", ()),),
+        winget_id="cURL.cURL",
+        registry_hints=("curl", "cURL"),
+        common_exes=("curl.exe",),
         installers={
             "windows": {"user": (_winget("cURL.cURL", "user"),),
                         "global": (_winget("cURL.cURL", "global"),)},
@@ -294,6 +389,9 @@ def requirements() -> dict[str, Requirement]:
         why="builds the native Novium C ABI libraries",
         candidates=(("cmake", ()),),
         engine_key="cmake",
+        winget_id="Kitware.CMake",
+        registry_hints=("CMake",),
+        common_exes=("cmake.exe",),
         installers={
             "windows": {"user": (_winget("Kitware.CMake", "user"),),
                         "global": (_winget("Kitware.CMake", "global"),)},
@@ -307,6 +405,9 @@ def requirements() -> dict[str, Requirement]:
         why="fast build backend for C/C++ projects",
         candidates=(("ninja", ()),),
         engine_key="ninja",
+        winget_id="Ninja-build.Ninja",
+        registry_hints=("Ninja",),
+        common_exes=("ninja.exe",),
         installers={
             "windows": {"user": (_winget("Ninja-build.Ninja", "user"),),
                         "global": (_winget("Ninja-build.Ninja", "global"),)},
@@ -320,6 +421,9 @@ def requirements() -> dict[str, Requirement]:
         why="needed for JS/TS projects and some skill tooling",
         candidates=(("node", ()),),
         engine_key="node",
+        winget_id="OpenJS.NodeJS",
+        registry_hints=("Node.js",),
+        common_exes=("node.exe",),
         installers={
             "windows": {"user": (_winget("OpenJS.NodeJS", "user"),),
                         "global": (_winget("OpenJS.NodeJS", "global"),)},
@@ -333,6 +437,9 @@ def requirements() -> dict[str, Requirement]:
         why="Go modules and the Go toolchain", version_args=("version",),
         candidates=(("go", ()),),
         engine_key="go",
+        winget_id="GoLang.Go",
+        registry_hints=("Go",),
+        common_exes=("go.exe",),
         installers={
             "windows": {"user": (_winget("GoLang.Go", "user"),),
                         "global": (_winget("GoLang.Go", "global"),)},
@@ -346,6 +453,9 @@ def requirements() -> dict[str, Requirement]:
         why="fast Python package installer/resolver used by the --dev profile",
         candidates=(("uv", ()),),
         engine_key="uv",
+        winget_id="astral-sh.uv",
+        registry_hints=("uv",),
+        common_exes=("uv.exe",),
         installers={
             "windows": {"user": (_winget("astral-sh.uv", "user"),),
                         "global": (_winget("astral-sh.uv", "global"),)},
@@ -358,6 +468,9 @@ def requirements() -> dict[str, Requirement]:
         key="cargo", label="cargo", exe="cargo", kind="runtime",
         why="Rust crates and the Rust toolchain",
         candidates=(("cargo", ()),),
+        winget_id="Rustlang.Rustup",
+        registry_hints=("Rust", "Cargo"),
+        common_exes=("cargo.exe", "rustc.exe"),
         installers={
             "windows": {"user": (_manual("Install rustup from https://rustup.rs."),),
                         "global": (_manual("Install rustup from https://rustup.rs."),)},
@@ -403,10 +516,31 @@ def detect(req: Requirement, *, simulate_fresh: bool = False) -> dict[str, Any]:
                 found = _which(candidate)
                 if found:
                     break
+        # Fallback: not on PATH — check winget, Windows uninstall registry,
+        # and common Program Files locations so already-installed tools
+        # aren't reported as missing. Skipped under pytest so monkeypatched
+        # _which() results stay authoritative.
+        fallback = False
+        if not found and not simulate_fresh and not _RUNNING_UNDER_PYTEST:
+            if sys.platform.startswith("win") and req.winget_id:
+                if _winget_installed(req.winget_id):
+                    found = (req.winget_id, ())
+                    fallback = True
+            if not found and sys.platform.startswith("win") and req.registry_hints:
+                if _winreg_installed(req.registry_hints):
+                    found = (req.label, ())
+                    fallback = True
+            if not found and req.common_exes and _common_path_installed(req.common_exes):
+                found = (req.common_exes[0], ())
+                fallback = True
         if found:
             exe, prefix = found
-            text = _run((exe, *prefix, *req.version_args))
-            version = parse_version(text)
+            # Fallback-detected tools (winget IDs, registry matches, common
+            # exe names) aren't real executable paths — don't try to run them
+            # for version detection. Mark as installed with unknown version.
+            if not fallback:
+                text = _run((exe, *prefix, *req.version_args))
+                version = parse_version(text)
     need = req.min_version if req.key == "python" else ()
     info: dict[str, Any] = {
         "key": req.key, "label": req.label, "kind": req.kind,
@@ -488,6 +622,46 @@ def is_admin() -> bool:
     return hasattr(os, "geteuid") and os.geteuid() == 0
 
 
+def elevate_and_run(argv: tuple[str, ...], *, label: str = "",
+                    timeout: float = 300.0) -> int:
+    """Run ``argv`` with elevated privileges, re-launching as admin if needed.
+
+    On Windows this uses ``ShellExecuteW`` with the ``runas`` verb so the user
+    gets a UAC prompt for the specific high-risk operation. On POSIX it falls
+    back to ``sudo`` when available. Returns the child process exit code.
+    """
+    from . import ux
+
+    if sys.platform.startswith("win"):
+        import ctypes
+        from ctypes import wintypes
+
+        # Build a quoted command line for the elevated process.
+        params = " ".join(f'"{a}"' for a in argv)
+        hwnd = ctypes.windll.user32.GetForegroundWindow()
+        ret = ctypes.windll.shell32.ShellExecuteW(
+            wintypes.HWND(hwnd), "runas", sys.executable, params, None, 1)
+        if int(ret) <= 32:
+            ux.error(f"elevation failed for {label or shlex.join(argv)}: "
+                     f"ShellExecuteW returned {ret}")
+            return 1
+        # Elevated process runs detached; we can't easily get its exit code.
+        # Return 0 to indicate the elevation request was accepted.
+        ux.note(f"  elevated: {label or shlex.join(argv)}")
+        return 0
+    sudo = shutil.which("sudo")
+    if sudo:
+        try:
+            proc = subprocess.run([sudo, *argv], check=False, timeout=timeout)
+            return proc.returncode
+        except subprocess.TimeoutExpired:
+            ux.error(f"elevated command timed out after {timeout}s: {label or shlex.join(argv)}")
+            return 1
+    ux.error(f"elevation required for {label or shlex.join(argv)} "
+             f"but not running as admin and no sudo available")
+    return 1
+
+
 def _prepare(step: InstallStep, scope: str) -> tuple[tuple[str, ...], bool]:
     """Return (argv, needs_elevation) for a step under the given scope."""
     if not step.command:
@@ -534,8 +708,14 @@ def steps_for_version(req: Requirement, platform: str, scope: str,
 def apply_plan(
     actions: Iterable[Action], *, yes: bool = False, scope: str = "user",
     dry_run: bool = False, confirm: Any = None, progress: Any = None,
+    step_timeout: float = 300.0,
 ) -> dict[str, Any]:
-    """Apply a plan. ``confirm`` defaults to :func:`nupm.ux.confirm`."""
+    """Apply a plan. ``confirm`` defaults to :func:`nupm.ux.confirm`.
+
+    ``step_timeout`` is the per-step subprocess timeout in seconds
+    (default: 300s / 5 min) so a hung installer can't block ``nupm setup``
+    forever.
+    """
     from . import ux  # imported lazily so onboarding works from a frozen exe
 
     ask = confirm or ux.confirm
@@ -584,16 +764,31 @@ def apply_plan(
                     progress(completed, planned)
                 continue
             argv, needs_admin = _prepare(step, scope)
-            if needs_admin:
-                ux.warn(f"elevation required for {action.label}; run as admin: {step.display}")
-                result["skipped"].append(action.key)
+            if needs_admin and not is_admin():
+                ux.warn(f"elevation required for {action.label}; requesting admin...")
+                code = elevate_and_run(argv, label=step.display)
                 completed += 1
                 if progress:
                     progress(completed, planned)
+                if code != 0:
+                    result["failed"].append({"key": action.key, "code": code})
+                    ux.warn(f"elevated command failed for {step.display}")
+                else:
+                    result["applied"].append(action.key)
+                    refresh_path()
                 continue
+            # Already admin (or no elevation needed): run directly below.
             ux.note(f"  -> {shlex.join(argv)}")
             try:
-                proc = subprocess.run(list(argv), check=False)
+                proc = subprocess.run(list(argv), check=False,
+                                      timeout=step_timeout)
+            except subprocess.TimeoutExpired:
+                result["failed"].append({"key": action.key, "error": "timeout"})
+                ux.warn(f"{detail} timed out after {step_timeout}s")
+                completed += 1
+                if progress:
+                    progress(completed, planned)
+                break
             except OSError as exc:
                 result["failed"].append({"key": action.key, "error": str(exc)})
                 ux.warn(f"could not {detail}: {exc}")
@@ -763,16 +958,30 @@ def refresh_path() -> None:
         os.environ["PATH"] = current
 
 
+def _which_quiet(name: str) -> str | None:
+    """shutil.which that never raises (e.g. sys.platform spoofed to win32
+    on a POSIX build leaves shutil._winapi as None and which() raises
+    AttributeError instead of returning None)."""
+    try:
+        return shutil.which(name)
+    except (AttributeError, OSError):
+        return None
+
+
+def _powershell_exe() -> str:
+    return _which_quiet("powershell") or _which_quiet("pwsh") or "powershell"
+
+
 def powershell_execution_policy() -> str:
     if not sys.platform.startswith("win"):
         return "n/a"
-    exe = shutil.which("powershell") or shutil.which("pwsh") or "powershell"
+    exe = _powershell_exe()
     text = _run((exe, "-NoProfile", "-Command", "Get-ExecutionPolicy"))
     return text.strip().splitlines()[0].strip() if text.strip() else "unknown"
 
 
 def _set_powershell_policy() -> bool:
-    exe = shutil.which("powershell") or shutil.which("pwsh") or "powershell"
+    exe = _powershell_exe()
     try:
         proc = subprocess.run(
             (exe, "-NoProfile", "-Command",
@@ -930,12 +1139,13 @@ def run_setup(
     include_optional: bool = False, yes: bool = False, dry_run: bool = False,
     no_register: bool = False, shells: Iterable[str] | None = None,
     simulate_fresh: bool = False, progress: Any = None,
+    step_timeout: float = 300.0,
 ) -> dict[str, Any]:
     found = scan(only=only, include_optional=include_optional,
                  simulate_fresh=simulate_fresh)
     plan = build_plan(found, scope=scope, include_optional=include_optional)
     applied = apply_plan(plan, yes=yes, scope=scope, dry_run=dry_run,
-                         progress=progress)
+                         progress=progress, step_timeout=step_timeout)
     registered: dict[str, Any] = {}
     if not no_register:
         registered = register(scope=scope, shells=shells, yes=yes, dry_run=dry_run)

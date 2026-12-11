@@ -141,18 +141,24 @@ def _python_command(python: str, target: str, *, posix: bool) -> str:
 
 
 def _daemon_autostart(posix: bool) -> list[str]:
-    """Start the persistent server once per shell so commands stay <100 ms."""
+    """Start the persistent server once per shell so commands stay <100 ms.
+
+    Only tries to start the daemon when no state file exists yet, avoiding the
+    Python import overhead on every shell startup when the daemon is already
+    running. The start itself is fire-and-forget (no waiting for readiness).
+    """
+    state = '"$env:TEMP\\novium-daemon.txt"'
     if posix:
+        state = "'${TMPDIR:-/tmp}/novium-daemon.txt'"
         return [
             "",
             "# Keep short commands fast: start the persistent daemon in background.",
-            '[ -z "${NOVIUM_NO_AUTODAEMON:-}" ] && nupm daemon start '
-            '>/dev/null 2>&1 || true',
+            f'[ -z "${{NOVIUM_NO_AUTODAEMON:-}}" ] && [ ! -f {state} ] && nupm daemon start >/dev/null 2>&1 || true',
         ]
     return [
         "",
         "# Keep short commands fast: start the persistent daemon in background.",
-        "if (-not $env:NOVIUM_NO_AUTODAEMON) { nupm daemon start *> $null }",
+        f"if (-not $env:NOVIUM_NO_AUTODAEMON -and -not (Test-Path {state} -ErrorAction SilentlyContinue)) {{ nupm daemon start *> $null }}",
     ]
 
 

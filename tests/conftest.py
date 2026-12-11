@@ -9,6 +9,23 @@ from __future__ import annotations
 import pytest
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _ensure_handler_globals():
+    """Bind commands.py lazy globals once per session.
+
+    Handlers reference heavy collaborators as bare globals that
+    ``cli.main`` normally binds via ``_ensure_handler_globals`` before
+    dispatch (bare name lookups bypass module ``__getattr__``). Tests
+    that call handlers directly therefore used to depend on an earlier
+    in-process CLI dispatch having populated the globals — an order
+    dependence that breaks when test files run in isolation.
+    """
+    from nupm import commands
+
+    commands._ensure_globals(commands._LAZY_IMPORTS.keys())
+    yield
+
+
 @pytest.fixture(autouse=True)
 def _no_daemon_autostart(monkeypatch):
     monkeypatch.setenv("NOVIUM_NO_AUTODAEMON", "1")
