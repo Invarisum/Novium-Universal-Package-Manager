@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).parent.resolve()))
 # (~300 ms with all its dependencies). This keeps `nupm --version` instant.
 if "--version" in sys.argv or "-V" in sys.argv:
     root = Path(__file__).resolve().parent.parent
-    version = "1.4.0rc18"
+    version = "1.4.0rc19"
     try:
         with open(root / "pyproject.toml", encoding="utf-8") as fh:
             for line in fh:
