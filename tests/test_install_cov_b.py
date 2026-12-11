@@ -352,7 +352,7 @@ class TestEditable(BaseInstallCoverage):
     def _local_pkg(self, name="myedit"):
         d = self.root / name
         d.mkdir(exist_ok=True)
-        (d / "mod.nvm").write_text("x = 1\n", encoding="utf-8")
+        (d / "mod.nom").write_text("x = 1\n", encoding="utf-8")
         return d
 
     def test_editable_symlink_with_existing_dest(self):
@@ -379,7 +379,7 @@ class TestEditable(BaseInstallCoverage):
             rc, out, err = self._call(package_spec=str(src), editable=True)
         self.assertEqual(rc, 0, out + err)
         self.assertIn("(copy)", out)
-        dest = self.proj / ".novium" / "packages" / "myedit" / "0.0.0" / "mod.nvm"
+        dest = self.proj / ".novium" / "packages" / "myedit" / "0.0.0" / "mod.nom"
         self.assertTrue(dest.is_file())
 
     def test_editable_post_install_error_degraded(self):

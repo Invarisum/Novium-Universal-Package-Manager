@@ -339,7 +339,7 @@ def project_needs(project_dir: Path | str) -> dict[str, str]:
             needs["uv"] = "uv.lock present"
     if (root / "Makefile").is_file():
         needs["make"] = "Makefile present"
-    if list(root.glob("*.nvm")) or list(root.glob("*.nvi")):
+    if list(root.glob("*.nom")) or list(root.glob("*.nom")):
         needs["cmake"] = needs.get("cmake", "Novium-language native builds use CMake")
     return needs
 

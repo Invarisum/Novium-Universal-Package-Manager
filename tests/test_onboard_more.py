@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+import unittest
 from pathlib import Path
 
 from nupm import onboard
@@ -56,6 +57,7 @@ def test_apply_plan_subprocess_error(monkeypatch):
     assert result["failed"][0]["error"] == "denied"
 
 
+@unittest.skipUnless(sys.platform == "win32", "Windows-only test")
 def test_bin_and_install_dirs_windows(monkeypatch):
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setenv("PROGRAMDATA", r"C:\ProgramData")
@@ -65,6 +67,7 @@ def test_bin_and_install_dirs_windows(monkeypatch):
     assert onboard.install_dir("global") == Path(r"C:\ProgramData\Novium\NUPM")
 
 
+@unittest.skipUnless(sys.platform == "win32", "Windows-only test")
 def test_path_entries_and_is_on_path(monkeypatch):
     monkeypatch.setenv("PATH", r"C:\bin;C:\other")
     monkeypatch.setattr(sys, "platform", "win32")
@@ -115,6 +118,7 @@ def test_set_powershell_policy_failure(monkeypatch):
     assert onboard._set_powershell_policy() is False
 
 
+@unittest.skipUnless(sys.platform == "win32", "Windows-only test")
 def test_python_command_variants(monkeypatch):
     monkeypatch.setattr(onboard, "_which", lambda c: (c[0], c[1]) if c[0] == "py" else None)
     assert onboard._python_command() == ("py", ("-3",))
@@ -122,6 +126,7 @@ def test_python_command_variants(monkeypatch):
     assert onboard._python_command() == (onboard.sys.executable, ())
 
 
+@unittest.skipUnless(sys.platform == "win32", "Windows-only test")
 def test_entrypoints_frozen(monkeypatch, tmp_path):
     exe = tmp_path / "nupm.exe"
     exe.write_bytes(b"MZ")

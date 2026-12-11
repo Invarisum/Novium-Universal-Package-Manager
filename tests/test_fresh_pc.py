@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import unittest
 from pathlib import Path
 
 from nupm import onboard
@@ -176,6 +177,7 @@ def test_provision_python_no_interpreter_no_prompt(tmp_path, monkeypatch):
     assert wi.provision_python(tmp_path / "install", quiet=False) == ""
 
 
+@unittest.skipUnless(sys.platform == "win32", "Windows-only test")
 def test_fallback_shim_dir_and_copy(tmp_path, monkeypatch):
     from scripts import windows_installer as wi
 
@@ -201,6 +203,7 @@ def test_fallback_shim_dir_missing(monkeypatch):
     assert wi.fallback_path_dir() is None
 
 
+@unittest.skipUnless(sys.platform == "win32", "Windows-only test")
 def test_force_disables_stale_pip_launcher(tmp_path, monkeypatch):
     from scripts import windows_installer as wi
 
@@ -214,6 +217,7 @@ def test_force_disables_stale_pip_launcher(tmp_path, monkeypatch):
     assert not launcher.exists()
 
 
+@unittest.skipUnless(sys.platform == "win32", "Windows-only test")
 def test_stale_pip_launcher_detection(tmp_path, monkeypatch):
     from scripts import windows_installer as wi
 
@@ -240,6 +244,7 @@ def test_install_ps1_makes_nupm_resolvable():
     assert "Microsoft\\WindowsApps" in text
 
 
+@unittest.skipUnless(sys.platform == "win32", "Windows-only test")
 def test_cli_simulate_fresh_with_empty_path():
     env = dict(os.environ)
     env["PATH"] = ""

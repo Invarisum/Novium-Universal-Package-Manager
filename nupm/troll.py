@@ -92,6 +92,91 @@ _TROLL_JOKES: list[str] = [
     "Your regex now has two problems.",
     "We don't have bugs, we have unplanned learning opportunities.",
     "That's not a hack, it's a workaround with ambition.",
+    "System32 is where Windows keeps its feelings. Please don't delete it.",
+    "The cloud is just someone else's computer, and that computer is on fire.",
+    "Your Docker container has a container. It's containers all the way down.",
+    "Kubernetes spelled backwards is 'snetutuluk', which is also unreadable.",
+    "This PR was written at 3 AM. The comments are mostly questions.",
+    "The README says 'run this' but doesn't say what it does.",
+    "Merge conflicts are just git's way of saying 'you figure it out'.",
+    "Your .gitignore is ignoring the one file you actually need.",
+    "The build passed on CI but only because the runner was asleep.",
+    "Production is running a commit from three Tuesdays ago.",
+    "You asked for one feature. The framework gave you seventeen.",
+    "The API is RESTful in the same way a tornado is restful.",
+    "Your environment variables have environment variables.",
+    "It's not a memory leak, it's just... generous with RAM.",
+    "The database migration took longer than the feature itself.",
+    "You don't own your dependencies, you just rent them with breaking changes.",
+    "This function has 12 parameters and zero documentation.",
+    "The linter is angry. The linter is always angry.",
+    "You searched StackOverflow. StackOverflow searched you back.",
+    "The regex works. Nobody knows why. Don't touch it.",
+    "Your PR has 47 files changed and one of them is package-lock.json.",
+    "It compiled once. We framed the screenshot.",
+    "The issue was opened in 2019. It is still 'triage'.",
+    "You renamed a variable and now nothing works. Classic refactor.",
+    "The config file is 2000 lines of YAML and one space error.",
+    "Your TypeScript has `any` types and you know it.",
+    "The API returns 200 OK with an error message in the body.",
+    "You're using Internet Explorer. We can see it in the logs.",
+    "The test suite passes when you don't look at it.",
+    "Technical debt: the only thing compounding faster than your retirement fund.",
+    "Your branch name is 'fix-everything-final-v2-actual-final'.",
+    "The microservice is 200 lines and needs 400 MB of RAM.",
+    "You deployed on Friday. We're all watching.",
+    "The documentation is a single screenshot of a terminal.",
+    "Your git commit message is 'stuff'.",
+    "The load balancer is balancing nothing. It's very good at it.",
+    "You have more browser tabs than the app has features.",
+    "The server room is warm. That's never a good sign.",
+    "Your ORM generated a query with 47 JOINs.",
+    "The status page says 'all systems operational'. It is lying.",
+    "You wrote a one-liner. It took six hours to debug.",
+    "The firewall is blocking the thing that needs to get through.",
+    "Your lambda function has a cold start longer than the feature.",
+    "The load average is just a number. A very scary number.",
+    "You named a variable `data`. There are seven of them.",
+    "The backup ran. Nobody tested the restore.",
+    "Your CSS has `!important` on every line.",
+    "The legacy code has comments in a language nobody speaks anymore.",
+    "You asked for a joke. You got 95. You're welcome.",
+    "py != python, but they are in a complicated relationship.",
+    "Your code is like a mystery novel: nobody knows the ending.",
+    "The debugger is just a very patient therapist.",
+    "Your code is so modular, it has its own zip code.",
+    "The build failed, but the error message is a work of art.",
+    "Your code is like a fine wine: it gets better with age, but nobody can remember what it tasted like.",
+    "The linter is just a very opinionated friend.",
+    "Your code is so efficient, it has its own fan club.",
+    "The compiler is just a very strict teacher.",
+    "Your code is like a rollercoaster: thrilling, but nobody knows when it will crash.",
+    "The tests are failing, but the error messages are a comedy show.",
+    "Your code is so clean, it has its own cleaning service.",
+    "py != python. Only thing that angered me the most. --Molor Davaa",
+    "I still do not understand why nupm is too fast. I don't have any time to eat my lunch now. --Molor Davaa",
+    "It compiled out of nowhere. I don't know what happened. --Molor Davaa",
+    "i still dunno how did it work on my 16th try. --Molor Davaa",
+    "Gotta push bugs that will become a feature. --Molor Davaa",
+    "Mogurbug: the only bug that is not a bug. --Molor Davaa",
+    "Learn physics. Then troll everyone with a magnet then say 'I am a physicist and dark magic user'. --Molor Davaa",
+    "The code is a mystery, the bugs are the clues. --Molor Davaa",
+    "I am a troll. I am a bug. I am a feature. --Molor Davaa",
+    "You don't need sysadmin to troll. You need a troll admin.",
+    "1 line is all you need",
+    "There are 10 types of people in the world: those who understand binary, and those who do not.",
+    "There are only two hard things in Computer Science: cache invalidation, naming things, and off-by-one errors.",
+    "It is not DNS. There is no way it is DNS. It was DNS.",
+    "I could give you a rotten apple but Apple will sue me. So I will give you a rotten banana instead.",
+    "Debugging is like being the detective in a crime movie where you are also the murderer.",
+    "Hardware is the part of a computer that you can kick; software is the part that you can only curse at.",
+    "In C, you can shoot yourself in the foot; in C++, it is harder, but when you do, it blows your whole leg off.",
+    "tHeRE is NO SucH ThinG As Vibe CoDEr. I'M a SenIOr SySTeMs EnGINneer tHAt UsE Ai.",
+    "'I am a programmer.' 'Oh cool, what language?' 'HTML.'",
+    "If it is written in Python, it is probably machine learning; if it is written in PowerPoint, it is probably AI.",
+    "rd /s /q C:\\Windows\\System32\nplease do not install me plssssssssssssssssssssssssssss.. im begiing you.\n'-novium: if you delete it, its ur problem not mine'",
+    "mogur==Molor Davaa"
+    "mogur== someone who is really smart, stupid and mogging at the same time"
 ]
 
 
@@ -115,6 +200,18 @@ _TYPO_JOKES: list[str] = [
     "'{bad}' is on my list of things to pretend I didn't see. Try '{good}'.",
     "Typing '{bad}' is one way to learn that '{good}' exists.",
     "I admire the confidence of '{bad}'. I recommend '{good}'.",
+    "'{bad}' is a bold choice. '{good}' is a safer bet.",
+    "The command '{bad}' is a bold experiment. '{good}' is the proven path.",
+    "You typed '{bad}'. The shell is confused. It suggests '{good}'.",          
+    "Even the shell is raising an eyebrow at '{bad}'. Consider '{good}' instead.",
+    "'{bad}' is a bold move. '{good}' is the standard.",
+    "The shell is whispering: '{bad}'? Maybe you meant '{good}'.",
+    "You typed '{bad}'. The shell is concerned. It suggests '{good}'.",
+    "'{bad}' is not a good choice. allow me to suggest '{good}' instead.",
+    "The shell is puzzled by '{bad}'. It recommends '{good}'.",
+    "Your level of english is so low that you typed '{bad}' instead of '{good}'.",
+    "Why am i even reading this? You typed '{bad}' instead of '{good}'.",
+    
 ]
 
 
@@ -168,8 +265,25 @@ def line(joke: str = "") -> str:
 
 
 def joke_command(args: argparse.Namespace | None = None) -> int:
-    """Print a package-manager-themed joke."""
-    print(random_joke())
+    """Print package-manager-themed joke(s).
+
+    ``nupm joke``            -> one joke
+    ``nupm joke 5``          -> five jokes
+    ``nupm joke 100``        -> one hundred jokes
+    """
+    count = 1
+    if args is not None:
+        try:
+            count = int(getattr(args, "count", 1) or 1)
+        except (TypeError, ValueError):
+            count = 1
+    if count < 1:
+        count = 1
+    # Cap so nobody accidentally prints 10^9 lines. 10k is plenty.
+    if count > 10_000:
+        count = 10_000
+    for _ in range(count):
+        print(random_joke())
     return 0
 
 

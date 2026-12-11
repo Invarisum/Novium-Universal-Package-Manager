@@ -1,4 +1,4 @@
-"""Novium Language Handler: Handles .nvm bytecode/source, .nvi interpreter, and .nvw web modules."""
+"""Novium Language Handler: Handles .nom bytecode/source, .nom interpreter, and .nom web modules."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from .base import PackageHandler, copy_tree
 
 
 class LangHandler(PackageHandler):
-    """Handles Novium language packages (.nvm, .nvi, .nvw) and updates the module registry."""
+    """Handles Novium language packages (.nom, .nom, .nom) and updates the module registry."""
 
     @property
     def kind(self) -> str:
@@ -57,9 +57,9 @@ class LangHandler(PackageHandler):
                 continue
 
             pkg_dir = packages_root / node.name / str(node.version)
-            # Discover .nvm, .nvi, .nvw entry points
+            # Discover .nom, .nom, .nom entry points
             entry_points: list[str] = []
-            for ext in [".nvm", ".nvi", ".nvw"]:
+            for ext in [".nom", ".nom", ".nom"]:
                 for f in pkg_dir.glob(f"*{ext}"):
                     entry_points.append(str(f.relative_to(project_dir)).replace("\\", "/"))
 

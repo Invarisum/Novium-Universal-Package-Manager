@@ -40,7 +40,8 @@ def main():
     # Publish using the registry API directly
     bundle_path = os.path.join(proj_dir, "novium.json")
     url = "http://127.0.0.1:18907/packages/test-pkg/1.0.0"
-    body = open(bundle_path, "rb").read()
+    with open(bundle_path, "rb") as f:
+        body = f.read()
     actual_sha = hashlib.sha256(body).hexdigest()
     req = urllib.request.Request(url, data=body, method="PUT")
     req.add_header("Content-Type", "application/octet-stream")

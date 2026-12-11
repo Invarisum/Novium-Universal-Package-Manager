@@ -323,7 +323,7 @@ def requirements() -> dict[str, Requirement]:
         installers={
             "windows": {"user": (_winget("OpenJS.NodeJS", "user"),),
                         "global": (_winget("OpenJS.NodeJS", "global"),)},
-            "linux": {"user": (_manual("Install node with nvm or your distro package manager."),),
+            "linux": {"user": (_manual("Install node with nom or your distro package manager."),),
                       "global": (_apt("nodejs"),)},
             "darwin": {"user": (_brew("node"),), "global": (_brew("node"),)},
         },
@@ -660,22 +660,22 @@ def _windows_add_path(directory: Path, scope: str) -> bool:
         return False
     try:
         if scope == "global":
-            root = winreg.HKEY_LOCAL_MACHINE
+            root = winreg.HKEY_LOCAL_MACHINE  # type: ignore[attr-defined]
             sub = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
         else:
-            root = winreg.HKEY_CURRENT_USER
+            root = winreg.HKEY_CURRENT_USER  # type: ignore[attr-defined]
             sub = "Environment"
-        with winreg.OpenKey(root, sub, 0, winreg.KEY_READ | winreg.KEY_WRITE) as key:
+        with winreg.OpenKey(root, sub, 0, winreg.KEY_READ | winreg.KEY_WRITE) as key:  # type: ignore[attr-defined]
             try:
-                current, kind = winreg.QueryValueEx(key, "Path")
+                current, kind = winreg.QueryValueEx(key, "Path")  # type: ignore[attr-defined]
             except FileNotFoundError:
-                current, kind = "", winreg.REG_EXPAND_SZ
+                current, kind = "", winreg.REG_EXPAND_SZ  # type: ignore[attr-defined]
             parts = [p for p in str(current).split(";") if p.strip()]
             target = str(directory)
             if any(p.strip('"').lower() == target.lower() for p in parts):
                 return True
             parts.append(target)
-            winreg.SetValueEx(key, "Path", 0, kind or winreg.REG_EXPAND_SZ, ";".join(parts))
+            winreg.SetValueEx(key, "Path", 0, kind or winreg.REG_EXPAND_SZ, ";".join(parts))  # type: ignore[attr-defined]
         _broadcast_setting_change()
         return True
     except OSError:

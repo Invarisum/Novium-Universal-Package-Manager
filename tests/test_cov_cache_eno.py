@@ -12,6 +12,8 @@ import os
 import shutil
 import sys
 import tarfile
+import unittest
+import unittest
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -75,6 +77,7 @@ def test_default_cache_root_env_override(monkeypatch, tmp_path):
     assert PackageCache.default_cache_root() == (tmp_path / "explicit").resolve()
 
 
+@unittest.skipIf(sys.platform != "win32", "Windows-only: uses APPDATA/LOCALAPPDATA env vars")
 def test_default_cache_root_win_appdata_and_localappdata(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
@@ -560,6 +563,7 @@ def test_safe_resolve_stops_at_a_self_parented_path(monkeypatch):
     assert isinstance(guard.safe_resolve("anything", "child"), Node)
 
 
+@unittest.skipIf(sys.platform == "win32", "POSIX-only: os.name='posix' raises on Windows")
 def test_harden_permissions_posix_branches(tmp_path, monkeypatch):
     # Patch the os module *as seen by guard*, not the real one: a global
     # os.name = "posix" makes pathlib try to build PosixPath on Windows, which

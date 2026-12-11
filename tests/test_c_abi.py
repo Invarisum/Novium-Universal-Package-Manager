@@ -67,7 +67,7 @@ class TestCAbi(unittest.TestCase):
             p_dir.mkdir()
             m = NoviumManifest(name="test-cabi-pkg", version="1.0.0", description="Test C ABI package")
             m.save(p_dir)
-            (p_dir / "index.nvm").write_text("// sample bytecode", encoding="utf-8")
+            (p_dir / "index.nom").write_text("// sample bytecode", encoding="utf-8")
 
             reg_dir = Path(td) / "registry"
             rc = pkg_publish(p_dir, version="1.0.0", registry_dir=reg_dir)

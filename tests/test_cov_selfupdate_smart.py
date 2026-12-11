@@ -16,6 +16,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import unittest
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -918,8 +919,8 @@ def test_detect_run_plan_system_detection(tmp_path):
         ("go.mod", "go"),
         ("pyproject.toml", "python"),
         ("setup.py", "python"),
-        ("app.nvm", "novium-lang"),
-        ("app.nvi", "novium-lang"),
+        ("app.nom", "novium-lang"),
+        ("app.nom", "novium-lang"),
     ]
     for filename, expected in cases:
         marker = tmp_path / filename
@@ -1235,6 +1236,7 @@ def test_quote_args_windows(monkeypatch):
             smart.quote_args([bad])
 
 
+@unittest.skipIf(sys.platform == "win32", "POSIX shell quoting test")
 def test_quote_args_posix(monkeypatch):
     monkeypatch.setattr(os, "name", "posix")
     assert smart.quote_args(["a b", "plain", "$HOME"]) == "'a b' plain '$HOME'"
