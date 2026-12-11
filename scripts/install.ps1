@@ -1279,6 +1279,16 @@ Write-Host ""
 
 # A double-clicked installer closes its console immediately on exit; hold it
 # open so the messages above can actually be read. Automation passes -NoPause.
-if (-not $NoPause -and [Environment]::UserInteractive) {
-    try { Read-Host "nupm: press Enter to close this window" } catch { }
+# The wait is bounded (60 s): a terminal-launched installer must never sit
+# at this prompt indefinitely looking hung.
+if (-not $NoPause -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+    try {
+        Write-Host "nupm: installation complete. Press Enter to close this window (auto-closes in 60s)... " -NoNewline
+        $deadline = (Get-Date).AddSeconds(60)
+        while ((Get-Date) -lt $deadline) {
+            if ([Console]::KeyAvailable) { [void][Console]::ReadKey($true); break }
+            Start-Sleep -Milliseconds 100
+        }
+        Write-Host ""
+    } catch { }
 }

@@ -16,6 +16,7 @@ import argparse
 import contextlib
 import os
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
@@ -132,7 +133,7 @@ def _ok(name: str, detail: str = "") -> None:
 
 def _progress_line(label: str, done: int, total: int | None,
                    started: float, final: bool = False,
-                   stream=None) -> str:
+                   stream=None, verb: str = "downloading") -> str:
     """Render one rustup-style progress line.
 
     Returns the line string; callers write it.  When ``final`` is True the
@@ -151,10 +152,10 @@ def _progress_line(label: str, done: int, total: int | None,
         eta = max(0.0, total - done) / rate
         filled = max(0, min(bar_width, int(bar_width * pct / 100)))
         bar = "[" + "#" * filled + "-" * (bar_width - filled) + "]"
-        line = (f"\r  {label:<12} downloading {bar} "
+        line = (f"\r  {label:<12} {verb} {bar} "
                 f"{_human_size(done)} ({speed}, ETA: {eta:.0f}s)")
     else:
-        line = (f"\r  {label:<12} downloading {_human_size(done)} ({speed})")
+        line = (f"\r  {label:<12} {verb} {_human_size(done)} ({speed})")
     if final:
         line += "\n"
     stream.write(line)
@@ -624,11 +625,44 @@ def _copy_payload(install_dir: Path, payload: Path, quiet: bool) -> int:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, dest)
         copied += source.stat().st_size
-        _progress_line("nupm payload", copied, total, started)
-    _progress_line("nupm payload", copied, total, started, final=True)
+        _progress_line("nupm payload", copied, total, started, verb="installing")
+    _progress_line("nupm payload", copied, total, started, final=True,
+                   verb="installing")
     if not quiet:
         _ok("nupm payload", _human_size(copied))
     return copied
+
+
+def _copy_with_retry(source: Path, dest: Path, retries: int = 20,
+                     delay: float = 0.5) -> None:
+    """Copy a file, retrying while the destination is locked.
+
+    Overwriting ``bin\\nupm.exe`` right after stopping the old daemon can
+    still race the dying bootloader parent releasing the executable image;
+    a short retry loop (up to ~10 s) rides out that shutdown instead of
+    crashing the installer mid-upgrade. If the lock persists (e.g. an old
+    interactive ``nupm`` picker still open in some terminal), fall back to
+    renaming the locked file aside — Windows allows renaming a running
+    EXE — and putting the new file in its place.
+    """
+    last_exc: PermissionError | None = None
+    for attempt in range(retries):
+        try:
+            shutil.copy2(source, dest)
+            return
+        except PermissionError as exc:
+            last_exc = exc
+            if attempt in (4, 9, 14) and dest.is_file():
+                try:
+                    aside = dest.with_name(f"{dest.name}.old-{os.getpid()}")
+                    os.rename(dest, aside)
+                    shutil.copy2(source, dest)
+                    return
+                except OSError:
+                    pass
+            time.sleep(delay)
+    assert last_exc is not None
+    raise last_exc
 
 
 def _write_launchers(install_dir: Path, bin_dir: Path, python_exe: str | None,
@@ -639,13 +673,13 @@ def _write_launchers(install_dir: Path, bin_dir: Path, python_exe: str | None,
     built_fast = ROOT / "dist" / "windows" / "nupm-fast.exe"
     fast_source = bundled_fast if bundled_fast.is_file() else built_fast
     if fast_source.is_file():
-        shutil.copy2(fast_source, bin_dir / "nupm-fast.exe")
+        _copy_with_retry(fast_source, bin_dir / "nupm-fast.exe")
 
     for name, entry in (("nupm", "novium-upm.py"), ("novium", "novium.py")):
         source = root / "bin" / f"{name}.exe"
         exe = bin_dir / f"{name}.exe"
         if source.is_file():
-            shutil.copy2(source, exe)
+            _copy_with_retry(source, exe)
         if exe.is_file():
             if name == "nupm":
                 # Try the native fast client first (daemon-backed, ~10-80 ms);
@@ -774,6 +808,33 @@ def _register_uninstall(install_dir: Path, bin_dir: Path, scope: str,
         _warn("NUPM will not appear in Add/Remove Programs until registry registration succeeds")
 
 
+def _stop_daemon(quiet: bool = False) -> None:
+    """Stop a daemon left over from a previous version, if one is running.
+
+    Must run before any installed EXE is overwritten: a daemon started
+    from the old ``bin\\nupm.exe`` locks that file, and even when the copy
+    succeeds the stale daemon keeps serving the old version indefinitely
+    (``_warm_server`` would otherwise just report "already running").
+    """
+    state = Path(os.environ.get("NOVIUM_DAEMON_FILE", "").strip()
+                 or Path(tempfile.gettempdir()) / "novium-daemon.txt")
+    try:
+        port = int(state.read_text(encoding="ascii").split()[0])
+    except (OSError, ValueError, IndexError):
+        return
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=2) as conn:
+            conn.sendall(b"NUPX")
+    except OSError:
+        return
+    if not quiet:
+        _info("stopped previous daemon (new version will restart it)")
+    for _ in range(30):
+        if not state.is_file():
+            break
+        time.sleep(0.1)
+
+
 def _warm_server(bin_dir: Path) -> None:
     """Start the persistent daemon so later commands are fast immediately."""
     subprocess.run([str(bin_dir / "nupm.cmd"), "daemon", "start"],
@@ -801,6 +862,7 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
         return 1
 
     _clean_stale_launchers(quiet)
+    _stop_daemon(quiet)
     _apply_force(install_dir, bin_dir, force, quiet)
 
     install_dir.mkdir(parents=True, exist_ok=True)
@@ -881,9 +943,17 @@ def main(argv: list[str] | None = None) -> int:
                  scope="global" if args.global_scope else "user", force=force)
     # A double-clicked setup EXE closes its console immediately on exit; hold it
     # open so the messages above can actually be read. Automation passes --quiet.
+    # The wait is bounded (60 s): an unattended or terminal-launched installer
+    # must never sit at this prompt indefinitely looking hung.
     if not quiet and rc == 0 and sys.stdin.isatty():
-        with contextlib.suppress(EOFError, KeyboardInterrupt):
-            input("nupm setup: press Enter to close this window")
+        def _wait_enter() -> None:
+            with contextlib.suppress(EOFError, KeyboardInterrupt):
+                input("nupm setup: installation complete. "
+                      "Press Enter to close this window (auto-closes in 60s)... ")
+
+        _waiter = threading.Thread(target=_wait_enter, daemon=True)
+        _waiter.start()
+        _waiter.join(timeout=60)
     return rc
 
 

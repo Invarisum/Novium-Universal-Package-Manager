@@ -149,10 +149,16 @@ def serve(*, host: str = "127.0.0.1", port: int = 0) -> int:
     listener.bind((host, port))
     listener.listen(16)
     actual_port = listener.getsockname()[1]
+    # Third line: daemon code version, so clients/installers can detect a
+    # stale daemon left over from a previous version and restart it instead
+    # of continuing to serve old code indefinitely.
+    from . import __version__ as _daemon_version
+
     # newline="\n": text mode on Windows would translate to \r\n and leave a
     # trailing \r on the token when the C++ client reads it with getline().
-    state_path().write_text(f"{actual_port}\n{token}\n", encoding="ascii",
-                            newline="\n")
+    state_path().write_text(
+        f"{actual_port}\n{token}\n{_daemon_version}\n",
+        encoding="ascii", newline="\n")
     global _stop_requested
     _stop_requested = False
     try:
@@ -174,8 +180,13 @@ def status() -> dict[str, Any]:
     if not path.is_file():
         return {"running": False}
     try:
-        port, token = path.read_text(encoding="ascii").split()[:2]
-        return {"running": True, "port": int(port), "token": token}
+        parts = path.read_text(encoding="ascii").split()
+        port, token = parts[:2]
+        info: dict[str, Any] = {"running": True, "port": int(port),
+                                "token": token}
+        if len(parts) > 2:
+            info["version"] = parts[2]
+        return info
     except (OSError, ValueError):
         return {"running": False}
 

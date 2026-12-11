@@ -1651,7 +1651,15 @@ def main(argv: list[str] | None = None) -> int:
     if not os.environ.get("NOVIUM_IN_DAEMON"):
         from . import daemon
 
-        if daemon.status().get("running"):
+        _dstatus = daemon.status()
+        _dversion = _dstatus.get("version") if _dstatus.get("running") else None
+        if _dstatus.get("running") and _dversion and _dversion != _pkg_version:
+            # Stale daemon from a previous version: it would keep serving
+            # old code forever. Shut it down; this process runs the command
+            # and the finally-block autostart brings up a fresh daemon.
+            daemon.stop()
+            _dstatus = {"running": False}
+        if _dstatus.get("running"):
             _fast_exe = _find_fast_exe()
             if _fast_exe is not None:
                 try:

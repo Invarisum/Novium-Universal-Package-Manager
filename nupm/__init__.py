@@ -23,17 +23,23 @@ def _source_version() -> str:
     for source checkouts the adjacent pyproject.toml is the same source of
     truth and can be read in well under a millisecond.
     """
-    try:
-        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        with open(os.path.join(root, "pyproject.toml"), encoding="utf-8") as handle:
-            for line in handle:
-                line = line.strip()
-                if line.startswith("version") and "=" in line:
-                    value = line.split("=", 1)[1].strip().strip("\"'")
-                    if value:
-                        return value
-    except (OSError, UnicodeError):
-        pass
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    # Frozen (PyInstaller) builds collect the package at the bundle root
+    # while pyproject.toml ships under payload/ — check both locations so
+    # the reported version tracks the shipped pyproject, not whatever
+    # stale dist metadata the build environment happened to have.
+    for candidate in (os.path.join(root, "pyproject.toml"),
+                      os.path.join(root, "payload", "pyproject.toml")):
+        try:
+            with open(candidate, encoding="utf-8") as handle:
+                for line in handle:
+                    line = line.strip()
+                    if line.startswith("version") and "=" in line:
+                        value = line.split("=", 1)[1].strip().strip("\"'")
+                        if value:
+                            return value
+        except (OSError, UnicodeError):
+            continue
     return ""
 
 
