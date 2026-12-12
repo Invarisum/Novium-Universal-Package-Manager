@@ -47,6 +47,28 @@ def _heartbeat(label: str, stop: threading.Event, interval: float = 2.0) -> None
     sys.stderr.flush()
 
 
+@contextlib.contextmanager
+def _spin(label: str, quiet: bool = False):
+    """Run a silent subprocess step with a live heartbeat line.
+
+    Anything that can take seconds without producing output (Python
+    probes, smoke tests, shell registration, daemon start) gets wrapped
+    so the installer never looks hung.
+    """
+    if quiet:
+        yield
+        return
+    stop = threading.Event()
+    thread = threading.Thread(target=_heartbeat, args=(label, stop),
+                              daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join(timeout=2)
+
+
 #: Rust-style host triple for the machine banner (best effort).
 _HOST_TUPLE: str | None = None
 
@@ -152,8 +174,14 @@ def _progress_line(label: str, done: int, total: int | None,
         eta = max(0.0, total - done) / rate
         filled = max(0, min(bar_width, int(bar_width * pct / 100)))
         bar = "[" + "#" * filled + "-" * (bar_width - filled) + "]"
-        line = (f"\r  {label:<12} {verb} {bar} "
-                f"{_human_size(done)} ({speed}, ETA: {eta:.0f}s)")
+        if pct < 5:
+            # Early rate estimates swing wildly (tiny first files); show
+            # elapsed time instead of a scary/wrong ETA.
+            line = (f"\r  {label:<12} {verb} {bar} "
+                    f"{_human_size(done)} ({elapsed:.0f}s elapsed)")
+        else:
+            line = (f"\r  {label:<12} {verb} {bar} "
+                    f"{_human_size(done)} ({speed}, ETA: {eta:.0f}s)")
     else:
         line = (f"\r  {label:<12} {verb} {_human_size(done)} ({speed})")
     if final:
@@ -505,10 +533,11 @@ def provision_python(install_dir: Path, quiet: bool) -> str:
     if shutil.which("py"):
         try:
             import subprocess as _subprocess
-            _proc = _subprocess.run(
-                ["py", "-3", "-c", "import sys; print(sys.executable)"],
-                capture_output=True, text=True, timeout=10, check=False,
-            )
+            with _spin("checking Python", quiet):
+                _proc = _subprocess.run(
+                    ["py", "-3", "-c", "import sys; print(sys.executable)"],
+                    capture_output=True, text=True, timeout=10, check=False,
+                )
             if _proc.returncode == 0 and _proc.stdout.strip():
                 if not quiet:
                     _ok("python", _proc.stdout.strip())
@@ -773,8 +802,9 @@ def _verify_install(bin_dir: Path, quiet: bool) -> bool:
         print("nupm setup: launcher was not created", file=sys.stderr)
         return False
     try:
-        result = subprocess.run([str(launcher), "--version"],
-                                capture_output=True, text=True, timeout=30)
+        with _spin("verifying install", quiet):
+            result = subprocess.run([str(launcher), "--version"],
+                                    capture_output=True, text=True, timeout=30)
         if result.returncode != 0:
             print("nupm setup: smoke test failed", file=sys.stderr)
             return False
@@ -793,9 +823,10 @@ def _register_shell(bin_dir: Path, quiet: bool) -> None:
     launcher = bin_dir / "nupm.cmd"
     if launcher.is_file():
         try:
-            for shell_name in ("powershell", "pwsh"):
-                subprocess.run([str(launcher), "shell", "init", shell_name, "--install"],
-                               capture_output=True, text=True, timeout=30, check=False)
+            with _spin("registering PowerShell profile", quiet):
+                for shell_name in ("powershell", "pwsh"):
+                    subprocess.run([str(launcher), "shell", "init", shell_name, "--install"],
+                                   capture_output=True, text=True, timeout=30, check=False)
         except Exception:
             pass
 
@@ -829,16 +860,18 @@ def _stop_daemon(quiet: bool = False) -> None:
         return
     if not quiet:
         _info("stopped previous daemon (new version will restart it)")
-    for _ in range(30):
-        if not state.is_file():
-            break
-        time.sleep(0.1)
+    with _spin("waiting for previous daemon to exit", quiet):
+        for _ in range(30):
+            if not state.is_file():
+                break
+            time.sleep(0.1)
 
 
-def _warm_server(bin_dir: Path) -> None:
+def _warm_server(bin_dir: Path, quiet: bool = False) -> None:
     """Start the persistent daemon so later commands are fast immediately."""
-    subprocess.run([str(bin_dir / "nupm.cmd"), "daemon", "start"],
-                   capture_output=True, text=True, timeout=20, check=False)
+    with _spin("starting background daemon", quiet):
+        subprocess.run([str(bin_dir / "nupm.cmd"), "daemon", "start"],
+                       capture_output=True, text=True, timeout=20, check=False)
 
 
 def _print_summary(install_dir: Path, quiet: bool) -> None:
@@ -883,7 +916,7 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
 
     _register_shell(bin_dir, quiet)
     _register_uninstall(install_dir, bin_dir, scope, quiet)
-    _warm_server(bin_dir)
+    _warm_server(bin_dir, quiet)
     _print_summary(install_dir, quiet)
     return 0
 
@@ -943,18 +976,48 @@ def main(argv: list[str] | None = None) -> int:
                  scope="global" if args.global_scope else "user", force=force)
     # A double-clicked setup EXE closes its console immediately on exit; hold it
     # open so the messages above can actually be read. Automation passes --quiet.
-    # The wait is bounded (60 s): an unattended or terminal-launched installer
-    # must never sit at this prompt indefinitely looking hung.
+    # The wait is bounded (60 s) with a visible countdown: an unattended or
+    # terminal-launched installer must never sit at this prompt indefinitely
+    # looking hung.
     if not quiet and rc == 0 and sys.stdin.isatty():
+        _wait_with_countdown(60)
+    return rc
+
+
+def _wait_with_countdown(seconds: int) -> None:
+    """Show a ticking close countdown; any Enter keypress closes early."""
+    try:
+        import msvcrt
+    except ImportError:
+        msvcrt = None  # type: ignore[assignment]
+    if msvcrt is None:
         def _wait_enter() -> None:
             with contextlib.suppress(EOFError, KeyboardInterrupt):
                 input("nupm setup: installation complete. "
-                      "Press Enter to close this window (auto-closes in 60s)... ")
+                      "Press Enter to close this window... ")
 
-        _waiter = threading.Thread(target=_wait_enter, daemon=True)
-        _waiter.start()
-        _waiter.join(timeout=60)
-    return rc
+        waiter = threading.Thread(target=_wait_enter, daemon=True)
+        waiter.start()
+        waiter.join(timeout=seconds)
+        return
+    deadline = time.monotonic() + seconds
+    while True:
+        remaining = int(deadline - time.monotonic())
+        if remaining <= 0:
+            sys.stdout.write("\r" + " " * 80 + "\r")
+            sys.stdout.flush()
+            return
+        sys.stdout.write(
+            f"\rnupm setup: installation complete. "
+            f"Press Enter to close this window (auto-closes in {remaining}s)...".ljust(80))
+        sys.stdout.flush()
+        for _ in range(10):
+            if msvcrt.kbhit():
+                key = msvcrt.getwch()
+                if key in ("\r", "\n"):
+                    sys.stdout.write("\n")
+                    return
+            time.sleep(0.1)
 
 
 if __name__ == "__main__":

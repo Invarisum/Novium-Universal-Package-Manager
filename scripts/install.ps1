@@ -1159,8 +1159,13 @@ function Register-PowerShell {
 
     # Always use "installed PATH shims" mode. Source-checkout mode would embed a
     # bare `python` call in the profile, which fails on machines without Python.
-    foreach ($name in @('powershell', 'pwsh')) {
-        & $launcher shell init $name --install *> $null
+    Write-InstallHeartbeat -Label "registering PowerShell profile" -Interval 1.0
+    try {
+        foreach ($name in @('powershell', 'pwsh')) {
+            & $launcher shell init $name --install *> $null
+        }
+    } finally {
+        Finish-InstallHeartbeat
     }
     Write-Host "nupm: PowerShell profile registered (restart the shell to load it)."
 }
@@ -1235,7 +1240,12 @@ Register-PowerShell
 
 # Initialize a project manifest so the install is immediately usable.
 Write-Host "nupm: initializing project manifest (novium.json)..."
-& (Join-Path $binDir "nupm.cmd") init --force *> $null
+Write-InstallHeartbeat -Label "initializing project manifest" -Interval 1.0
+try {
+    & (Join-Path $binDir "nupm.cmd") init --force *> $null
+} finally {
+    Finish-InstallHeartbeat
+}
 if ($LASTEXITCODE -ne 0) {
     Write-Warning "nupm: init finished with exit code $LASTEXITCODE; run 'nupm init' manually."
 } else {
@@ -1283,10 +1293,19 @@ Write-Host ""
 # at this prompt indefinitely looking hung.
 if (-not $NoPause -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
     try {
-        Write-Host "nupm: installation complete. Press Enter to close this window (auto-closes in 60s)... " -NoNewline
         $deadline = (Get-Date).AddSeconds(60)
+        $lastShown = -1
         while ((Get-Date) -lt $deadline) {
-            if ([Console]::KeyAvailable) { [void][Console]::ReadKey($true); break }
+            $remaining = [int][Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds)
+            if ($remaining -ne $lastShown) {
+                $lastShown = $remaining
+                $line = "nupm: installation complete. Press Enter to close this window (auto-closes in ${remaining}s)... "
+                Write-Host "`r$($line.PadRight(110))" -NoNewline
+            }
+            if ([Console]::KeyAvailable) {
+                $key = [Console]::ReadKey($true)
+                if ($key.Key -eq 'Enter') { break }
+            }
             Start-Sleep -Milliseconds 100
         }
         Write-Host ""
