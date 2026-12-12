@@ -13,8 +13,10 @@
 #ifdef _WIN32
 // windows.h defines min/max macros that collide with std::max below.
 #define NOMINMAX
+#include <direct.h>
 #include <io.h>
 #include <winsock2.h>
+#include <windows.h>
 #include <ws2tcpip.h>
 #pragma comment(lib, "ws2_32.lib")
 #else
@@ -166,10 +168,28 @@ static uint32_t get32(const char* data) {
 
 static bool fd_is_tty(std::FILE* stream) {
 #ifdef _WIN32
-    return _isatty(_fileno(stream)) != 0;
+    // _isatty() reports true for the NUL device, so DEVNULL redirections
+    // would look interactive. GetConsoleMode only succeeds on real
+    // console handles.
+    DWORD handle_id = STD_INPUT_HANDLE;
+    int fd = _fileno(stream);
+    if (fd == 1) handle_id = STD_OUTPUT_HANDLE;
+    else if (fd == 2) handle_id = STD_ERROR_HANDLE;
+    DWORD mode = 0;
+    return GetConsoleMode(GetStdHandle(handle_id), &mode) != 0;
 #else
     return isatty(fileno(stream)) != 0;
 #endif
+}
+
+static std::string current_dir() {
+    char buffer[4096];
+#ifdef _WIN32
+    if (_getcwd(buffer, sizeof(buffer))) return std::string(buffer);
+#else
+    if (getcwd(buffer, sizeof(buffer))) return std::string(buffer);
+#endif
+    return std::string();
 }
 
 static bool env_truthy(const char* name) {
@@ -264,6 +284,12 @@ static int try_daemon_args(const std::vector<std::string>& full) {
         put32(payload, static_cast<uint32_t>(full[i].size()));
         payload += full[i];
     }
+    // Working directory last: the daemon must run in the client's project.
+    {
+        std::string cwd = current_dir();
+        put32(payload, static_cast<uint32_t>(cwd.size()));
+        payload += cwd;
+    }
     if (send(sock, payload.data(), static_cast<int>(payload.size()), 0) < 0) {
 #ifdef _WIN32
         closesocket(sock); WSACleanup();
@@ -334,7 +360,9 @@ int main(int argc, char** argv) {
         std::fputs(FAST_HELP, stdout);
         return 0;
     }
-    if (argc >= 2 && std::strcmp(argv[1], "joke") == 0) {
+    // Only the bare `joke` form is served natively; `joke N` must delegate
+    // so the Python handler can honour the count (and its 10000 cap).
+    if (argc == 2 && std::strcmp(argv[1], "joke") == 0) {
         std::printf("%s\n", JOKES[static_cast<size_t>(std::rand()) % 5]);
         return 0;
     }

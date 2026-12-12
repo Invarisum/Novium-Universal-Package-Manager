@@ -170,9 +170,33 @@ _PARSER_CORRECTION: tuple[str, list[str]] | None = None
 _PARSER_JOKE: str = ""
 
 
+def _stdin_is_console() -> bool:
+    """True only for a real console stdin (not a pipe/file/NUL device).
+
+    MSVCRT ``_isatty`` reports true for the NUL device, so a plain
+    ``sys.stdin.isatty()`` check misclassifies ``< NUL`` redirections as
+    interactive on Windows. ``GetConsoleMode`` only succeeds for real
+    console handles.
+    """
+    isatty = getattr(sys.stdin, "isatty", None)
+    if not isatty or not isatty():
+        return False
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            import msvcrt
+
+            mode = ctypes.c_ulong()
+            return bool(ctypes.windll.kernel32.GetConsoleMode(
+                msvcrt.get_osfhandle(0), ctypes.byref(mode)))
+        except Exception:
+            return False
+    return True
+
+
 def _interactive() -> bool:
     """True only for a real human terminal (argparse errors predate ux.session)."""
-    if not sys.stdin.isatty():
+    if not _stdin_is_console():
         return False
     argv = list(_PARSER_ARGV) or sys.argv[1:]
     if any(flag in argv for flag in ("--non-interactive", "--json", "--quiet")):

@@ -123,6 +123,7 @@ def _read_exact(conn: socket.socket, size: int) -> bytes:
 def handle(conn: socket.socket, token: str) -> None:
     global _stop_requested
     saved_env: dict[str, str | None] = {}
+    saved_cwd: str | None = None
     try:
         magic = _read_exact(conn, 4)
         if magic == SHUTDOWN:
@@ -144,6 +145,14 @@ def handle(conn: socket.socket, token: str) -> None:
         for _ in range(min(argc, 256)):
             size = int.from_bytes(_read_exact(conn, 4), "little")
             argv.append(_read_exact(conn, size).decode("utf-8", "replace"))
+        # Protocol v2 clients append their working directory: the daemon
+        # must execute in the client's project, not its own startup dir.
+        client_cwd = ""
+        if magic == MAGIC:
+            cwd_len = int.from_bytes(_read_exact(conn, 4), "little")
+            if cwd_len:
+                client_cwd = _read_exact(conn, cwd_len).decode(
+                    "utf-8", "replace")
         # Acknowledge receipt immediately: the client uses a short timeout
         # waiting for this byte (a wedged/dead daemon must fail fast), then
         # switches to a long timeout for the actual response, which may
@@ -177,6 +186,12 @@ def handle(conn: socket.socket, token: str) -> None:
         _set_env("FORCE_COLOR", "1" if flags & FLAG_FORCE_COLOR else None)
         out = _CaptureStream(bool(flags & FLAG_STDOUT_TTY))
         err = _CaptureStream(bool(flags & FLAG_STDERR_TTY))
+        if client_cwd:
+            try:
+                saved_cwd = os.getcwd()
+                os.chdir(client_cwd)
+            except OSError:
+                saved_cwd = None
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = int(main(argv) or 0)
@@ -195,6 +210,9 @@ def handle(conn: socket.socket, token: str) -> None:
         # broken pipe writing the response) must never kill the daemon.
         pass
     finally:
+        if saved_cwd:
+            with contextlib.suppress(OSError):
+                os.chdir(saved_cwd)
         for _key, _old in saved_env.items():
             if _old is None:
                 os.environ.pop(_key, None)

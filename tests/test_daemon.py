@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import socket
+from pathlib import Path
 
 from nupm import daemon
 
@@ -72,6 +73,7 @@ def test_handle_catches_system_exit(monkeypatch):
     payload += (0).to_bytes(4, "little")  # capability flags (protocol v2)
     payload += (1).to_bytes(4, "little")
     payload += (1).to_bytes(4, "little") + b"x"
+    payload += (0).to_bytes(4, "little")  # cwd (empty = keep daemon cwd)
     left.sendall(payload)
     daemon.handle(right, "secret")
     assert left.recv(1) == b"K"  # ack byte sent once the request is read
@@ -176,6 +178,7 @@ def test_handle_survives_command_error(monkeypatch):
     payload += (0).to_bytes(4, "little")
     payload += (1).to_bytes(4, "little")
     payload += (1).to_bytes(4, "little") + b"x"
+    payload += (0).to_bytes(4, "little")  # cwd
     left.sendall(payload)
     daemon.handle(right, "secret")
     assert left.recv(1) == b"K"
@@ -194,6 +197,7 @@ def test_handle_runs_command_over_socket(monkeypatch):
     payload += len(args).to_bytes(4, "little")
     for arg in args:
         payload += len(arg).to_bytes(4, "little") + arg.encode()
+    payload += (0).to_bytes(4, "little")  # cwd
 
     # Patch cli.main imported inside handle.
     import nupm.cli
@@ -232,6 +236,7 @@ def test_handle_propagates_client_capability_flags(monkeypatch):
         seen["env_tty"] = os.environ.get("NOVIUM_DAEMON_STDERR_TTY")
         seen["troll"] = os.environ.get("NOVIUM_TROLL")
         seen["no_color"] = os.environ.get("NO_COLOR")
+        seen["cwd"] = os.getcwd()
         return 0
 
     monkeypatch.setattr(nupm.cli, "main", fake_main)
@@ -244,13 +249,17 @@ def test_handle_propagates_client_capability_flags(monkeypatch):
     payload += len(token).to_bytes(4, "little") + token.encode()
     payload += flags.to_bytes(4, "little")
     payload += (1).to_bytes(4, "little") + (6).to_bytes(4, "little") + b"doctor"
+    client_cwd = str(Path(__file__).parent)
+    payload += len(client_cwd).to_bytes(4, "little") + client_cwd.encode()
+    before_cwd = os.getcwd()
     left.sendall(payload)
     daemon.handle(right, token)
     assert left.recv(1) == b"K"
     left.recv(8)
     left.close()
     assert seen == {"stderr_tty": True, "env_tty": "1",
-                    "troll": "1", "no_color": None}
+                    "troll": "1", "no_color": None, "cwd": client_cwd}
+    assert os.getcwd() == before_cwd  # restored after handling
     # Per-request env must not leak into the daemon's own environment.
     assert "NOVIUM_TROLL" not in os.environ
     assert "NOVIUM_DAEMON_STDERR_TTY" not in os.environ
