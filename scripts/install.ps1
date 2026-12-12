@@ -19,7 +19,9 @@ param(
     [switch]$Yes,      # approve the all-in-one dependency setup without prompting
     [switch]$NoSetup,  # skip the final scan/install step entirely
     [switch]$NoPause,  # do not wait for Enter before closing (for automation)
-    [switch]$KeepOldPython,  # skip the old-Python cleanup prompt entirely
+    [switch]$KeepOldPython,  # skip the old-Python report entirely
+    [switch]$RemoveOldPython,  # opt-in: offer to uninstall older winget Pythons
+    [switch]$Uninstall,  # remove NUPM itself (dirs, PATH, profile snippet, registry)
     [switch]$Force     # overwrite/remove a previous installation without asking
 )
 $ErrorActionPreference = "Stop"
@@ -61,6 +63,67 @@ try {
     $binDir     = [IO.Path]::GetFullPath($binDir)
 } catch {
     throw "nupm: error: could not resolve NOVIUM_INSTALL_DIR/NOVIUM_BIN_DIR: $($_.Exception.Message)"
+}
+
+# --- Self-uninstall -----------------------------------------------------------
+# `.\install.ps1 -Uninstall` removes NUPM itself: stops the daemon, deletes
+# the install + bin dirs, drops launcher copies from fallback PATH dirs,
+# removes the bin dir from the persisted PATH, strips the shell-profile
+# snippet, and removes the Add/Remove Programs entry.
+if ($Uninstall) {
+    Write-Host "nupm: uninstalling NUPM..."
+    $launcher = Join-Path $binDir "nupm.cmd"
+    if (Test-Path -LiteralPath $launcher) {
+        try { & $launcher daemon stop *> $null } catch { }
+    }
+    foreach ($target in @($installDir, $binDir)) {
+        if (Test-Path -LiteralPath $target) {
+            try {
+                Remove-Item -LiteralPath $target -Recurse -Force
+                Write-Host "nupm: removed $target"
+            } catch {
+                Write-Warning "nupm: could not fully remove $target : $($_.Exception.Message)"
+            }
+        }
+    }
+    foreach ($fallback in @((Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps"),
+                            (Join-Path $HOME ".local\bin"))) {
+        foreach ($name in @('nupm', 'novium', 'novium-upm', 'nupm-fast')) {
+            foreach ($ext in @('.ps1', '.cmd', '.exe')) {
+                $f = Join-Path $fallback "$name$ext"
+                if (Test-Path -LiteralPath $f) {
+                    Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
+                }
+            }
+        }
+    }
+    $scope = if ($Global) { "Machine" } else { "User" }
+    $savedPath = [Environment]::GetEnvironmentVariable("Path", $scope)
+    if ($savedPath) {
+        $normalizedBin = $binDir.TrimEnd('\', '/')
+        $kept = @($savedPath -split ';' | Where-Object {
+            $_ -and $_.TrimEnd('\', '/') -ne $normalizedBin
+        })
+        [Environment]::SetEnvironmentVariable("Path", ($kept -join ';'), $scope)
+        Write-Host "nupm: removed $binDir from your $scope PATH."
+    }
+    foreach ($profile in @((Join-Path $HOME "Documents\WindowsPowerShell\profile.ps1"),
+                           (Join-Path $HOME "Documents\PowerShell\Microsoft.PowerShell_profile.ps1"))) {
+        if (Test-Path -LiteralPath $profile) {
+            $text = Get-Content -LiteralPath $profile -Raw -ErrorAction SilentlyContinue
+            if ($text -match '(?s)# >>> nupm shell init >>>.*?# <<< nupm shell init <<<') {
+                $text = $text -replace '(?s)\r?\n?# >>> nupm shell init >>>.*?# <<< nupm shell init <<<', ''
+                Set-Content -LiteralPath $profile -Value $text -Encoding UTF8 -NoNewline
+                Write-Host "nupm: removed shell snippet from $profile"
+            }
+        }
+    }
+    foreach ($hive in @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NUPM",
+                        "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NUPM")) {
+        if (Test-Path $hive) { Remove-Item $hive -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    Write-Host "nupm: NUPM removed. Close and reopen your terminal - already-open shells still have the old PATH."
+    exit 0
 }
 
 # --- Native-command helper ---------------------------------------------------
@@ -673,6 +736,18 @@ function Remove-OldPython {
         Write-Host "nupm: all detected Python versions are 3.14+; keeping them."
         return
     }
+    # Beta default: NEVER offer to uninstall the user's Pythons during
+    # install. NUPM uses its own private Python for itself; older system
+    # Pythons are left completely alone unless the user explicitly opted
+    # in with -RemoveOldPython (or NOVIUM_REMOVE_OLD_PYTHON=1).
+    $removeOld = $RemoveOldPython -or
+        ([Environment]::GetEnvironmentVariable("NOVIUM_REMOVE_OLD_PYTHON") -in @('1','true','yes','on'))
+    if (-not $removeOld) {
+        Write-Host "nupm: older Python(s) found above - leaving them untouched."
+        Write-Host "nupm: NUPM runs on its own private Python 3.13.17; your Pythons keep working as-is."
+        Write-Host "nupm: (to remove winget-installed old Pythons via this installer, re-run with -RemoveOldPython)"
+        return
+    }
     $approve = $Yes -or $force
     if (-not $approve -and [Environment]::UserInteractive -and $Host.Name -eq "ConsoleHost") {
         Write-Host ""
@@ -1275,10 +1350,21 @@ try {
     Finish-InstallHeartbeat
 }
 
+# Auto-verify in front of the user: version banner + first-run check.
+$versionLine = & (Join-Path $binDir "nupm.cmd") --version 2>$null
+if ($versionLine) { Write-Host "nupm: verified $versionLine" }
+try {
+    $quick = & (Join-Path $binDir "nupm.cmd") quickstart 2>$null
+    if ($LASTEXITCODE -eq 0 -and $quick) {
+        Write-Host "nupm: quickstart:"
+        $quick | Select-Object -First 4 | ForEach-Object { Write-Host "  $_" }
+    }
+} catch { }
+
 Write-Host "nupm: installed successfully."
 Write-Host "  Launchers: $binDir\nupm.ps1, $binDir\nupm.cmd, $binDir\novium.ps1, $binDir\novium.cmd"
 Write-Host "             $binDir\novium-upm.ps1, $binDir\novium-upm.cmd"
-Write-Host "  Open a new shell, then run these essentials:"
+Write-Host "  Close and reopen your terminal (already-open terminals won't see the new PATH), then run these essentials:"
 Write-Host "    nupm --version              # verify NUPM (instant via native fast client)"
 Write-Host "    nupm doctor                 # check tools, PATH and shell integration"
 Write-Host "    nupm i python 3.13.2        # install a pinned tool"

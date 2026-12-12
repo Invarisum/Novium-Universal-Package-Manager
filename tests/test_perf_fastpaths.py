@@ -188,7 +188,7 @@ class TestInstallerScript:
         assert "Download-FileFast" in text
         assert "nupm-source.zip" in text
         assert "Unblock-File" in text
-        assert "press Enter to close" in text
+        assert "Press Enter to close" in text
         assert "-0p" in text  # exact py -3.X selection
         assert "SHA256SUMS" in text  # release asset verification
         assert "Get-ReleaseHashes" in text

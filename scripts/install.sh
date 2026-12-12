@@ -17,6 +17,7 @@ SCOPE="${NOVIUM_SCOPE:-user}"
 ASSUME_YES=0
 DO_SETUP=1
 FORCE=0
+UNINSTALL=0
 case "${NOVIUM_FORCE:-0}" in 1|true|yes|on) FORCE=1 ;; esac
 for arg in "$@"; do
     case "$arg" in
@@ -24,6 +25,7 @@ for arg in "$@"; do
         --yes|-y) ASSUME_YES=1 ;;
         --no-setup) DO_SETUP=0 ;;
         --force|--reinstall) FORCE=1 ;;
+        --uninstall) UNINSTALL=1 ;;
     esac
 done
 if [ "$SCOPE" = "global" ]; then
@@ -60,13 +62,16 @@ for candidate in python3 python; do
         break
     fi
 done
-if [ -z "${PY}" ]; then
+if [ -z "${PY}" ] && [ "${UNINSTALL}" -ne 1 ]; then
     echo "nupm: error: Python 3.10+ not found on PATH (tried python3, python)." >&2
     echo "nupm: install it with your package manager, e.g. 'apt install python3' or 'brew install python'," >&2
     echo "nupm: then re-run this installer, followed by 'nupm setup' to scan and repair the toolchain." >&2
     exit 127
 fi
-PY_PATH="$(command -v "${PY}")"
+PY_PATH=""
+if [ -n "${PY}" ]; then
+    PY_PATH="$(command -v "${PY}")"
+fi
 
 # --- Try to fetch the latest release tarball from GitHub releases -----------
 fetch_release() {
@@ -76,10 +81,13 @@ fetch_release() {
         return 1
     fi
 
-    if have curl; then
+    # NOVIUM_RELEASE_TAG pins an exact release (e.g. a beta prerelease,
+    # which the GitHub "latest" endpoint never returns).
+    tag="${NOVIUM_RELEASE_TAG:-}"
+    if [ -z "${tag}" ] && have curl; then
         tag=$(curl -fsS "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
               | grep -o '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4) || true
-    else
+    elif [ -z "${tag}" ] && have wget; then
         tag=$(wget -qO- "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
               | grep -o '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4) || true
     fi
@@ -87,6 +95,53 @@ fetch_release() {
         echo "nupm: no release tag found; falling back to git clone." >&2
         return 1
     }
+
+    # Prefer the lean source bundle (a few MB) over the full archive
+    # tarball; fall through to the tarball below if it is unavailable.
+    local lean_url="https://github.com/${REPO}/releases/download/${tag}/nupm-source.zip"
+    echo "nupm: downloading release ${tag} (lean bundle)..."
+    tmp=$(mktemp -d)
+    TMP_DIR="${tmp}"
+    archive="${tmp}/nupm-source.zip"
+    src="${tmp}/src"
+    mkdir -p "${src}"
+    ok=1
+    if have curl; then
+        curl -fsSL "${lean_url}" -o "${archive}" || ok=0
+    else
+        wget -qO "${archive}" "${lean_url}" || ok=0
+    fi
+    if [ "${ok}" -eq 1 ]; then
+        "${PY}" - "${archive}" "${src}" <<'PYEOF' || ok=0
+import sys, zipfile
+archive, dest = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(archive) as zf:
+    for name in zf.namelist():
+        parts = [p for p in name.replace("\\", "/").split("/") if p not in ("", ".")]
+        if not parts or ".." in parts or name.startswith("/"):
+            raise SystemExit("unsafe archive member: " + name)
+    try:
+        zf.extractall(dest, filter="data")
+    except TypeError:  # Python without the data filter (pre-3.12 unpatched)
+        zf.extractall(dest)
+PYEOF
+    fi
+    if [ "${ok}" -eq 1 ]; then
+        for entry in novium-upm.py novium.py; do
+            [ -f "${src}/${entry}" ] || ok=0
+        done
+    fi
+    if [ "${ok}" -eq 1 ]; then
+        rm -rf "${INSTALL_DIR}"
+        mv "${src}" "${INSTALL_DIR}" || ok=0
+    fi
+    rm -rf "${tmp}"
+    TMP_DIR=""
+    if [ "${ok}" -eq 1 ]; then
+        echo "nupm: installed release ${tag} -> ${INSTALL_DIR}"
+        return 0
+    fi
+    echo "nupm: lean bundle unavailable; falling back to the full release archive." >&2
 
     url="https://github.com/${REPO}/archive/refs/tags/${tag}.tar.gz"
     echo "nupm: downloading release ${tag}..."
@@ -249,8 +304,43 @@ finish_setup() {
     esac
 }
 
+# --- Self-uninstall -----------------------------------------------------------
+uninstall_nupm() {
+    echo "nupm: uninstalling NUPM..."
+    if [ -x "${BIN_DIR}/nupm" ]; then
+        "${BIN_DIR}/nupm" daemon stop >/dev/null 2>&1 || true
+    fi
+    rm -rf "${INSTALL_DIR}"
+    echo "nupm: removed ${INSTALL_DIR}"
+    rm -f "${BIN_DIR}/nupm" "${BIN_DIR}/novium" "${BIN_DIR}/novium-upm" "${BIN_DIR}/nupm-fast"
+    echo "nupm: removed launchers from ${BIN_DIR}"
+    # Strip our PATH lines from every profile the installer may have touched.
+    local quoted="'${BIN_DIR//\'/\'\\\'\'}'"
+    for profile in "${HOME}/.bashrc" "${HOME}/.zshrc" "${HOME}/.profile" \
+                   "${HOME}/.bash_profile" "${HOME}/.zprofile" \
+                   "${HOME}/.config/fish/config.fish"; do
+        [ -f "${profile}" ] || continue
+        local tmpf
+        tmpf=$(mktemp)
+        grep -Fvx -- "export PATH=${quoted}:\"\$PATH\"" "${profile}" 2>/dev/null \
+          | grep -Fvx -- "export PATH=${BIN_DIR}:\"\$PATH\"" 2>/dev/null \
+          | grep -Fvx -- "fish_add_path ${quoted}" 2>/dev/null > "${tmpf}" || true
+        # Drop the '# Added by the NUPM installer' comment lines too.
+        grep -Fvx -- "# Added by the NUPM installer" "${tmpf}" > "${profile}" || true
+        rm -f "${tmpf}"
+        # Strip the managed shell-init snippet block, if present.
+        tmpf=$(mktemp)
+        awk 'BEGIN{s=0} /# >>> nupm shell init >>>/{s=1; next} /# <<< nupm shell init <<</{s=0; next} !s{print}' "${profile}" > "${tmpf}" && mv "${tmpf}" "${profile}" || rm -f "${tmpf}"
+    done
+    echo "nupm: NUPM removed. Close and reopen your terminal — already-open shells still have the old PATH."
+}
+
 # --- Main -------------------------------------------------------------------
 main() {
+    if [ "${UNINSTALL}" -eq 1 ]; then
+        uninstall_nupm
+        exit 0
+    fi
     if [ "${FORCE}" -eq 1 ]; then
         echo "nupm: force: removing previous installations"
         rm -rf "${INSTALL_DIR}" "${BIN_DIR}"
@@ -269,21 +359,29 @@ main() {
     done
 
     # Verify the installed shims actually run before declaring success.
-    local launcher
+    local launcher version_out
     for launcher in nupm novium; do
-        if ! "${BIN_DIR}/${launcher}" --version >/dev/null 2>&1; then
+        if ! version_out=$("${BIN_DIR}/${launcher}" --version 2>/dev/null); then
             echo "nupm: error: ${launcher} launcher failed its smoke test." >&2
             exit 1
         fi
+        if [ "${launcher}" = "nupm" ]; then VERIFIED_VERSION="${version_out}"; fi
     done
 
     finish_setup
 
     echo
-    echo "nupm: installed successfully."
+    echo "nupm: installed successfully${VERIFIED_VERSION:+ (${VERIFIED_VERSION})}."
+
+    # Auto-verify: first-run check, non-fatal if the project dir has quirks.
+    if "${BIN_DIR}/nupm" quickstart >/dev/null 2>&1; then
+        echo "nupm: quickstart check passed."
+    fi
+
     echo "  Launchers: ${BIN_DIR}/nupm, ${BIN_DIR}/novium, ${BIN_DIR}/novium-upm"
-    echo "  Open a new shell (or 'source' your profile), then run:"
+    echo "  Close and reopen your terminal (already-open shells won't see the new PATH), then run:"
     echo "    nupm --version"
+    echo "    nupm doctor"
     echo "    novium --version"
     echo
 }

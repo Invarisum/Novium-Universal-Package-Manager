@@ -10,23 +10,57 @@ NUPM for Windows without spending money on code-signing certificates.
 
 ---
 
-## ⚠️ Important: `.ps1` files do not run when double-clicked
+## Install - the hero path (Windows)
 
-On Windows, double-clicking `install.ps1` **opens it in Notepad** — it does not
-run it. Never tell users to "download and run `install.ps1`" by double-clicking.
+**One-liner (recommended)** — paste into PowerShell:
 
-Use one of these instead:
+```powershell
+iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.ps1 | iex
+```
+
+This downloads the lean source bundle, provisions a private Python only if
+needed (your existing Pythons are **never** removed), and puts `nupm` on
+your user PATH. Afterwards:
+
+1. **Close and reopen your terminal** (already-open terminals won't see the
+   new PATH).
+2. Run `nupm --version` and `nupm quickstart` to verify.
+
+> ⚠️ `.ps1` files do not run when double-clicked — double-clicking opens
+> Notepad. Use the one-liner above, right-click → **Run with PowerShell**,
+> or `powershell -ExecutionPolicy Bypass -File install.ps1`.
+
+### Advanced / optional: `nupm-setup.exe`
+
+The self-contained setup EXE is unsigned, so SmartScreen will usually warn:
+
+1. Click **More info** (small text at the bottom of the blue dialog).
+2. Click **Run anyway**.
+3. Or pre-empt it: right-click `nupm-setup.exe` → **Properties** → check
+   **Unblock** → **OK**, then run it.
+
+There's no way to eliminate this warning without a paid EV code-signing
+certificate. The one-liner above avoids the EXE entirely.
+
+Other methods, in order of preference:
 
 | Method | Command / Action |
 |--------|-----------------|
 | **One-liner (best)** | `iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.ps1 \| iex` |
 | **Run downloaded .ps1** | Right-click `install.ps1` → **Run with PowerShell** |
 | **PowerShell terminal** | `powershell -ExecutionPolicy Bypass -File install.ps1` |
-| **Double-click EXE** | Download `nupm-setup.exe` and double-click it |
+| **Double-click EXE (advanced)** | Download `nupm-setup.exe` and double-click it (SmartScreen steps above) |
+| **Source zip + pip (advanced)** | Download `nupm-source.zip`, unzip, `pip install -e .` |
+| **MSI (advanced)** | `nupm-1.4.0.msi` from the release page |
 
-If you're distributing NUPM to Windows users, **lead with `nupm-setup.exe`** or
-the `iwr ... \| iex` one-liner. Never link directly to `install.ps1` and expect
-users to double-click it.
+### Uninstall
+
+- Script install: `.\install.ps1 -Uninstall`
+- EXE install: `nupm-setup.exe --uninstall`
+
+Both stop the background daemon, remove the install + bin dirs, strip the
+PATH entry and shell-profile snippet, and remove the Add/Remove Programs
+entry. **Older Python installations are never touched.**
 
 ---
 

@@ -226,7 +226,7 @@ BIN_DIR = "bin"
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\NUPM"
 
 #: Version kept in sync with pyproject.toml.
-SETUP_VERSION = "1.4.0rc24"
+SETUP_VERSION = "1.4.0b1"
 
 
 def bundle_root() -> Path:
@@ -885,7 +885,8 @@ def _print_summary(install_dir: Path, quiet: bool) -> None:
     """Print the post-install next-steps summary."""
     if not quiet:
         print(f"nupm setup: installed to {install_dir}")
-        print("Open a new terminal, then run these essentials:")
+        print("Close and reopen your terminal (already-open terminals won't "
+              "see the new PATH), then run these essentials:")
         print("  nupm --version              # verify NUPM")
         print("  nupm doctor                 # check tools, PATH and shell integration")
         print("  nupm i python 3.13.2        # install a pinned tool")
@@ -924,8 +925,26 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
     _register_shell(bin_dir, quiet)
     _register_uninstall(install_dir, bin_dir, scope, quiet)
     _warm_server(bin_dir, quiet)
+    _run_quickstart_check(bin_dir, quiet)
     _print_summary(install_dir, quiet)
     return 0
+
+
+def _run_quickstart_check(bin_dir: Path, quiet: bool) -> None:
+    """Run `nupm quickstart` as the final auto-verification (non-fatal)."""
+    launcher = bin_dir / "nupm.cmd"
+    if not launcher.is_file():
+        return
+    try:
+        with _spin("running quickstart check", quiet):
+            result = subprocess.run([str(launcher), "quickstart"],
+                                    capture_output=True, text=True, timeout=60,
+                                    check=False)
+    except Exception:
+        return
+    if result.returncode == 0 and not quiet:
+        first = (result.stdout.strip().splitlines() or ["ok"])[0]
+        _ok("quickstart", first)
 
 
 def uninstall(install_dir: Path, bin_dir: Path, quiet: bool,
