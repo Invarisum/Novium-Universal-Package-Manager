@@ -59,8 +59,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     _clean()
+    # Bundle pyproject.toml at the archive root so frozen builds report the
+    # shipped version via _source_version() instead of falling back to
+    # whatever (possibly stale) dist metadata the build environment has.
     common = ["--collect-submodules", "nupm", "--collect-data", "nupm",
-              "--copy-metadata", "novium-upm"]
+              "--copy-metadata", "novium-upm",
+              "--add-data", f"{ROOT / 'pyproject.toml'};."]
 
     _pyinstaller(*common, "--name", "nupm", "novium-upm.py")
     _pyinstaller(*common, "--name", "novium", "novium.py")
