@@ -12,13 +12,15 @@ from typing import Any
 MANIFEST_NAMES = ["novium.json", "nupm.json"]
 
 # SemVer or stack-specific release tags (e.g. M4V1 for NoviumMind).
+# Prerelease may be dashed SemVer style (-rc.1) or PEP 440 style (rc25, b1).
+_PRE_RELEASE = r"(?:-([0-9A-Za-z.-]+)|\.?((?:alpha|beta|rc|dev|a|b|post)(?:\.?[0-9A-Za-z.-]*)?))"
 _VERSION_RE = re.compile(
-    r"^(?:v)?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?$|^M\d+V\d+$"
+    r"^(?:v)?(\d+)(?:\.(\d+))?(?:\.(\d+))?" + _PRE_RELEASE + r"?$|^M\d+V\d+$"
 )
 _NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._-]{0,255}$")
 
 #: Strict grammar for a single version token (no build metadata, optional `v`).
-_CORE_RE = re.compile(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?$")
+_CORE_RE = re.compile(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?" + _PRE_RELEASE + r"?$")
 #: Stack release tags such as ``M4V1`` (NoviumMind) — accepted as opaque versions.
 _TAG_RE = re.compile(r"^M\d+V\d+$")
 #: One constraint atom: optional operator, then a version token.
@@ -27,6 +29,15 @@ _ATOM_RE = re.compile(r"^(?P<op>!=|==|>=|<=|=|>|<|\^|~)?\s*(?P<ver>[^\s].*)$")
 
 class ManifestError(RuntimeError):
     pass
+
+
+def _normalize_pep440_pre(value: str) -> str:
+    """Normalize a PEP 440 prerelease (``rc25``/``b1``) to dotted SemVer
+    form (``rc.25``/``b.1``) so numeric ordering compares correctly."""
+    m = re.match(r"^(alpha|beta|rc|dev|a|b|post)\.?(\d+)$", value)
+    if m:
+        return f"{m.group(1)}.{m.group(2)}"
+    return value
 
 
 def _prerelease_key(value: str) -> list[tuple[int, int, str]]:
@@ -74,11 +85,14 @@ class SemVer:
         m = _CORE_RE.match(s)
         if not m:
             raise ManifestError(f"Invalid version string: {version_str!r}")
+        prerelease = m.group(4) or ""
+        if m.group(5):
+            prerelease = _normalize_pep440_pre(m.group(5))
         return cls(
             major=int(m.group(1)),
             minor=int(m.group(2) or 0),
             patch=int(m.group(3) or 0),
-            prerelease=m.group(4) or "",
+            prerelease=prerelease,
         )
 
     @classmethod
