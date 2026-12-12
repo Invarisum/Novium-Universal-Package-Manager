@@ -211,6 +211,7 @@ static uint32_t client_flags() {
     if (env_truthy("FORCE_COLOR")) flags |= 8;
     if (std::getenv("NO_COLOR")) flags |= 16;
     if (env_truthy("NOVIUM_TROLL")) flags |= 32;
+    else if (std::getenv("NOVIUM_TROLL")) flags |= 64;  // explicit opt-out
     return flags;
 }
 

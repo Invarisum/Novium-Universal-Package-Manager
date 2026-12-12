@@ -3010,11 +3010,15 @@ def cmd_export_cdeps(args: argparse.Namespace) -> int:
     lock = Lockfile.load(p_dir)
     nodes: list[ResolvedNode] = []
     if lock:
-        for name, entry in lock.packages.items():
+        for key, entry in lock.packages.items():
+            # Lock keys are "kind:name"; the node name must be the bare
+            # package name (a colon is illegal in Windows path segments
+            # built from it downstream).
+            bare_name = entry.name or key.split(":", 1)[-1]
             nodes.append(ResolvedNode(
-                name=name,
+                name=bare_name,
                 version=entry.version,
-                kind=entry.kind,
+                kind=entry.kind or key.split(":", 1)[0],
                 source=entry.source,
                 checksum=entry.checksum,
                 dependencies=entry.dependencies,

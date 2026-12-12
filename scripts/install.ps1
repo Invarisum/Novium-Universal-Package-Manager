@@ -990,11 +990,10 @@ function Write-Launchers {
         $fastPs = ""
         if (Test-Path -LiteralPath (Join-Path $binDir "nupm-fast.exe")) {
             $fastPrefix = @"
-if exist "%~dp0nupm-fast.exe" (
-  "%~dp0nupm-fast.exe" %*
-  if errorlevel 3 goto python
-  exit /b !ERRORLEVEL!
-)
+if not exist "%~dp0nupm-fast.exe" goto python
+"%~dp0nupm-fast.exe" %*
+if errorlevel 3 goto python
+exit /b !ERRORLEVEL!
 :python
 "@
             $fastPs = @"
@@ -1032,11 +1031,10 @@ exit /b %ERRORLEVEL%
         $fastPs = ""
         if (Test-Path -LiteralPath (Join-Path $binDir "nupm-fast.exe")) {
             $fastCmd = @"
-if exist "%~dp0nupm-fast.exe" (
-  "%~dp0nupm-fast.exe" %*
-  if errorlevel 3 goto python
-  exit /b !ERRORLEVEL!
-)
+if not exist "%~dp0nupm-fast.exe" goto python
+"%~dp0nupm-fast.exe" %*
+if errorlevel 3 goto python
+exit /b !ERRORLEVEL!
 :python
 "@
             $fastPs = @"

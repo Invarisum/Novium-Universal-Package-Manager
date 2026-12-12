@@ -263,3 +263,53 @@ def test_handle_propagates_client_capability_flags(monkeypatch):
     # Per-request env must not leak into the daemon's own environment.
     assert "NOVIUM_TROLL" not in os.environ
     assert "NOVIUM_DAEMON_STDERR_TTY" not in os.environ
+
+    # Explicit troll opt-out (bit 6) reaches the handler as NOVIUM_TROLL=0.
+    seen.clear()
+    left, right = socket.socketpair()
+    payload = daemon.MAGIC
+    payload += len(token).to_bytes(4, "little") + token.encode()
+    payload += daemon.FLAG_TROLL_OFF.to_bytes(4, "little")
+    payload += (1).to_bytes(4, "little") + (6).to_bytes(4, "little") + b"doctor"
+    payload += (0).to_bytes(4, "little")
+    left.sendall(payload)
+    daemon.handle(right, token)
+    assert left.recv(1) == b"K"
+    left.recv(8)
+    left.close()
+    assert seen["troll"] == "0"
+    assert "NOVIUM_TROLL" not in os.environ
+
+
+def test_handle_captures_child_process_output(monkeypatch):
+    """Handlers spawn children inheriting fds 1/2; their output must be
+    captured too (OS-level pipe capture), not lost to the daemon DEVNULL."""
+    import subprocess
+    import sys
+
+    import nupm.cli
+
+    def fake_main(argv):
+        subprocess.run([sys.executable, "-c", "print('CHILD_OK')"], check=False)
+        print("PARENT_OK")
+        return 0
+
+    monkeypatch.setattr(nupm.cli, "main", fake_main)
+    left, right = socket.socketpair()
+    token = "secret"
+    payload = daemon.MAGIC
+    payload += len(token).to_bytes(4, "little") + token.encode()
+    payload += (0).to_bytes(4, "little")
+    payload += (1).to_bytes(4, "little") + (6).to_bytes(4, "little") + b"doctor"
+    payload += (0).to_bytes(4, "little")
+    left.sendall(payload)
+    daemon.handle(right, token)
+    assert left.recv(1) == b"K"
+    header = left.recv(8)
+    size = int.from_bytes(header[4:], "little")
+    out = b""
+    while len(out) < size:
+        out += left.recv(size - len(out))
+    left.close()
+    assert b"PARENT_OK" in out
+    assert b"CHILD_OK" in out

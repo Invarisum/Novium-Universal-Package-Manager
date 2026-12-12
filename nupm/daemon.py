@@ -12,6 +12,7 @@ import secrets
 import socket
 import sys
 import tempfile
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -29,23 +30,26 @@ FLAG_STDIN_TTY = 4
 FLAG_FORCE_COLOR = 8
 FLAG_NO_COLOR = 16
 FLAG_TROLL = 32
+FLAG_TROLL_OFF = 64
 
 
-class _CaptureStream(io.StringIO):
-    """StringIO that reports the *client's* TTY-ness via isatty().
+class _FdStream(io.TextIOWrapper):
+    """Text stream over a dup'd pipe fd reporting the *client's* TTY-ness.
 
     ux/theme/troll key colour and joke behaviour off stream.isatty();
-    inside the daemon the real streams are DEVNULL/StringIO, so without
-    this every daemon-served command would lose colour and troll lines
-    even when the user is sitting at an interactive terminal.
+    inside the daemon the real streams are DEVNULL, so without this
+    every daemon-served command would lose colour and troll lines even
+    when the user is sitting at an interactive terminal.
     """
 
-    def __init__(self, tty: bool) -> None:
-        super().__init__()
-        self._tty = tty
+    def __init__(self, fd: int, tty: bool) -> None:
+        self._tty_flag = tty
+        super().__init__(io.FileIO(fd, mode="w", closefd=True),
+                         encoding="utf-8", errors="replace",
+                         line_buffering=True)
 
     def isatty(self) -> bool:  # type: ignore[override]
-        return self._tty
+        return self._tty_flag
 
 
 def state_path() -> Path:
@@ -182,26 +186,108 @@ def handle(conn: socket.socket, token: str) -> None:
         _set_env("NOVIUM_DAEMON_STDIN_TTY",
                  "1" if flags & FLAG_STDIN_TTY else "0")
         _set_env("NO_COLOR", "1" if flags & FLAG_NO_COLOR else None)
-        _set_env("NOVIUM_TROLL", "1" if flags & FLAG_TROLL else None)
+        if flags & FLAG_TROLL_OFF:
+            _set_env("NOVIUM_TROLL", "0")
+        elif flags & FLAG_TROLL:
+            _set_env("NOVIUM_TROLL", "1")
+        else:
+            _set_env("NOVIUM_TROLL", None)
         _set_env("FORCE_COLOR", "1" if flags & FLAG_FORCE_COLOR else None)
-        out = _CaptureStream(bool(flags & FLAG_STDOUT_TTY))
-        err = _CaptureStream(bool(flags & FLAG_STDERR_TTY))
         if client_cwd:
             try:
                 saved_cwd = os.getcwd()
                 os.chdir(client_cwd)
             except OSError:
                 saved_cwd = None
+        # Capture at the OS fd level, not just sys.stdout: handlers spawn
+        # child processes (env run, tools) that inherit fds 1/2 directly
+        # and would otherwise write into the daemon's DEVNULL stdio,
+        # losing their output entirely.
+        out_chunks: list[bytes] = []
+        err_chunks: list[bytes] = []
+        readers: list[threading.Thread] = []
+        saved_fds: dict[int, int] = {}
+        orig_stdout, orig_stderr = sys.stdout, sys.stderr
+        r_out = r_err = w_out = w_err = -1
+        wrappers: list[io.TextIOWrapper] = []
+        # Windows child processes inherit the kernel32 std-handle table,
+        # not the CRT fd table that os.dup2 updates — both must point at
+        # the capture pipes or child output bypasses capture entirely.
+        saved_std_handles: dict[int, int] = {}
+        std_handle_dups: list[int] = []
+
+        def _drain(fd: int, sink: list[bytes]) -> None:
+            try:
+                while True:
+                    data = os.read(fd, 65536)
+                    if not data:
+                        break
+                    sink.append(data)
+            except OSError:
+                pass
+
         try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            r_out, w_out = os.pipe()
+            r_err, w_err = os.pipe()
+            for target_fd, write_fd in ((1, w_out), (2, w_err)):
+                saved_fds[target_fd] = os.dup(target_fd)
+                os.dup2(write_fd, target_fd)
+            if sys.platform == "win32":
+                import ctypes
+                import msvcrt
+
+                _k32 = ctypes.windll.kernel32
+                for std_id, write_fd in ((-11, w_out), (-12, w_err)):
+                    saved_std_handles[std_id] = _k32.GetStdHandle(std_id)
+                    dup_fd = os.dup(write_fd)
+                    std_handle_dups.append(dup_fd)
+                    _k32.SetStdHandle(std_id, msvcrt.get_osfhandle(dup_fd))
+            os.close(w_out)
+            os.close(w_err)
+            w_out = w_err = -1
+            for r_fd, sink in ((r_out, out_chunks), (r_err, err_chunks)):
+                t = threading.Thread(target=_drain, args=(r_fd, sink),
+                                     daemon=True)
+                t.start()
+                readers.append(t)
+            sys.stdout = _FdStream(os.dup(1), bool(flags & FLAG_STDOUT_TTY))
+            sys.stderr = _FdStream(os.dup(2), bool(flags & FLAG_STDERR_TTY))
+            wrappers = [sys.stdout, sys.stderr]
+            try:
                 code = int(main(argv) or 0)
-        except SystemExit as exc:
-            code = int(exc.code or 0)
-        except Exception as exc:  # never kill the daemon on one bad command
-            err.write(f"nupm daemon error: {exc}\n")
-            code = 1
-        out_bytes = out.getvalue().encode("utf-8")
-        err_bytes = err.getvalue().encode("utf-8")
+            except SystemExit as exc:
+                code = int(exc.code or 0)
+            except Exception as exc:  # never kill the daemon on one bad command
+                sys.stderr.write(f"nupm daemon error: {exc}\n")
+                code = 1
+        finally:
+            for w in wrappers:
+                with contextlib.suppress(Exception):
+                    w.flush()
+                    raw = w.detach()
+                    raw.close()
+            sys.stdout, sys.stderr = orig_stdout, orig_stderr
+            if saved_std_handles:
+                import ctypes
+
+                _k32 = ctypes.windll.kernel32
+                for std_id, saved_handle in saved_std_handles.items():
+                    _k32.SetStdHandle(std_id, saved_handle)
+                for dup_handle in std_handle_dups:
+                    with contextlib.suppress(OSError):
+                        os.close(dup_handle)
+            for target_fd, saved in saved_fds.items():
+                with contextlib.suppress(OSError):
+                    os.dup2(saved, target_fd)
+                    os.close(saved)
+            for t in readers:
+                t.join(timeout=2)
+            for fd in (r_out, r_err, w_out, w_err):
+                if fd >= 0:
+                    with contextlib.suppress(OSError):
+                        os.close(fd)
+        out_bytes = b"".join(out_chunks)
+        err_bytes = b"".join(err_chunks)
         conn.sendall(code.to_bytes(4, "little", signed=True)
                      + len(out_bytes).to_bytes(4, "little") + out_bytes
                      + len(err_bytes).to_bytes(4, "little") + err_bytes)

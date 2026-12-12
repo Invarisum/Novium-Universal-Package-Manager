@@ -716,13 +716,15 @@ def _write_launchers(install_dir: Path, bin_dir: Path, python_exe: str | None,
                 # Delayed expansion: %ERRORLEVEL% inside the parenthesized
                 # block expands at parse time (always the pre-block value),
                 # which masked every fast-path failure as exit 0.
+                # No parenthesized block: a literal `)` in %* (e.g. in a
+                # `-c` payload) would otherwise close the block early and
+                # mangle the argument list.
                 cmd = ('@echo off\r\n'
                        'setlocal EnableDelayedExpansion\r\n'
-                       'if exist "%~dp0nupm-fast.exe" (\r\n'
-                       '  "%~dp0nupm-fast.exe" %*\r\n'
-                       '  if errorlevel 3 goto python\r\n'
-                       '  exit /b !ERRORLEVEL!\r\n'
-                       ')\r\n'
+                       'if not exist "%~dp0nupm-fast.exe" goto python\r\n'
+                       '"%~dp0nupm-fast.exe" %*\r\n'
+                       'if errorlevel 3 goto python\r\n'
+                       'exit /b !ERRORLEVEL!\r\n'
                        ':python\r\n'
                        f'"{exe}" %*\r\n'
                        'exit /b %ERRORLEVEL%\r\n')
@@ -743,11 +745,10 @@ def _write_launchers(install_dir: Path, bin_dir: Path, python_exe: str | None,
                 fast_block = ""
                 if fast.is_file():
                     fast_block = (
-                        'if exist "%~dp0nupm-fast.exe" (\r\n'
-                        '  "%~dp0nupm-fast.exe" %*\r\n'
-                        '  if errorlevel 3 goto python\r\n'
-                        '  exit /b !ERRORLEVEL!\r\n'
-                        ')\r\n'
+                        'if not exist "%~dp0nupm-fast.exe" goto python\r\n'
+                        '"%~dp0nupm-fast.exe" %*\r\n'
+                        'if errorlevel 3 goto python\r\n'
+                        'exit /b !ERRORLEVEL!\r\n'
                     )
                 cmd = ('@echo off\r\n'
                        'setlocal EnableDelayedExpansion\r\n'
