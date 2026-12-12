@@ -993,7 +993,7 @@ function Write-Launchers {
 if exist "%~dp0nupm-fast.exe" (
   "%~dp0nupm-fast.exe" %*
   if errorlevel 3 goto python
-  exit /b %ERRORLEVEL%
+  exit /b !ERRORLEVEL!
 )
 :python
 "@
@@ -1011,6 +1011,7 @@ exit `$LASTEXITCODE
 "@
         $cmdShim = @"
 @echo off
+setlocal EnableDelayedExpansion
 $fastPrefix"$ExePath" %*
 exit /b %ERRORLEVEL%
 "@
@@ -1034,7 +1035,7 @@ exit /b %ERRORLEVEL%
 if exist "%~dp0nupm-fast.exe" (
   "%~dp0nupm-fast.exe" %*
   if errorlevel 3 goto python
-  exit /b %ERRORLEVEL%
+  exit /b !ERRORLEVEL!
 )
 :python
 "@
@@ -1052,6 +1053,7 @@ exit `$LASTEXITCODE
 "@
         $cmdShim = @"
 @echo off
+setlocal EnableDelayedExpansion
 $fastCmd"$pyExe" $prefix"$EntryPath" %*
 exit /b %ERRORLEVEL%
 "@

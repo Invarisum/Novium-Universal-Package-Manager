@@ -69,6 +69,7 @@ def test_handle_catches_system_exit(monkeypatch):
     monkeypatch.setattr(nupm.cli, "main", exiting)
     left, right = socket.socketpair()
     payload = daemon.MAGIC + (6).to_bytes(4, "little") + b"secret"
+    payload += (0).to_bytes(4, "little")  # capability flags (protocol v2)
     payload += (1).to_bytes(4, "little")
     payload += (1).to_bytes(4, "little") + b"x"
     left.sendall(payload)
@@ -86,10 +87,31 @@ def test_status_ignores_malformed_state(tmp_path, monkeypatch):
 
 
 def test_status_reads_state(tmp_path, monkeypatch):
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(4)
+    port = listener.getsockname()[1]
+    try:
+        target = tmp_path / "daemon.txt"
+        target.write_text(f"{port} abc123 9.9.9\n", encoding="ascii")
+        monkeypatch.setenv("NOVIUM_DAEMON_FILE", str(target))
+        assert daemon.status() == {"running": True, "port": port,
+                                   "token": "abc123", "version": "9.9.9"}
+    finally:
+        listener.close()
+
+
+def test_status_rejects_stale_state(tmp_path, monkeypatch):
+    # A state file whose port accepts no connection belongs to a dead
+    # daemon; status must not report it as running.
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    dead_port = probe.getsockname()[1]
+    probe.close()
     target = tmp_path / "daemon.txt"
-    target.write_text("54321 abc123\n", encoding="ascii")
+    target.write_text(f"{dead_port} abc123\n", encoding="ascii")
     monkeypatch.setenv("NOVIUM_DAEMON_FILE", str(target))
-    assert daemon.status() == {"running": True, "port": 54321, "token": "abc123"}
+    assert daemon.status() == {"running": False}
 
 
 def test_serve_writes_state_and_exits(tmp_path, monkeypatch):
@@ -151,6 +173,7 @@ def test_handle_survives_command_error(monkeypatch):
     monkeypatch.setattr(nupm.cli, "main", boom)
     left, right = socket.socketpair()
     payload = daemon.MAGIC + (6).to_bytes(4, "little") + b"secret"
+    payload += (0).to_bytes(4, "little")
     payload += (1).to_bytes(4, "little")
     payload += (1).to_bytes(4, "little") + b"x"
     left.sendall(payload)
@@ -166,6 +189,7 @@ def test_handle_runs_command_over_socket(monkeypatch):
     token = "secret"
     payload = daemon.MAGIC
     payload += len(token).to_bytes(4, "little") + token.encode()
+    payload += (0).to_bytes(4, "little")  # capability flags (protocol v2)
     args = ["joke"]
     payload += len(args).to_bytes(4, "little")
     for arg in args:
@@ -191,3 +215,42 @@ def test_handle_runs_command_over_socket(monkeypatch):
         out += left.recv(size - len(out))
     assert code == 0 and b"JOKE" in out
     left.close()
+
+
+def test_handle_propagates_client_capability_flags(monkeypatch):
+    """Protocol v2 flags reproduce the client's TTY/colour/troll context
+    inside the daemon, and the daemon env is restored afterwards."""
+    import os
+    import sys
+
+    import nupm.cli
+
+    seen: dict[str, object] = {}
+
+    def fake_main(argv):
+        seen["stderr_tty"] = sys.stderr.isatty()
+        seen["env_tty"] = os.environ.get("NOVIUM_DAEMON_STDERR_TTY")
+        seen["troll"] = os.environ.get("NOVIUM_TROLL")
+        seen["no_color"] = os.environ.get("NO_COLOR")
+        return 0
+
+    monkeypatch.setattr(nupm.cli, "main", fake_main)
+    monkeypatch.delenv("NOVIUM_TROLL", raising=False)
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    left, right = socket.socketpair()
+    token = "secret"
+    flags = daemon.FLAG_STDERR_TTY | daemon.FLAG_FORCE_COLOR | daemon.FLAG_TROLL
+    payload = daemon.MAGIC
+    payload += len(token).to_bytes(4, "little") + token.encode()
+    payload += flags.to_bytes(4, "little")
+    payload += (1).to_bytes(4, "little") + (6).to_bytes(4, "little") + b"doctor"
+    left.sendall(payload)
+    daemon.handle(right, token)
+    assert left.recv(1) == b"K"
+    left.recv(8)
+    left.close()
+    assert seen == {"stderr_tty": True, "env_tty": "1",
+                    "troll": "1", "no_color": None}
+    # Per-request env must not leak into the daemon's own environment.
+    assert "NOVIUM_TROLL" not in os.environ
+    assert "NOVIUM_DAEMON_STDERR_TTY" not in os.environ

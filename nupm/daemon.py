@@ -15,9 +15,37 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-MAGIC = b"NUPM"
+MAGIC = b"NUP2"
+LEGACY_MAGIC = b"NUPM"  # pre-flags clients; accepted with flags=0
 SHUTDOWN = b"NUPX"  # 4-byte out-of-band stop signal
 _stop_requested = False
+
+# Client capability flags (uint32 after the token, protocol v2):
+#   bit0 stdout is a TTY, bit1 stderr is a TTY, bit2 stdin is a TTY,
+#   bit3 FORCE_COLOR set, bit4 NO_COLOR set, bit5 NOVIUM_TROLL on.
+FLAG_STDOUT_TTY = 1
+FLAG_STDERR_TTY = 2
+FLAG_STDIN_TTY = 4
+FLAG_FORCE_COLOR = 8
+FLAG_NO_COLOR = 16
+FLAG_TROLL = 32
+
+
+class _CaptureStream(io.StringIO):
+    """StringIO that reports the *client's* TTY-ness via isatty().
+
+    ux/theme/troll key colour and joke behaviour off stream.isatty();
+    inside the daemon the real streams are DEVNULL/StringIO, so without
+    this every daemon-served command would lose colour and troll lines
+    even when the user is sitting at an interactive terminal.
+    """
+
+    def __init__(self, tty: bool) -> None:
+        super().__init__()
+        self._tty = tty
+
+    def isatty(self) -> bool:  # type: ignore[override]
+        return self._tty
 
 
 def state_path() -> Path:
@@ -94,17 +122,23 @@ def _read_exact(conn: socket.socket, size: int) -> bytes:
 
 def handle(conn: socket.socket, token: str) -> None:
     global _stop_requested
+    saved_env: dict[str, str | None] = {}
     try:
         magic = _read_exact(conn, 4)
         if magic == SHUTDOWN:
             _stop_requested = True
             return
-        if magic != MAGIC:
+        if magic not in (MAGIC, LEGACY_MAGIC):
             return
         client_token = _read_exact(conn, int.from_bytes(
             _read_exact(conn, 4), "little")).decode("utf-8", "replace")
         if client_token != token:
             return
+        # Protocol v2 clients send capability flags after the token;
+        # legacy clients go straight to argc.
+        flags = 0
+        if magic == MAGIC:
+            flags = int.from_bytes(_read_exact(conn, 4), "little")
         argc = int.from_bytes(_read_exact(conn, 4), "little")
         argv: list[str] = []
         for _ in range(min(argc, 256)):
@@ -120,7 +154,29 @@ def handle(conn: socket.socket, token: str) -> None:
         # Commands executed *by* the daemon must never try to spawn another
         # daemon. cli.main() checks this flag before its best-effort start.
         os.environ["NOVIUM_IN_DAEMON"] = "1"
-        out, err = io.StringIO(), io.StringIO()
+        # Reproduce the client's terminal capabilities for the duration of
+        # this command: colour/troll/interactive checks key off env vars
+        # and stream.isatty(), which inside the daemon would otherwise
+        # always read as "not a terminal". The client is the source of
+        # truth for its own environment, so these are set (or cleared)
+        # per-request and restored afterwards.
+        def _set_env(key: str, value: str | None) -> None:
+            if key not in saved_env:
+                saved_env[key] = os.environ.get(key)
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+        stderr_tty = bool(flags & FLAG_STDERR_TTY) or bool(flags & FLAG_FORCE_COLOR)
+        _set_env("NOVIUM_DAEMON_STDERR_TTY", "1" if stderr_tty else "0")
+        _set_env("NOVIUM_DAEMON_STDIN_TTY",
+                 "1" if flags & FLAG_STDIN_TTY else "0")
+        _set_env("NO_COLOR", "1" if flags & FLAG_NO_COLOR else None)
+        _set_env("NOVIUM_TROLL", "1" if flags & FLAG_TROLL else None)
+        _set_env("FORCE_COLOR", "1" if flags & FLAG_FORCE_COLOR else None)
+        out = _CaptureStream(bool(flags & FLAG_STDOUT_TTY))
+        err = _CaptureStream(bool(flags & FLAG_STDERR_TTY))
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = int(main(argv) or 0)
@@ -139,6 +195,11 @@ def handle(conn: socket.socket, token: str) -> None:
         # broken pipe writing the response) must never kill the daemon.
         pass
     finally:
+        for _key, _old in saved_env.items():
+            if _old is None:
+                os.environ.pop(_key, None)
+            else:
+                os.environ[_key] = _old
         conn.close()
 
 
@@ -181,14 +242,24 @@ def status() -> dict[str, Any]:
         return {"running": False}
     try:
         parts = path.read_text(encoding="ascii").split()
-        port, token = parts[:2]
-        info: dict[str, Any] = {"running": True, "port": int(port),
-                                "token": token}
-        if len(parts) > 2:
-            info["version"] = parts[2]
-        return info
-    except (OSError, ValueError):
+        port_text, token = parts[:2]
+        port = int(port_text)
+    except (OSError, ValueError, IndexError):
         return {"running": False}
+    # A leftover state file from a dead daemon must not make every caller
+    # believe a server is listening (that previously left `daemon start`
+    # reporting "already running" forever). Verify the port accepts a
+    # connection; the daemon is single-threaded and its accept loop will
+    # read EOF on this probe and move on.
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+            pass
+    except OSError:
+        return {"running": False}
+    info: dict[str, Any] = {"running": True, "port": port, "token": token}
+    if len(parts) > 2:
+        info["version"] = parts[2]
+    return info
 
 
 def stop() -> bool:

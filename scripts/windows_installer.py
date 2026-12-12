@@ -713,11 +713,15 @@ def _write_launchers(install_dir: Path, bin_dir: Path, python_exe: str | None,
             if name == "nupm":
                 # Try the native fast client first (daemon-backed, ~10-80 ms);
                 # exit 3 means "no daemon" and falls through to the EXE.
+                # Delayed expansion: %ERRORLEVEL% inside the parenthesized
+                # block expands at parse time (always the pre-block value),
+                # which masked every fast-path failure as exit 0.
                 cmd = ('@echo off\r\n'
+                       'setlocal EnableDelayedExpansion\r\n'
                        'if exist "%~dp0nupm-fast.exe" (\r\n'
                        '  "%~dp0nupm-fast.exe" %*\r\n'
                        '  if errorlevel 3 goto python\r\n'
-                       '  exit /b %ERRORLEVEL%\r\n'
+                       '  exit /b !ERRORLEVEL!\r\n'
                        ')\r\n'
                        ':python\r\n'
                        f'"{exe}" %*\r\n'
@@ -742,10 +746,12 @@ def _write_launchers(install_dir: Path, bin_dir: Path, python_exe: str | None,
                         'if exist "%~dp0nupm-fast.exe" (\r\n'
                         '  "%~dp0nupm-fast.exe" %*\r\n'
                         '  if errorlevel 3 goto python\r\n'
-                        '  exit /b %ERRORLEVEL%\r\n'
+                        '  exit /b !ERRORLEVEL!\r\n'
                         ')\r\n'
                     )
-                cmd = ('@echo off\r\n' + fast_block + ':python\r\n'
+                cmd = ('@echo off\r\n'
+                       'setlocal EnableDelayedExpansion\r\n'
+                       + fast_block + ':python\r\n'
                        f'"{python_exe}" "{script}" %*\r\n'
                        'exit /b %ERRORLEVEL%\r\n')
                 fast_ps = ""
