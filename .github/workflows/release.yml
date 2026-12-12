@@ -335,7 +335,7 @@ jobs:
           name: NUPM ${{ steps.version.outputs.tag }}
           generate_release_notes: false
           draft: false
-          prerelease: ${{ contains(steps.version.outputs.version, 'rc') }}
+          prerelease: ${{ contains(steps.version.outputs.version, 'rc') || contains(steps.version.outputs.version, 'b') || contains(steps.version.outputs.version, 'a') || contains(steps.version.outputs.version, 'dev') }}
           # Optional artifacts (MSI on rc tags, nupm-fast.exe without MSVC)
           # may be absent; the verify step above gates required ones.
           fail_on_unmatched_files: false

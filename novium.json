@@ -1,9 +1,9 @@
 {
   "name": "novium_upm",
-  "version": "1.0.0",
+  "version": "1.4.0b1",
   "edition": "2024",
   "kind": "workspace",
-  "description": "Novium Universal Package Manager v1.0 \u2014 package, dependency, asset, build/run, isolation (env) and hardening manager for the entire Novium software stack",
+  "description": "Novium Universal Package Manager v1.4.0b1 \u2014 package, dependency, asset, build/run, isolation (env) and hardening manager for the entire Novium software stack",
   "license": "MIT",
   "authors": [
     "Novium Core Engineering"
