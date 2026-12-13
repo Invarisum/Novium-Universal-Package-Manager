@@ -82,14 +82,27 @@ fetch_release() {
     fi
 
     # NOVIUM_RELEASE_TAG pins an exact release (e.g. a beta prerelease,
-    # which the GitHub "latest" endpoint never returns).
+    # which the GitHub "latest" endpoint never returns). Without a pin,
+    # take the newest release overall (the list is newest-first): during
+    # an all-prerelease train /latest still points at the last stable,
+    # which would silently install an old version.
     tag="${NOVIUM_RELEASE_TAG:-}"
     if [ -z "${tag}" ] && have curl; then
-        tag=$(curl -fsS "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
+        tag=$(curl -fsS "https://api.github.com/repos/${REPO}/releases?per_page=1" 2>/dev/null \
               | grep -o '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4) || true
     elif [ -z "${tag}" ] && have wget; then
-        tag=$(wget -qO- "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
+        tag=$(wget -qO- "https://api.github.com/repos/${REPO}/releases?per_page=1" 2>/dev/null \
               | grep -o '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4) || true
+    fi
+    if [ -z "${tag:-}" ]; then
+        # Fall back to GitHub's latest-stable endpoint.
+        if have curl; then
+            tag=$(curl -fsS "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
+                  | grep -o '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4) || true
+        elif have wget; then
+            tag=$(wget -qO- "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
+                  | grep -o '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4) || true
+        fi
     fi
     [ -n "${tag:-}" ] || {
         echo "nupm: no release tag found; falling back to git clone." >&2

@@ -84,8 +84,19 @@ def main(argv: list[str] | None = None) -> int:
         print("Build warning: nupm-fast.exe missing; Python fallback will be used.",
               file=sys.stderr)
 
+    # Stage a clean payload copy: a worked-in tree carries __pycache__
+    # (~5 MiB) that fresh CI checkouts don't, which would bloat setup.exe
+    # and make local builds differ from published ones.
+    stage_pkg = WORK / "payload-stage" / "nupm"
+    if stage_pkg.parent.exists():
+        shutil.rmtree(stage_pkg.parent)
+    shutil.copytree(
+        ROOT / "nupm", stage_pkg,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
+    )
+
     payload = [
-        "--add-data", f"{ROOT / 'nupm'};payload/nupm",
+        "--add-data", f"{stage_pkg};payload/nupm",
         "--add-data", f"{ROOT / 'novium.py'};payload",
         "--add-data", f"{ROOT / 'novium-upm.py'};payload",
         "--add-data", f"{ROOT / 'pyproject.toml'};payload",

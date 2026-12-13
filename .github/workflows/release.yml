@@ -190,7 +190,7 @@ jobs:
         run: |
           $stage = Join-Path $env:LOCALAPPDATA "Novium\release-staging\${{ github.run_id }}\assets"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item -LiteralPath dist\nupm-source.zip, scripts\install.ps1, scripts\install.sh `
+          Copy-Item -LiteralPath dist\nupm-source.zip, scripts\install.ps1, scripts\install.sh, scripts\install.bat `
             -Destination $stage -Force
           Get-ChildItem $stage | Select-Object Name,Length
           exit 0
@@ -301,7 +301,7 @@ jobs:
         shell: powershell
         run: |
           $files = @(
-            'scripts/install.ps1', 'nupm-source.zip',
+            'scripts/install.ps1', 'scripts/install.bat', 'nupm-source.zip',
             'dist/windows/nupm.exe', 'dist/windows/novium.exe',
             'dist/windows/nupm-fast.exe'
           )
@@ -321,7 +321,8 @@ jobs:
           $required = @(
             'dist/windows/nupm.exe', 'dist/windows/novium.exe',
             'dist/windows/nupm-setup.exe', 'nupm-source.zip',
-            'dist/SHA256SUMS', 'scripts/install.ps1', 'scripts/install.sh'
+            'dist/SHA256SUMS', 'scripts/install.ps1', 'scripts/install.sh',
+            'scripts/install.bat'
           )
           foreach ($file in $required) {
             if (-not (Test-Path -LiteralPath $file)) { throw "missing artifact: $file" }
@@ -342,6 +343,7 @@ jobs:
           files: |
             scripts/install.sh
             scripts/install.ps1
+            scripts/install.bat
             nupm-source.zip
             dist/SHA256SUMS
             dist/windows/nupm.exe

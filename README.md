@@ -45,7 +45,7 @@ Repo: `Invarisum/Novium-Universal-Package-Manager`. Every release attaches
 
 **Linux / macOS:**
 ```bash
-curl -fsSL https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-rc26/install.sh | bash
 # add --yes to auto-approve the final dependency scan, or --global for a system install
 ```
 
@@ -59,12 +59,12 @@ Double-clicking `nupm-setup.exe` works — it's a real executable, not a script.
 ```powershell
 # Download install.bat from the latest release, then double-click it.
 # Or run directly:
-powershell -ExecutionPolicy Bypass -NoProfile -Command "iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.bat | iex"
+powershell -ExecutionPolicy Bypass -NoProfile -Command "iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-rc26/install.bat | iex"
 ```
 
 **Windows (PowerShell one-liner — no file to download):**
 ```powershell
-iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.ps1 | iex
+iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-rc26/install.ps1 | iex
 # the installer asks once to scan/install missing tools; add -Yes to approve, -Global for all users
 ```
 
@@ -261,7 +261,7 @@ Each one **auto-syncs dependencies first** when `novium.json` changed or the loc
 
 **Zero-config tasks.** A manifest `ecosystem.nupm.<task>` command always wins, but NUPM also infers build/run/test/lint from the project itself: `package.json` scripts (`npm`/`pnpm`/`yarn run …`), Makefile targets (`make …`), and conventional commands for Cargo, Go, CMake and Python (`cargo test`, `go test ./...`, `ctest`, `python -m pytest -q`, `ruff check .`). Most projects need no task declarations at all.
 
-For the full command reference, see [docs/COMMANDS.md](docs/COMMANDS.md).
+For the full command reference, see [COMMANDS.md](COMMANDS.md).
 
 ---
 
@@ -429,7 +429,7 @@ See `docs/UX.md` and `docs/JSON_SCHEMA.md`.
 ## 5. Commands
 
 For the complete command reference with every flag, option, and example, see
-[docs/COMMANDS.md](docs/COMMANDS.md).
+[COMMANDS.md](COMMANDS.md).
 
 NUPM's own install engine can install external tools **itself** — no winget,
 apt, pip or brew needed. It downloads vendor release archives directly,

@@ -1,7 +1,9 @@
-# NUPM Command Reference
+# NUPM Command Reference (v1.2, archival)
 
-Complete reference for every command in the Novium Universal Package Manager
-(`nupm`) suite, v1.2.
+> **This is the v1.2 reference and no longer lists every command.** The
+> canonical current reference is [../COMMANDS.md](../COMMANDS.md) (v1.4), and
+> `nupm help all` prints the full command list generated from the live
+> parser. This file is kept for its exit-code and background notes.
 
 - [Invoking NUPM](#invoking-nupm)
 - [Global options](#global-options)

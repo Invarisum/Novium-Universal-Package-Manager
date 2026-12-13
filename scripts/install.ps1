@@ -214,19 +214,26 @@ function Write-InstallHeartbeat {
     $script:InstallHeartbeat = [Diagnostics.Stopwatch]::StartNew()
     $script:HeartbeatLabel = $Label
     $script:HeartbeatStop = $false
-    $script:HeartbeatJob = [System.Threading.Tasks.Task]::Run({
-        while (-not $script:HeartbeatStop) {
-            Start-Sleep -Seconds $script:Interval
-            if ($script:HeartbeatStop) { break }
-            $elapsed = $script:InstallHeartbeat.Elapsed.TotalSeconds
-            $joke = $script:InstallJokes[$script:ProgressTick % $script:InstallJokes.Count]
-            $script:ProgressTick++
-            $text = ("`r  {0}: {1:N1}s elapsed  {2}" -f $script:HeartbeatLabel, $elapsed, $joke.PadRight(52).Substring(0, 52))
-            $text = $text.PadRight(140).Substring(0, 140)
-            [Console]::Error.Write($text)
-            [Console]::Error.Flush()
-        }
-    }) | Out-Null
+    # [Action] cast is required on Windows PowerShell 5.1 (.NET Framework):
+    # bare Task.Run({...}) is ambiguous between Run(Action) and
+    # Run(Func<Task>) there and throws, which must never fail an install.
+    try {
+        $script:HeartbeatJob = [System.Threading.Tasks.Task]::Run([Action]{
+            while (-not $script:HeartbeatStop) {
+                Start-Sleep -Seconds $script:Interval
+                if ($script:HeartbeatStop) { break }
+                $elapsed = $script:InstallHeartbeat.Elapsed.TotalSeconds
+                $joke = $script:InstallJokes[$script:ProgressTick % $script:InstallJokes.Count]
+                $script:ProgressTick++
+                $text = ("`r  {0}: {1:N1}s elapsed  {2}" -f $script:HeartbeatLabel, $elapsed, $joke.PadRight(52).Substring(0, 52))
+                $text = $text.PadRight(140).Substring(0, 140)
+                [Console]::Error.Write($text)
+                [Console]::Error.Flush()
+            }
+        }) | Out-Null
+    } catch {
+        $script:HeartbeatJob = $null
+    }
 }
 
 function Finish-InstallHeartbeat {
@@ -845,21 +852,34 @@ function Install-BundledPython {
     }
 }
 
+# Resolve which release to install. NOVIUM_RELEASE_TAG pins an exact tag
+# (e.g. a beta prerelease, which GitHub's /latest endpoint never returns).
+# Otherwise take the newest release overall (the list is newest-first):
+# during an all-prerelease train /latest still points at the last stable,
+# which would silently install an old version to one-liner users.
+function Resolve-NupmTag {
+    $pin = Get-EnvDefault "NOVIUM_RELEASE_TAG" ""
+    if ($pin) { return $pin }
+    try {
+        $list = Invoke-RestMethod `
+            -Uri "https://api.github.com/repos/$repo/releases?per_page=1" `
+            -Headers @{ 'User-Agent' = 'nupm-installer' } `
+            -TimeoutSec 15 -ErrorAction Stop
+        if ($list -and $list[0].tag_name) { return $list[0].tag_name }
+    } catch { }
+    try {
+        $latest = Invoke-RestMethod `
+            -Uri "https://api.github.com/repos/$repo/releases/latest" `
+            -Headers @{ 'User-Agent' = 'nupm-installer' } `
+            -TimeoutSec 15 -ErrorAction Stop
+        return $latest.tag_name
+    } catch { return "" }
+}
+
 # --- Try to fetch the latest release tarball from GitHub releases -----------
 function Fetch-Release {
     Write-Host "nupm: checking for the latest release..."
-    $tag = $null
-    try {
-        $release = Invoke-RestMethod `
-            -Uri "https://api.github.com/repos/$repo/releases/latest" `
-            -Headers @{ 'User-Agent' = 'nupm-installer' } `
-            -TimeoutSec 15 `
-            -ErrorAction Stop
-        $tag = $release.tag_name
-    } catch {
-        Write-Warning "nupm: GitHub API request failed; trying git clone instead."
-        return $false
-    }
+    $tag = Resolve-NupmTag
     if (-not $tag) {
         Write-Warning "nupm: could not determine the latest release tag; trying git clone instead."
         return $false
@@ -999,15 +1019,8 @@ function Fetch-Frozen {
     Write-Host "nupm: future commands use script shims, so you will not see this again."
     # Pin the URL to the release tag so the download cache cannot serve a
     # stale EXE after NUPM upgrades.
-    $frozenTag = ""
-    try {
-        $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" `
-            -Headers @{ 'User-Agent' = 'nupm-installer' } -TimeoutSec 15 -ErrorAction Stop
-        $frozenTag = $release.tag_name
-        $base = "https://github.com/$repo/releases/download/$frozenTag"
-    } catch {
-        $base = "https://github.com/$repo/releases/latest/download"
-    }
+    $frozenTag = Resolve-NupmTag
+    $base = if ($frozenTag) { "https://github.com/$repo/releases/download/$frozenTag" } else { "https://github.com/$repo/releases/latest/download" }
     $frozenHashes = Get-ReleaseHashes -Tag $frozenTag
     New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 
@@ -1121,13 +1134,13 @@ if (Test-Path -LiteralPath `$fast) {
 "@
         }
         $psShim = @"
-$fastPs& "$pyExe" $prefix`"$EntryPath`" @args
+$fastPs& "$pyExe" $prefix `"$EntryPath`" @args
 exit `$LASTEXITCODE
 "@
         $cmdShim = @"
 @echo off
 setlocal EnableDelayedExpansion
-$fastCmd"$pyExe" $prefix"$EntryPath" %*
+$fastCmd"$pyExe" $prefix "$EntryPath" %*
 exit /b %ERRORLEVEL%
 "@
     }
@@ -1305,7 +1318,13 @@ if (-not $py) {
     }
 } elseif (-not (Fetch-Release)) {
     if (-not (Fetch-Git)) {
-        throw "nupm: error: could not download or clone NUPM."
+        # Last resort on a Python-having machine: the self-contained
+        # release EXEs need neither an interpreter nor git.
+        if (Fetch-Frozen) {
+            $script:UseFrozen = $true
+        } else {
+            throw "nupm: error: could not download or clone NUPM."
+        }
     }
 }
 Create-Shim

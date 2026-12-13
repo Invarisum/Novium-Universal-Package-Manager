@@ -947,13 +947,52 @@ def _run_quickstart_check(bin_dir: Path, quiet: bool) -> None:
         _ok("quickstart", first)
 
 
+def _schedule_cleanup(*dirs: Path) -> None:
+    """Remove dirs after this (still running) process exits.
+
+    The setup EXE lives inside bin_dir and cannot delete its own running
+    image, so a detached PowerShell removes any husk a few seconds later.
+    (A ``cmd.exe /c`` one-liner would mangle quoting on paths with spaces.)
+    """
+    import subprocess
+
+    steps = "; ".join(
+        "Remove-Item -LiteralPath '{}' -Recurse -Force "
+        "-ErrorAction SilentlyContinue".format(str(d).replace("'", "''"))
+        for d in dirs
+    )
+    # Parents (e.g. %LOCALAPPDATA%\Novium) go too, but only when empty:
+    # a non-recursive Remove-Item fails harmlessly on a non-empty dir.
+    for parent in sorted({d.parent for d in dirs}):
+        steps += "; Remove-Item -LiteralPath '{}' -Force -ErrorAction SilentlyContinue".format(
+            str(parent).replace("'", "''"))
+    try:
+        subprocess.Popen(
+            ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden",
+             "-Command", f"Start-Sleep -Seconds 3; {steps}"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, close_fds=True,
+            creationflags=getattr(
+                subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+        )
+    except OSError:
+        pass
+
+
 def uninstall(install_dir: Path, bin_dir: Path, quiet: bool,
               scope: str = "user") -> int:
+    # The daemon (autostarted by quickstart/doctor) locks bin/nupm.exe;
+    # stop it first or the uninstall silently leaves ~16 MB behind.
+    _stop_daemon(quiet)
     remove_from_path(bin_dir)
     remove_uninstall_entry(scope=scope)
     for directory in (bin_dir, install_dir):
         if directory.is_dir():
             shutil.rmtree(directory, ignore_errors=True)
+    # Anything still present (this running setup EXE) goes right after exit.
+    leftovers = [d for d in (bin_dir, install_dir) if d.is_dir()]
+    if leftovers:
+        _schedule_cleanup(*leftovers)
     if not quiet:
         _ok("uninstall", "complete")
     return 0
