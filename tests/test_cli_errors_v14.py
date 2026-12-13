@@ -88,5 +88,100 @@ class TestHighlightedErrors(unittest.TestCase):
         self.assertIn("(", self.err.getvalue())
 
 
+class TestJsonErrorEnvelopes(unittest.TestCase):
+    """--json errors are machine-readable: one JSON line, no jokes."""
+
+    def setUp(self):
+        self.err = io.StringIO()
+
+    def _run(self, argv):
+        with redirect_stderr(self.err), self.assertRaises(SystemExit) as ctx:
+            cli.main(argv)
+        self.assertEqual(ctx.exception.code, 2)
+        return self.err.getvalue()
+
+    def test_unknown_command_json_envelope(self):
+        import json
+
+        out = self._run(["--json", "instl"])
+        payload = json.loads(out.strip())
+        self.assertEqual(payload["exit_code"], 2)
+        self.assertIn("unknown command", payload["error"])
+        self.assertEqual(payload.get("command"), "instl")
+        self.assertEqual(payload.get("suggestion"), "install")
+
+    def test_bad_option_json_envelope_single_line(self):
+        import json
+
+        out = self._run(["--json", "install", "--not-an-option"])
+        self.assertEqual(len(out.strip().splitlines()), 1)
+        payload = json.loads(out.strip())
+        self.assertEqual(payload["exit_code"], 2)
+        self.assertIn("--not-an-option", payload["error"])
+        self.assertNotIn("Try:", out)
+
+
+class TestPickerLoop(unittest.TestCase):
+    """The bare-`nupm` picker re-asks on typos instead of exiting."""
+
+    def _run_picker(self, answers):
+        calls = []
+
+        def fake_main(argv=None, *a, **k):
+            calls.append(list(argv or []))
+            return 0
+
+        seq = iter(answers)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(cli, "_interactive", return_value=True), \
+             mock.patch.object(cli, "main", fake_main), \
+             mock.patch("builtins.input", lambda prompt="": next(seq)), \
+             redirect_stdout(out), redirect_stderr(err):
+            rc = cli._interactive_picker()
+        return rc, calls, out.getvalue() + err.getvalue()
+
+    def test_invalid_then_valid_number_dispatches(self):
+        rc, calls, text = self._run_picker(["n", "", "4"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, [["doctor"]])
+        self.assertIn("isn't a valid choice", text)
+
+    def test_q_quits_without_dispatch(self):
+        rc, calls, _ = self._run_picker(["q"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, [])
+
+    def test_command_name_accepted(self):
+        rc, calls, _ = self._run_picker(["doctor"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, [["doctor"]])
+
+    def test_add_prompts_for_name_after_bad_pick(self):
+        rc, calls, _ = self._run_picker(["bogus", "1", "requests"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, [["add", "requests"]])
+
+
+class TestHelpJson(unittest.TestCase):
+    def test_help_all_json_lists_every_command(self):
+        import argparse
+        import json
+
+        from nupm import commands as _commands
+
+        out = io.StringIO()
+        args = argparse.Namespace(json=True, advanced=False, topic="all")
+        with redirect_stdout(out):
+            rc = _commands.cmd_help(args)
+        self.assertEqual(rc, 0)
+        payload = json.loads(out.getvalue())
+        names = [c["name"] for c in payload["commands"]]
+        self.assertIn("doctor", names)
+        self.assertIn("setup", names)
+        self.assertGreater(len(names), 50)
+        setup = next(c for c in payload["commands"] if c["name"] == "setup")
+        self.assertIn("onboard", setup["aliases"])
+
+
 if __name__ == "__main__":
     unittest.main()

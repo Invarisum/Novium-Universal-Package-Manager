@@ -212,6 +212,17 @@ def prompt(text: str, *, default: bool = False) -> str:
     return f"{paint('?', 'cyan', bold=True)} {text}{suffix}: "
 
 
+def ask(text: str) -> str:
+    """Prompt for free-form input (a number, a name, a choice).
+
+    Unlike prompt() this adds no [y/N] decoration — that suffix belongs to
+    yes/no questions only. Passing free-form text through prompt() shows
+    ``[y/N]`` next to e.g. a numeric menu, which misleads users into
+    typing ``y``/``n`` at a picker that expects a number.
+    """
+    return f"{paint('?', 'cyan', bold=True)} {text}"
+
+
 class Spinner:
     """A quiet, non-blocking activity indicator with a clean finish line.
 

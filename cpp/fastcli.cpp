@@ -447,6 +447,13 @@ int main(int argc, char** argv) {
             || std::strcmp(tok, "--quiet") == 0)
             opted_out = true;
     }
+    // Machine-readable callers get the daemon's JSON error envelope, not
+    // this client's human typo text.
+    bool json_requested = env_truthy("NOVIUM_JSON");
+    for (int i = 1; i < argc && !json_requested; ++i) {
+        if (std::strcmp(argv[i], "--json") == 0) json_requested = true;
+    }
+    if (json_requested) return try_daemon(argc, argv);
     std::fprintf(stderr, "x nupm: error: unknown command '%s'\n", suspect.c_str());
     if (close) std::fprintf(stderr, "   Did you mean '%s'?\n", best.c_str());
     std::fprintf(stderr, "   Try: nupm %s\n", close ? best.c_str() : "help all");

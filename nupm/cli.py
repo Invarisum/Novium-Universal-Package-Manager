@@ -205,6 +205,31 @@ def _interactive() -> bool:
                 or os.environ.get("NOVIUM_QUIET") or os.environ.get("NOVIUM_JSON"))
 
 
+def _json_requested(argv: list[str] | None = None) -> bool:
+    """True when the caller asked for machine-readable output.
+
+    Error paths run before ux.session exists, so they cannot use
+    ux.flag(); this mirrors ux semantics (flag in argv or NOVIUM_JSON).
+    """
+    if os.environ.get("NOVIUM_JSON", "").strip().lower() in ("1", "true", "yes", "on"):
+        return True
+    argv = list(sys.argv[1:] if argv is None else argv)
+    return "--json" in argv
+
+
+def _json_error(message: str, *, exit_code: int = 2, **extra) -> None:
+    """Emit one machine-readable error line on stderr.
+
+    Agents get a stable envelope instead of decorated human text (and no
+    troll joke): {"error": ..., "exit_code": ..., ...}.
+    """
+    import json as _json
+
+    payload = {"error": message, "exit_code": exit_code}
+    payload.update(extra)
+    print(_json.dumps(payload), file=sys.stderr)
+
+
 def _interactive_picker() -> int:
     """Show a tiny 6-item menu when the user types just `nupm` (no subcommand).
 
@@ -234,14 +259,6 @@ def _interactive_picker() -> int:
         print("   Use nupm help all for the full command reference.", file=sys.stderr)
         return 2
 
-    try:
-        pick = input(theme.prompt("Pick a number: ")).strip()
-    except (EOFError, KeyboardInterrupt):
-        print()
-        return 130
-
-    choice = pick.lower().strip()
-    # Accept either the number or the command name.
     cmd_map = {
         "1": "add", "2": "run", "3": "install", "4": "doctor",
         "5": "remove", "6": "advanced",
@@ -249,24 +266,39 @@ def _interactive_picker() -> int:
         "doctor": "doctor", "remove": "remove", "advanced": "advanced",
         "help": "advanced",
     }
-    target = cmd_map.get(choice)
-    if target is None:
-        print(f"nupm: '{pick}' is not a valid choice.", file=sys.stderr)
-        return 2
+    # Re-ask on typos instead of dumping the user back at the shell:
+    # a menu that exits on the first invalid keystroke is a dead end.
+    target = None
+    while target is None:
+        try:
+            pick = input(theme.ask("Pick a number (1-6, q to quit): ")).strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return 130
+        choice = pick.lower()
+        if choice in ("q", "quit", "exit"):
+            return 0
+        target = cmd_map.get(choice)
+        if target is None:
+            if pick:
+                print(f"nupm: '{pick}' isn't a valid choice.", file=sys.stderr)
+            print("       Enter 1-6 or a command name (q to quit).", file=sys.stderr)
 
     if target == "advanced":
         # Re-enter main with --advanced so the full parser is shown.
         return main(["--advanced", "help"])
 
     if target == "add":
-        try:
-            name = input(theme.prompt("Package name: ")).strip()
-        except (EOFError, KeyboardInterrupt):
-            print()
-            return 130
-        if not name:
-            print("nupm add: package name required.", file=sys.stderr)
-            return 2
+        while True:
+            try:
+                name = input(theme.ask("Package name: ")).strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return 130
+            if name:
+                break
+            print("nupm add: package name required (Ctrl-C to cancel).",
+                  file=sys.stderr)
         return main(["add", name])
 
     return main([target])
@@ -1476,6 +1508,14 @@ class _HighlightParser(argparse.ArgumentParser):
         _PARSER_ERROR_HANDLED = True
         argv = list(_PARSER_ARGV)
         title, bad, notes, suggestion, joke = _classify_error(self, message, argv)
+        if _json_requested(argv):
+            extra = {}
+            if bad:
+                extra["detail"] = bad
+            if suggestion:
+                extra["try"] = suggestion
+            _json_error(title, exit_code=2, **extra)
+            self.exit(2, "")
         print(_render_error_line(self.prog, title, bad), file=sys.stderr)
         if title.startswith("unknown command") and suggestion:
             # One compact line instead of a stack of hints. An interactive
@@ -1716,6 +1756,11 @@ def main(argv: list[str] | None = None) -> int:
     if suspect and suspect not in _KNOWN_COMMANDS:
         fast_matches = _ensure_fastmatch().closest(suspect, _KNOWN_COMMANDS, n=1, cutoff=0.5)
         guess = fast_matches[0] if fast_matches else ""
+        if _json_requested(fast_argv):
+            _json_error(f"unknown command '{suspect}'", exit_code=2,
+                        command=suspect,
+                        **({"suggestion": guess} if guess else {}))
+            raise SystemExit(2)
         print(_render_error_line("nupm", f"unknown command '{suspect}'", suspect),
               file=sys.stderr)
         notes = [f"Did you mean {ux.yellow(repr(guess))}?"] if guess else []
@@ -1786,7 +1831,7 @@ def main(argv: list[str] | None = None) -> int:
                     _PARSER_CORRECTION = None
                     return main([command, *rest])
             joke = _PARSER_JOKE
-            if joke:
+            if joke and not _json_requested(argv):
                 from . import troll
 
                 print(troll.line(joke), file=sys.stderr)
@@ -1812,6 +1857,10 @@ def main(argv: list[str] | None = None) -> int:
             from . import troll
             from .guard import redact
 
+            if ux.flag("json"):
+                _json_error(redact(str(e)), exit_code=1,
+                            command=getattr(args, "command", "") or "")
+                return 1
             ux.error(redact(str(e)))
             joke = troll.line()
             if joke:

@@ -1255,7 +1255,8 @@ def cmd_install(args: argparse.Namespace) -> int:
         if not pick:
             if sys.stdin.isatty():
                 try:
-                    answer = input(theme.prompt("Install which option?", default=True))
+                    answer = input(theme.ask(
+                        f"Install which option (1-{len(options)}, Enter for 1): "))
                 except (EOFError, KeyboardInterrupt):
                     return 1
                 pick = int(answer) if answer.strip().isdigit() else 1
@@ -4058,6 +4059,29 @@ def cmd_help(args: argparse.Namespace) -> int:
     json_out = bool(getattr(args, "json", False))
     advanced = bool(getattr(args, "advanced", False))
     topic = getattr(args, "topic", None)
+    if json_out and (topic == "all" or advanced):
+        # Machine-readable full command list, derived from the live parser
+        # so it can never drift from what is actually wired in.
+        parser = build_parser(show_all=True)
+        commands: list[dict] = []
+        seen: dict[int, dict] = {}
+        for action in parser._actions:
+            if not isinstance(action, argparse._SubParsersAction):
+                continue
+            for name, sub in action.choices.items():
+                desc = (getattr(sub, "description", "")
+                        or getattr(sub, "help", "") or "").strip()
+                desc = desc.splitlines()[0] if desc else ""
+                entry = seen.get(id(sub))
+                if entry is None:
+                    entry = {"name": name, "aliases": [], "desc": desc}
+                    seen[id(sub)] = entry
+                    commands.append(entry)
+                else:
+                    entry["aliases"].append(name)
+        print(_json.dumps({"ok": True, "action": "help", "advanced": True,
+                            "commands": commands}))
+        return 0
     if topic == "all" or advanced:
         build_parser(show_all=True).print_help()
         return 0
