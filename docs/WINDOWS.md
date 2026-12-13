@@ -18,7 +18,7 @@ NUPM for Windows without spending money on code-signing certificates.
 **One-liner (recommended)** — paste into PowerShell:
 
 ```powershell
-iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b1/install.ps1 | iex
+iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b2/install.ps1 | iex
 ```
 
 This downloads the lean source bundle, provisions a private Python only if
@@ -49,7 +49,7 @@ Other methods, in order of preference:
 
 | Method | Command / Action |
 |--------|-----------------|
-| **One-liner (best)** | `iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b1/install.ps1 \| iex` |
+| **One-liner (best)** | `iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b2/install.ps1 \| iex` |
 | **Run downloaded .ps1** | Right-click `install.ps1` → **Run with PowerShell** |
 | **PowerShell terminal** | `powershell -ExecutionPolicy Bypass -File install.ps1` |
 | **Double-click EXE (advanced)** | Download `nupm-setup.exe` and double-click it (SmartScreen steps above) |
