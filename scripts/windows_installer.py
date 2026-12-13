@@ -966,7 +966,7 @@ def _schedule_cleanup(*dirs: Path) -> None:
     for parent in sorted({d.parent for d in dirs}):
         steps += "; Remove-Item -LiteralPath '{}' -Force -ErrorAction SilentlyContinue".format(
             str(parent).replace("'", "''"))
-    try:
+    with contextlib.suppress(OSError):
         subprocess.Popen(
             ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden",
              "-Command", f"Start-Sleep -Seconds 3; {steps}"],
@@ -975,8 +975,6 @@ def _schedule_cleanup(*dirs: Path) -> None:
             creationflags=getattr(
                 subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
         )
-    except OSError:
-        pass
 
 
 def uninstall(install_dir: Path, bin_dir: Path, quiet: bool,

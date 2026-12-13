@@ -131,6 +131,57 @@ def safe_extract_file(archive_path: Path | str, destination: Path,
     return extracted_files
 
 
+def safe_extract_tar(archive_path: Path | str, destination: Path) -> list[Path]:
+    """Extract a tar archive safely on every supported Python.
+
+    Every member is validated first (no absolute paths, no traversal, no
+    links/devices/FIFOs — regular files and directories only), then the
+    archive is extracted with the ``data`` filter on Python 3.12+ or by
+    streaming members to safe_join'd targets on older interpreters. The
+    bare ``extractall()`` default is fully_trusted before 3.14, which
+    happily follows symlink members out of the destination (tar slip).
+    """
+    import tarfile
+
+    src = Path(archive_path)
+    dest_root = destination.resolve()
+    dest_root.mkdir(parents=True, exist_ok=True)
+    extracted: list[Path] = []
+    with tarfile.open(src, "r:*") as tar:
+        members = tar.getmembers()
+        for member in members:
+            raw = member.name.replace("\\", "/")
+            parts = [p for p in raw.split("/") if p not in ("", ".")]
+            if (raw.startswith("/") or ".." in parts or not parts
+                    or (len(raw) > 1 and raw[1] == ":" and raw[0].isalpha())):
+                raise SecurityError(f"unsafe archive member: {member.name!r}")
+            if member.issym() or member.islnk() or member.isdev() or member.isfifo():
+                raise SecurityError(
+                    f"link/device archive member forbidden: {member.name!r}")
+            if not (member.isfile() or member.isdir()):
+                raise SecurityError(
+                    f"special archive member forbidden: {member.name!r}")
+        try:
+            tar.extractall(dest_root, filter="data")  # Python >= 3.12
+        except TypeError:  # older interpreters have no extraction filters
+            for member in members:
+                target = safe_join(dest_root, member.name.replace("\\", "/"))
+                if member.isdir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                source = tar.extractfile(member)
+                if source is None:
+                    continue
+                with source, open(target, "wb") as out:
+                    while chunk := source.read(65536):
+                        out.write(chunk)
+                extracted.append(target)
+        else:
+            extracted = [dest_root / m.name for m in members if m.isfile()]
+    return extracted
+
+
 def hash_bytes(data: bytes, algorithm: str = "sha256") -> str:
     """Compute cryptographic hash of a bytes buffer."""
     h = hashlib.new(algorithm)

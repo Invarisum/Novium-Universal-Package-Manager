@@ -202,7 +202,7 @@ _TYPO_JOKES: list[str] = [
     "I admire the confidence of '{bad}'. I recommend '{good}'.",
     "'{bad}' is a bold choice. '{good}' is a safer bet.",
     "The command '{bad}' is a bold experiment. '{good}' is the proven path.",
-    "You typed '{bad}'. The shell is confused. It suggests '{good}'.",          
+    "You typed '{bad}'. The shell is confused. It suggests '{good}'.",
     "Even the shell is raising an eyebrow at '{bad}'. Consider '{good}' instead.",
     "'{bad}' is a bold move. '{good}' is the standard.",
     "The shell is whispering: '{bad}'? Maybe you meant '{good}'.",
@@ -211,7 +211,7 @@ _TYPO_JOKES: list[str] = [
     "The shell is puzzled by '{bad}'. It recommends '{good}'.",
     "Your level of english is so low that you typed '{bad}' instead of '{good}'.",
     "Why am i even reading this? You typed '{bad}' instead of '{good}'.",
-    
+
 ]
 
 

@@ -622,6 +622,17 @@ def is_admin() -> bool:
     return hasattr(os, "geteuid") and os.geteuid() == 0
 
 
+def _elevation_failure_message(ret: int, label: str, argv: tuple[str, ...]) -> str:
+    """Human guidance for a failed ShellExecuteW elevation attempt."""
+    what = label or shlex.join(argv)
+    if ret == 5:
+        return (f"elevation declined for {what}: the UAC prompt was "
+                "cancelled or denied. Approve it to continue, or re-run "
+                "this command from an elevated terminal.")
+    return (f"elevation failed for {what}: ShellExecuteW returned {ret} "
+            "(5 = declined, 2/3 = executable not found)")
+
+
 def elevate_and_run(argv: tuple[str, ...], *, label: str = "",
                     timeout: float = 300.0) -> int:
     """Run ``argv`` with elevated privileges, re-launching as admin if needed.
@@ -642,8 +653,7 @@ def elevate_and_run(argv: tuple[str, ...], *, label: str = "",
         ret = ctypes.windll.shell32.ShellExecuteW(
             wintypes.HWND(hwnd), "runas", sys.executable, params, None, 1)
         if int(ret) <= 32:
-            ux.error(f"elevation failed for {label or shlex.join(argv)}: "
-                     f"ShellExecuteW returned {ret}")
+            ux.error(_elevation_failure_message(int(ret), label, argv))
             return 1
         # Elevated process runs detached; we can't easily get its exit code.
         # Return 0 to indicate the elevation request was accepted.
@@ -658,7 +668,8 @@ def elevate_and_run(argv: tuple[str, ...], *, label: str = "",
             ux.error(f"elevated command timed out after {timeout}s: {label or shlex.join(argv)}")
             return 1
     ux.error(f"elevation required for {label or shlex.join(argv)} "
-             f"but not running as admin and no sudo available")
+             f"but not running as admin and no sudo available — "
+             f"re-run with sudo, or drop --global to install per-user")
     return 1
 
 

@@ -409,10 +409,9 @@ def quote_args(args: list[str]) -> str:
         s = str(a)
         if "\x00" in s or "\n" in s or "\r" in s:
             raise ValueError("argument contains NUL or newline")
-        if os.name == "nt":
-            # cmd.exe expands %VAR% and !VAR! even inside double quotes, so
-            # those characters cannot be safely passed through shell=True.
-            if "%" in s or "!" in s:
-                raise ValueError("argument contains cmd.exe expansion characters")
+        # cmd.exe expands %VAR% and !VAR! even inside double quotes, so
+        # those characters cannot be safely passed through shell=True.
+        if os.name == "nt" and ("%" in s or "!" in s):
+            raise ValueError("argument contains cmd.exe expansion characters")
         parts.append('"' + s.replace('"', '""') + '"')
     return " ".join(parts)

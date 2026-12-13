@@ -459,7 +459,7 @@ class NoviumManifest:
             edition=str(data.get("edition", "2024")),
             kind=str(data.get("kind", "lang")),
             description=str(data.get("description", "")),
-            license=str(data.get("license", "MIT")),
+            license=str(data.get("license", "Apache-2.0")),
             authors=_list("authors"),
             repository=str(data.get("repository", "")),
             dependencies=_dict("dependencies"),

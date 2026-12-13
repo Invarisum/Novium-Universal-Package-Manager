@@ -199,20 +199,15 @@ def _install_artifact(artifact: Path, newest: str) -> int:
                    "--force-reinstall", str(artifact)]
     elif suffix in (".zip", ".tar.gz", ".tgz"):
         import shutil
-        import tarfile
         import tempfile
-        import zipfile
+
+        from .security import safe_extract_file, safe_extract_tar
 
         stage = Path(tempfile.mkdtemp(prefix="nupm-selfupdate-"))
         if suffix == ".zip":
-            with zipfile.ZipFile(artifact) as archive:
-                archive.extractall(stage)
+            safe_extract_file(artifact, stage)
         else:
-            with tarfile.open(artifact, "r:*") as archive:
-                try:
-                    archive.extractall(stage, filter="data")  # Python 3.12+
-                except TypeError:
-                    archive.extractall(stage)
+            safe_extract_tar(artifact, stage)
         candidates = [p for p in stage.iterdir() if p.is_dir()]
         source = candidates[0] if len(candidates) == 1 else stage
         if not (source / "pyproject.toml").is_file():

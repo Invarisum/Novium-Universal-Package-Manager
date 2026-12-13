@@ -1996,10 +1996,9 @@ def cmd_import(args: argparse.Namespace) -> int:
                     print(f"  [would] {m.name}")
             return 0
 
-        try:
-            tar.extractall(p_dir, filter="data")  # Python >= 3.12
-        except TypeError:  # pragma: no cover - older interpreters
-            tar.extractall(p_dir)
+        from .security import safe_extract_tar
+
+        safe_extract_tar(src_path, p_dir)
 
     if not json_out:
         print(f"Imported {len(safe_members)} member(s) from {src_path} into {p_dir}")
@@ -2360,6 +2359,25 @@ def cmd_audit(args: argparse.Namespace) -> int:
     return 0
 
 
+def _beta_notice() -> None:
+    """Print a one-line beta warning for prerelease builds (stderr).
+
+    Stable builds print nothing; --quiet/--json suppress it so machine
+    output stays clean.
+    """
+    import re as _re
+    import sys as _sys
+
+    from . import __version__ as _version
+    from . import ux
+
+    if ux.flag("quiet") or ux.flag("json"):
+        return
+    if _re.search(r"(rc|alpha|beta|dev|a|b)\d", _version):
+        print(f"nupm: beta build ({_version}) — expect rough edges; "
+              "see docs/KNOWN-ISSUES.md", file=_sys.stderr)
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     """Environment doctor: cache root, registry reachability, toolchains.
 
@@ -2394,6 +2412,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
     if theme.enabled() and not ux.flag("quiet") and not json_out:
         print(theme.header("NUPM doctor"))
+    if not json_out:
+        _beta_notice()
 
     cache = PackageCache()
     results["cache_root"] = str(cache.root)
@@ -4437,6 +4457,7 @@ def cmd_quickstart(args: argparse.Namespace) -> int:
     from .smart import _load_manifest_dict
     from .software import recommend, scan
 
+    _beta_notice()
     if theme.enabled() and not ux.flag("quiet"):
         print(theme.header("Quickstart"))
     project = Path(getattr(args, "path", ".")).resolve()
