@@ -191,7 +191,11 @@ class TestReleaseWorkflow(unittest.TestCase):
         self.assertIn("python scripts/check_release_version.py", text)
         self.assertIn("pyproject.toml", text)
         self.assertNotIn("<<'PY'", text)
-        self.assertIn("prerelease: ${{ contains(steps.version.outputs.version, 'rc') }}", text)
+        self.assertIn(
+            "prerelease: ${{ contains(steps.version.outputs.version, 'rc') "
+            "|| contains(steps.version.outputs.version, 'b') "
+            "|| contains(steps.version.outputs.version, 'a') "
+            "|| contains(steps.version.outputs.version, 'dev') }}", text)
 
     def test_windows_build_installs_package_metadata(self):
         path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml"

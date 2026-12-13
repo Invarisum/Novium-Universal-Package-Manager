@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
-import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -63,20 +62,16 @@ class TestFinalCoverage(unittest.TestCase):
             layout = cpp.discover_layout(root, {"library": "lib/libx.so"})
             self.assertIn("lib", " ".join(layout.libraries))
 
-    def test_selfupdate_tar_filter_fallback(self):
+    def test_selfupdate_tar_uses_safe_extract(self):
         artifact = Path("p.tgz")
-        archive = mock.MagicMock()
-        archive.__enter__ = mock.Mock(return_value=archive)
-        archive.__exit__ = mock.Mock(return_value=False)
-        archive.extractall.side_effect = [TypeError("old python"), None]
-        with mock.patch.object(tarfile, "open", return_value=archive), \
+        with mock.patch("nupm.security.safe_extract_tar") as safe_tar, \
              mock.patch("tempfile.mkdtemp", return_value=str(Path("stage"))), \
              mock.patch.object(Path, "iterdir", return_value=[]), \
              mock.patch.object(Path, "is_file", return_value=True), \
              mock.patch("subprocess.run", return_value=mock.Mock(returncode=0)):
             rc = selfupdate._install_artifact(artifact, "2")
         self.assertEqual(rc, 0)
-        self.assertEqual(archive.extractall.call_count, 2)
+        safe_tar.assert_called_once()
 
     def test_manifest_type_guards(self):
         for field in ("build", "dependencies", "python_dependencies", "profiles"):
