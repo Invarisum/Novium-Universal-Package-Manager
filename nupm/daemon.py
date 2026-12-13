@@ -270,9 +270,13 @@ def handle(conn: socket.socket, token: str) -> None:
             if saved_std_handles:
                 import ctypes
 
-                _k32 = ctypes.windll.kernel32
-                for std_id, saved_handle in saved_std_handles.items():
-                    _k32.SetStdHandle(std_id, saved_handle)
+                # ctypes.windll only exists on Windows (and only in the
+                # win32 type stubs mypy sees on Windows runners).
+                _windll = getattr(ctypes, "windll", None)
+                if _windll is not None:
+                    _k32 = _windll.kernel32
+                    for std_id, saved_handle in saved_std_handles.items():
+                        _k32.SetStdHandle(std_id, saved_handle)
                 for dup_handle in std_handle_dups:
                     with contextlib.suppress(OSError):
                         os.close(dup_handle)

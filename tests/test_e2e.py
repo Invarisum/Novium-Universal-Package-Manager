@@ -25,7 +25,12 @@ from nupm.manifest import NoviumManifest
 
 def _run(argv, cwd: Path) -> tuple[int, str]:
     buf = io.StringIO()
-    old = os.getcwd()
+    try:
+        old = os.getcwd()
+    except OSError:
+        # A previous test's cleanup deleted our cwd (concurrent installs
+        # race the process-global cwd); recover to a stable directory.
+        old = tempfile.gettempdir()
     os.chdir(cwd)
     try:
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
@@ -91,11 +96,20 @@ def _make_zip_archive(path: Path, files: dict[str, bytes]) -> None:
             zf.writestr(name, data)
 
 
+def _make_tempdir() -> tempfile.TemporaryDirectory:
+    # ignore_cleanup_errors exists only on Python >= 3.12; older versions
+    # reject the kwarg outright (the e2e suite runs on the 3.10-3.13 matrix).
+    try:
+        return tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+    except TypeError:
+        return tempfile.TemporaryDirectory()
+
+
 class TestE2EHTTPRegistry(unittest.TestCase):
     """End-to-end tests against a real HTTP registry."""
 
     def setUp(self):
-        self._td = tempfile.TemporaryDirectory(ignore_errors=True)
+        self._td = _make_tempdir()
         self.td = Path(self._td.name)
         self.proj = self.td / "app"
         self.proj.mkdir()
@@ -153,6 +167,8 @@ class TestE2EHTTPRegistry(unittest.TestCase):
         if hasattr(self, "_server") and self._server:
             with contextlib.suppress(Exception):
                 self._server.shutdown()
+        with contextlib.suppress(Exception):
+            os.chdir(tempfile.gettempdir())
         with contextlib.suppress(Exception):
             self._td.cleanup()  # Windows file locking may prevent cleanup; acceptable in tests
 
@@ -299,13 +315,20 @@ class TestE2ECIGate(unittest.TestCase):
     """End-to-end test for the full `nupm ci` gate."""
 
     def setUp(self):
-        self._td = tempfile.TemporaryDirectory(ignore_errors=True)
+        self._td = _make_tempdir()
         self.td = Path(self._td.name)
         self.proj = self.td / "app"
         self.proj.mkdir()
+        self._old_cache_dir = os.environ.get("NOVIUM_CACHE_DIR")
         os.environ["NOVIUM_CACHE_DIR"] = str(self.td / "cache")
 
     def tearDown(self):
+        with contextlib.suppress(Exception):
+            os.chdir(tempfile.gettempdir())
+        if self._old_cache_dir is None:
+            os.environ.pop("NOVIUM_CACHE_DIR", None)
+        else:
+            os.environ["NOVIUM_CACHE_DIR"] = self._old_cache_dir
         with contextlib.suppress(Exception):
             self._td.cleanup()
 
