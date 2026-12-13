@@ -55,7 +55,7 @@ else:  # installed wheel: distribution metadata is authoritative
     except PackageNotFoundError:
         __version__ = _FALLBACK_VERSION
 
-__author__ = "Novium Core Engineering"
+__author__ = "Invarisum-Novium systems division"
 __all__ = [
     "DependencyResolver",
     "DependencySpec",

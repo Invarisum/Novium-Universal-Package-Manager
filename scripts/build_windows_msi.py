@@ -68,7 +68,7 @@ def write_wxs(version: str, exe_dir: Path) -> Path:
     source = f"""<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="Novium Universal Package Manager"
            Version="{wix_version(version)}"
-           Manufacturer="Novium Core Engineering"
+           Manufacturer="Invarisum-Novium systems division"
            UpgradeCode="{{{UPGRADE_CODE}}}"
            Scope="perUser"
            Compressed="yes">

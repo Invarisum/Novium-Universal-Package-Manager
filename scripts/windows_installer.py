@@ -481,7 +481,7 @@ def register_uninstall_entry(install_dir: Path, bin_dir: Path, scope: str = "use
             setup_dst = setup_src
 
         winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "Novium Universal Package Manager")
-        winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "Novium Systems division")
+        winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "Invarisum-Novium systems division")
         winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, SETUP_VERSION)
         winreg.SetValueEx(key, "InstallLocation", 0, winreg.REG_SZ, str(install_dir))
         winreg.SetValueEx(key, "UninstallString", 0, winreg.REG_SZ,

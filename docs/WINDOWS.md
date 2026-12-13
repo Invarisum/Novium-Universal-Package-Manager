@@ -154,7 +154,7 @@ BEGIN
             VALUE "FileDescription", "Novium Universal Package Manager\0"
             VALUE "FileVersion", "1.4.0.16\0"
             VALUE "InternalName", "nupm\0"
-            VALUE "LegalCopyright", "Copyright © Novium Core Engineering\0"
+            VALUE "LegalCopyright", "Copyright © Invarisum-Novium systems division\0"
             VALUE "OriginalFilename", "nupm.exe\0"
             VALUE "ProductName", "Novium Universal Package Manager\0"
             VALUE "ProductVersion", "1.4.0.16\0"
