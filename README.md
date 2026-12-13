@@ -2,7 +2,7 @@
 
 > **The unified package, dependency, and asset manager engineered for everything in the Novium Software Stack.**
 >
-> **Release:** NUPM **v1.4-rc26** (`novium_upm` 1.4.0rc26 / edition 2024) — beta
+> **Release:** NUPM **v1.4-b1** (`novium_upm` 1.4.0b1 / edition 2024) — beta
 > **Install once, use everywhere:** one-line installers on GitHub releases, then `nupm --version` works on any machine.
 
 > **Beta software:** v1.4 is in beta. APIs, manifest/lockfile formats, and
@@ -51,7 +51,7 @@ Repo: `Invarisum/Novium-Universal-Package-Manager`. Every release attaches
 
 **Linux / macOS:**
 ```bash
-curl -fsSL https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-rc26/install.sh | bash
+curl -fsSL https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b1/install.sh | bash
 # add --yes to auto-approve the final dependency scan, or --global for a system install
 ```
 
@@ -65,12 +65,12 @@ Double-clicking `nupm-setup.exe` works — it's a real executable, not a script.
 ```powershell
 # Download install.bat from the latest release, then double-click it.
 # Or run directly:
-powershell -ExecutionPolicy Bypass -NoProfile -Command "iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-rc26/install.bat | iex"
+powershell -ExecutionPolicy Bypass -NoProfile -Command "iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b1/install.bat | iex"
 ```
 
 **Windows (PowerShell one-liner — no file to download):**
 ```powershell
-iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-rc26/install.ps1 | iex
+iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b1/install.ps1 | iex
 # the installer asks once to scan/install missing tools; add -Yes to approve, -Global for all users
 ```
 
