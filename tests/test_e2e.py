@@ -91,11 +91,20 @@ def _make_zip_archive(path: Path, files: dict[str, bytes]) -> None:
             zf.writestr(name, data)
 
 
+def _make_tempdir() -> tempfile.TemporaryDirectory:
+    # ignore_cleanup_errors exists only on Python >= 3.12; older versions
+    # reject the kwarg outright (the e2e suite runs on the 3.10-3.13 matrix).
+    try:
+        return tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+    except TypeError:
+        return tempfile.TemporaryDirectory()
+
+
 class TestE2EHTTPRegistry(unittest.TestCase):
     """End-to-end tests against a real HTTP registry."""
 
     def setUp(self):
-        self._td = tempfile.TemporaryDirectory(ignore_errors=True)
+        self._td = _make_tempdir()
         self.td = Path(self._td.name)
         self.proj = self.td / "app"
         self.proj.mkdir()
@@ -299,7 +308,7 @@ class TestE2ECIGate(unittest.TestCase):
     """End-to-end test for the full `nupm ci` gate."""
 
     def setUp(self):
-        self._td = tempfile.TemporaryDirectory(ignore_errors=True)
+        self._td = _make_tempdir()
         self.td = Path(self._td.name)
         self.proj = self.td / "app"
         self.proj.mkdir()
