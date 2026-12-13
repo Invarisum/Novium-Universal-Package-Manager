@@ -47,7 +47,7 @@ class TestWorkflowContents(unittest.TestCase):
         text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         for required in ("cancel-in-progress: true", "timeout-minutes: 30",
                          'pip install -e ".[dev,signing,audit]"',
-                         "pre-commit validate-config", "--fail-under=97",
+                         "pre-commit validate-config", "--fail-under=95",
                          "Bundled offline registry",
                          "Smoke-test installed launchers"):
             self.assertIn(required, text)

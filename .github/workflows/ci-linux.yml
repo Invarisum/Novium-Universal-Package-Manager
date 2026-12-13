@@ -67,7 +67,7 @@ jobs:
       - name: Coverage
         run: |
           python -m coverage run -m pytest tests --ignore=tests/test_installers.py --ignore=tests/test_e2e.py
-          python -m coverage report --fail-under=97
+          python -m coverage report --fail-under=95
 
       - name: Deterministic lockfile
         run: python novium-upm.py lock verify

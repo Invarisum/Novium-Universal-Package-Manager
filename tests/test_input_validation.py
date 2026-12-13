@@ -13,6 +13,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 from nupm.manifest import ManifestError, NoviumManifest
 from nupm.security import SecurityError, safe_extract_tar
@@ -105,7 +106,7 @@ class TestSafeExtractTar(unittest.TestCase):
         def _no_filter(self, path, **kwargs):
             raise TypeError("no filter support")
 
-        with unittest.mock.patch.object(tarfile.TarFile, "extractall", _no_filter):
+        with mock.patch.object(tarfile.TarFile, "extractall", _no_filter):
             safe_extract_tar(arc, out)
         self.assertEqual((out / "pkg/a.txt").read_text(), "alpha")
         self.assertEqual((out / "b.txt").read_text(), "beta")
