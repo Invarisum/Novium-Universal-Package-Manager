@@ -536,7 +536,7 @@ Opt in with `NOVIUM_TROLL=1|true|yes|on`. Error messages get a random dad joke a
   "edition": "2024",
   "kind": "lang",
   "description": "Multi-tier Novium application",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "dependencies": {
     "std-math": "^1.0.0"
   },

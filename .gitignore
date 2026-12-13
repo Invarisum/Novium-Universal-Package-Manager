@@ -34,6 +34,8 @@ build/
 installed.json
 tool-detection.json
 audit.log.lock
+# Generated C/C++ dependency link map (machine-specific absolute paths)
+.novium-cdeps.json
 
 # Download staging artifacts from package fetches
 *.download

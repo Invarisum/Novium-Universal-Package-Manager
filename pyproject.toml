@@ -9,7 +9,7 @@ description = "Novium Universal Package Manager v1.4 (wip.1) for the entire Novi
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "Novium Core Engineering", email = "core@novium.org" }]
-license = { text = "MIT" }
+license = { text = "Apache-2.0" }
 keywords = ["novium", "package-manager", "ai-compiler", "runtime", "emulator", "rag", "agents"]
 
 [project.urls]
@@ -24,6 +24,9 @@ novium = "nupm.runner:main"
 [project.optional-dependencies]
 # Supply-chain signing (Ed25519 index/package signatures + TOFU trust store).
 signing = ["cryptography>=41"]
+# docker-compose validation in the harden gate (imported lazily; the check
+# skips gracefully when PyYAML is absent).
+audit = ["pyyaml>=6"]
 # Development & CI gates.
 dev = ["pytest>=7", "ruff>=0.6", "mypy>=1.10", "coverage[toml]>=7", "hypothesis>=6", "pre-commit>=3", "tomli>=1.1; python_version < '3.11'"]
 

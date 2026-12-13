@@ -10,7 +10,9 @@ def _find_upm() -> Path:
         c = p / "Novium Universal Package Manager"
         if (c / "nupm" / "cli.py").is_file():
             return c
-    return Path(r"C:\Users\uchih\Novium software stack\Novium Universal Package Manager")
+    # Fall back to the folder this shim lives in (the repo root when run
+    # from a checkout). Never hardcode a user-specific absolute path.
+    return HERE
 UPM = _find_upm()
 def main(argv=None) -> int:
     sys.path.insert(0, str(UPM))

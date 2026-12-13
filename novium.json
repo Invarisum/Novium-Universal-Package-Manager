@@ -4,7 +4,7 @@
   "edition": "2024",
   "kind": "workspace",
   "description": "Novium Universal Package Manager v1.4.0rc26 \u2014 package, dependency, asset, build/run, isolation (env) and hardening manager for the entire Novium software stack",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "authors": [
     "Novium Core Engineering"
   ],
