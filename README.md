@@ -11,6 +11,8 @@
 > `nupm doctor` output when reporting problems. See
 > [Known issues](docs/KNOWN-ISSUES.md) for what is incomplete.
 
+![NUPM terminal demo](docs/assets/nupm-demo.gif)
+
 ```
                                   ┌───────────────────────────────┐
                                   │  Novium Universal Package     │

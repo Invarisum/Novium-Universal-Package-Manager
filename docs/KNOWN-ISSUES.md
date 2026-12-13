@@ -1,7 +1,7 @@
 # Known issues & incomplete areas (v1.4 beta)
 
 Everything known to be failing, partial, or not yet verified, collected for
-the 1.4.0rc26 beta. Platform baseline: **Windows 11 fully tested; Ubuntu
+the 1.4.0b2 beta. Platform baseline: **Windows 11 fully tested; Ubuntu
 tested but not 100% fully tested; macOS not supported yet (in progress).**
 
 ## Platform gaps
@@ -24,6 +24,10 @@ tested but not 100% fully tested; macOS not supported yet (in progress).**
   automated in CI.
 - Unsigned PyInstaller executables trigger SmartScreen "unknown publisher"
   (expected; see [WINDOWS.md](WINDOWS.md)).
+- GitHub's `/latest` release endpoint has no target until 1.4.0 stable
+  (older tags/releases were retired). The installers resolve the newest
+  release or a pinned tag (`NOVIUM_RELEASE_TAG`), and published docs use
+  pinned URLs, so first-run installs are unaffected.
 
 ## Feature completeness
 
@@ -36,8 +40,10 @@ tested but not 100% fully tested; macOS not supported yet (in progress).**
 - No public package ecosystem/index yet: local or embedded registries plus
   upstream index translation only (see also
   [GAP_ANALYSIS.md](GAP_ANALYSIS.md), still-open items).
-- Test coverage in the install/resolve core is uneven relative to the CLI
-  surface (tracked in GAP_ANALYSIS.md).
+- Test coverage is uneven outside the recently hardened modules
+  (components 99%, onboard 86% after the beta hardening pass; cli, daemon
+  and troll still lag). The suite-wide CI floor is 95% and rises as
+  coverage passes are added (tracked in GAP_ANALYSIS.md).
 
 ## Known benign noises
 
