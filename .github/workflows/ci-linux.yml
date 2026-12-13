@@ -28,7 +28,12 @@ jobs:
       - name: Configure NUPM cache path (Linux)
         shell: bash
         run: |
-          echo "NOVIUM_CACHE_DIR=$TMPDIR/novium-cache" >> $GITHUB_ENV
+          # $TMPDIR is unset on GitHub runners (they set RUNNER_TEMP);
+          # expanding it produced NOVIUM_CACHE_DIR=/novium-cache at the
+          # filesystem root, breaking every cache-touching test.
+          cache_dir="${RUNNER_TEMP:-/tmp}/novium-cache"
+          mkdir -p "$cache_dir"
+          echo "NOVIUM_CACHE_DIR=$cache_dir" >> $GITHUB_ENV
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v6
