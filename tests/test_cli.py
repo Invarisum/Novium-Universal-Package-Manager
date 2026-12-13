@@ -153,5 +153,51 @@ class TestInstallFamilyAlias(unittest.TestCase):
         self.assertEqual(str(active.version), "2.0.0")
 
 
+class TestLazyProtocol(unittest.TestCase):
+    def test_lazy_repr_and_call(self):
+        from nupm.cli import _LazyCommand
+
+        lazy = _LazyCommand("nupm.ux", "flag")
+        self.assertIn("nupm.ux:flag", repr(lazy))
+
+    def test_module_dir_includes_lazy_names(self):
+        import nupm.cli as cli_mod
+
+        names = dir(cli_mod)
+        self.assertIn("main", names)
+
+    def test_module_getattr_unknown_raises(self):
+        import nupm.cli as cli_mod
+
+        with self.assertRaises(AttributeError):
+            cli_mod.__getattr__("definitely_not_a_lazy_name_xyz")
+
+    def test_json_requested_variants(self):
+        from unittest import mock
+
+        from nupm.cli import _json_requested
+
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertTrue(_json_requested(["--json", "doctor"]))
+            self.assertFalse(_json_requested(["doctor"]))
+        with mock.patch.dict(os.environ, {"NOVIUM_JSON": "1"}, clear=True):
+            self.assertTrue(_json_requested(["doctor"]))
+        with mock.patch.dict(os.environ, {"NOVIUM_JSON": "0"}, clear=True):
+            self.assertFalse(_json_requested(["doctor"]))
+
+    def test_json_error_envelope_shape(self):
+        import io
+        from contextlib import redirect_stderr
+
+        from nupm.cli import _json_error
+
+        err = io.StringIO()
+        with redirect_stderr(err):
+            _json_error("boom", exit_code=2, command="doctor")
+        payload = json.loads(err.getvalue().strip())
+        self.assertEqual(payload, {"error": "boom", "exit_code": 2,
+                                    "command": "doctor"})
+
+
 if __name__ == "__main__":
     unittest.main()

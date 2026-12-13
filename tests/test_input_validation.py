@@ -92,6 +92,24 @@ class TestSafeExtractTar(unittest.TestCase):
         with self.assertRaises(SecurityError):
             safe_extract_tar(arc, self.root / "out")
 
+    def test_fallback_extraction_without_filter_support(self):
+        # Python < 3.12 has no tarfile extraction filters: simulate by
+        # making extractall raise TypeError, forcing the manual loop.
+        arc = _make_tar(self.root / "old.tar.gz", [
+            ("pkg/", None, "dir"),
+            ("pkg/a.txt", "alpha", "file"),
+            ("b.txt", "beta", "file"),
+        ])
+        out = self.root / "out"
+
+        def _no_filter(self, path, **kwargs):
+            raise TypeError("no filter support")
+
+        with unittest.mock.patch.object(tarfile.TarFile, "extractall", _no_filter):
+            safe_extract_tar(arc, out)
+        self.assertEqual((out / "pkg/a.txt").read_text(), "alpha")
+        self.assertEqual((out / "b.txt").read_text(), "beta")
+
 
 class TestEngineExtract(unittest.TestCase):
     def setUp(self):
