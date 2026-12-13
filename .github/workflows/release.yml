@@ -187,7 +187,7 @@ jobs:
         with:
           name: release-assets
           path: |
-            nupm-source.zip
+            dist/nupm-source.zip
             scripts/install.ps1
             scripts/install.sh
             scripts/install.bat
@@ -288,6 +288,13 @@ jobs:
         with:
           name: release-assets
           path: .
+
+      # The bundle uploads from dist/; downstream steps expect it at the root.
+      - name: Flatten source bundle to workspace root
+        shell: powershell
+        run: |
+          Copy-Item -LiteralPath dist\nupm-source.zip -Destination . -Force
+          exit 0
 
       - name: Publish checksums for the installer
         shell: powershell
