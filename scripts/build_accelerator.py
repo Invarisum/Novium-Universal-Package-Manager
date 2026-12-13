@@ -55,13 +55,21 @@ def compiler() -> list[str] | None:
     override = os.environ.get("NOVIUM_CXX", "").strip()
     if override:
         return [override]
+    if sys.platform == "win32":
+        # Prefer MSVC over MinGW g++: GitHub-hosted images ship MinGW, whose
+        # dynamically linked libstdc++/libgcc crash with
+        # STATUS_DLL_NOT_FOUND on clean machines (the fast client is the
+        # first thing every shim runs).
+        found = shutil.which("cl")
+        if found:
+            return [found]
+        cl = _msvc_cl()
+        if cl:
+            return [cl]
     for name in ("g++", "clang++", "clang-cl", "cl"):
         found = shutil.which(name)
         if found:
             return [found]
-    if sys.platform == "win32":
-        cl = _msvc_cl()
-        return [cl] if cl else None
     return None
 
 
@@ -95,6 +103,54 @@ def _vc_env() -> dict[str, str] | None:
     return env
 
 
+def _dynamic_runtime_imports(path: Path) -> list[str]:
+    """Imported DLLs beyond the Windows OS baseline (libstdc++/libgcc/MSVC
+    redistributables). The fast client runs first on every machine,
+    including bare ones, so it must never depend on them."""
+    import struct
+
+    prefixes = ("libgcc", "libstdc++", "msvcp", "vcruntime")
+    try:
+        data = path.read_bytes()
+        pe_off = struct.unpack_from("<I", data, 0x3C)[0]
+        if data[pe_off:pe_off + 4] != b"PE\0\0":
+            return []
+        coff = pe_off + 4
+        num_sections = struct.unpack_from("<H", data, coff + 2)[0]
+        opt_size = struct.unpack_from("<H", data, coff + 16)[0]
+        opt = coff + 20
+        magic = struct.unpack_from("<H", data, opt)[0]
+        imp_rva, _ = struct.unpack_from("<II", data, opt + (96 if magic == 0x10B else 112) + 8)
+        sections = []
+        sec_off = opt + opt_size
+        for i in range(num_sections):
+            base = sec_off + i * 40
+            vsize, vaddr, rawsize, rawoff = struct.unpack_from(
+                "<IIII", data, base + 8)
+            sections.append((vaddr, max(vsize, rawsize), rawoff))
+
+        def rva2off(rva: int) -> int:
+            for vaddr, span, rawoff in sections:
+                if vaddr <= rva < vaddr + span:
+                    return rawoff + (rva - vaddr)
+            return rva
+
+        bad = []
+        off = rva2off(imp_rva)
+        while True:
+            _, _, _, name_rva, _ = struct.unpack_from("<IIIII", data, off)
+            if name_rva == 0:
+                break
+            noff = rva2off(name_rva)
+            name = data[noff:data.index(b"\0", noff)].decode("ascii", "replace")
+            if name.lower().startswith(prefixes):
+                bad.append(name)
+            off += 20
+        return bad
+    except Exception:
+        return []
+
+
 def main(argv: list[str] | None = None) -> int:
     command = compiler()
     if not SOURCE.is_file():
@@ -109,7 +165,8 @@ def main(argv: list[str] | None = None) -> int:
     define = f"NUPM_VERSION=\"{project_version()}\""
     if command[0].endswith("cl") or command[0].lower().endswith("cl.exe"):
         obj = output.parent / "nupm-fast.obj"
-        args = [*command, "/EHsc", "/O2", f"/D{define}", f"/Fo:{obj}",
+        # /MT: statically link the CRT so clean machines need no VC++ redist.
+        args = [*command, "/EHsc", "/O2", "/MT", f"/D{define}", f"/Fo:{obj}",
                 f"/Fe:{output}", str(SOURCE)]
     else:
         # Modern MSVC STL headers require C++14+; C++17 also lets the helper
@@ -117,9 +174,17 @@ def main(argv: list[str] | None = None) -> int:
         args = [*command, "-O2", "-std=c++17", f"-D{define}", "-o", str(output),
                 str(SOURCE)]
         if sys.platform == "win32":
-            args.append("-lws2_32")
+            # Static libgcc/libstdc++: no MinGW runtime DLLs on clean PCs.
+            args += ["-static-libgcc", "-static-libstdc++", "-lws2_32"]
     print("+", " ".join(args), flush=True)
     subprocess.run(args, cwd=ROOT, check=True, env=_vc_env())
+    if sys.platform == "win32" and output.is_file():
+        bad = _dynamic_runtime_imports(output)
+        if bad:
+            print(f"accelerator: {output.name} dynamically links {bad}; "
+                  "refusing to ship (clean machines lack these DLLs)",
+                  file=sys.stderr)
+            return 1
     print(f"accelerator: built {output}")
     return 0
 
