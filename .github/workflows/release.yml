@@ -147,6 +147,16 @@ jobs:
         env:
           NOVIUM_BUILD_CACHE: "1"
 
+      # The portable runtime tarball is platform-tagged by its build host;
+      # the Windows one must be built here (the unix job runs on Ubuntu).
+      - name: Build Windows runtime tarball
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        shell: powershell
+        run: |
+          python scripts/build_linux_packages.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          exit 0
+
       - name: Sign Windows executables (when a certificate is configured)
         if: env.NOVIUM_SIGN_PFX != ''
         shell: powershell
