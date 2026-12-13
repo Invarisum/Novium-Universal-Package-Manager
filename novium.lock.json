@@ -2,7 +2,7 @@
   "arch": "x86_64",
   "contentHash": "3e77d2026c7ab6aa358acd056b829de14ea7c445e6a7d5b736431330b6adc6a5",
   "lockfileVersion": 2,
-  "manifestFingerprint": "0b8787eeea0e4285",
+  "manifestFingerprint": "67b3bde3087b0401",
   "packages": {},
   "platform": "windows-x86_64",
   "python": "cp313"

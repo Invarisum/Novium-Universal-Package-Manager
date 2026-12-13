@@ -137,11 +137,13 @@ def install_runtime(
             tmp_path.write_bytes(urllib.request.urlopen(str(source), timeout=120).read())
             # If it's an archive, extract; otherwise use as-is.
             import zipfile
+
+            from .security import safe_extract_file
+
             if zipfile.is_zipfile(tmp_path):
                 extract_dir = Path(td) / "extract"
                 extract_dir.mkdir()
-                with zipfile.ZipFile(tmp_path) as zf:
-                    zf.extractall(extract_dir)
+                safe_extract_file(tmp_path, extract_dir)
                 entries = [e for e in extract_dir.iterdir() if e.is_dir()]
                 rt_root = entries[0] if len(entries) == 1 else extract_dir
                 copy_tree(rt_root, dest)

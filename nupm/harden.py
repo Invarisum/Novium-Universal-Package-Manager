@@ -271,7 +271,7 @@ def harden_project(project_dir: Path, registry_url: str = "",
 
 
 def render_report(rep: HardeningReport) -> str:
-    lines = ["nupm harden v1.0 — security & consistency gate"]
+    lines = ["nupm harden v1.0 - security & consistency gate"]
     for label in rep.passes:
         lines.append(f"  [OK]   {label}")
     for f in rep.findings:

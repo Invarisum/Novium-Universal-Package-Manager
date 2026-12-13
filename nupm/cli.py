@@ -8,11 +8,24 @@ from __future__ import annotations
 
 import argparse
 import os
+import subprocess
 import sys
-from typing import NoReturn
+from pathlib import Path
+from typing import Any, NoReturn
 
 from . import __version__ as _pkg_version
-from . import fastmatch
+
+# fastmatch is only needed for typo correction / error handling; import lazily
+# so normal command execution doesn't pay for it.
+fastmatch: Any = None
+
+
+def _ensure_fastmatch() -> Any:
+    global fastmatch
+    if fastmatch is None:
+        from . import fastmatch as _fm
+        fastmatch = _fm
+    return fastmatch
 
 
 class _LazyModule:
@@ -157,15 +170,138 @@ _PARSER_CORRECTION: tuple[str, list[str]] | None = None
 _PARSER_JOKE: str = ""
 
 
+def _stdin_is_console() -> bool:
+    """True only for a real console stdin (not a pipe/file/NUL device).
+
+    MSVCRT ``_isatty`` reports true for the NUL device, so a plain
+    ``sys.stdin.isatty()`` check misclassifies ``< NUL`` redirections as
+    interactive on Windows. ``GetConsoleMode`` only succeeds for real
+    console handles.
+    """
+    isatty = getattr(sys.stdin, "isatty", None)
+    if not isatty or not isatty():
+        return False
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            import msvcrt
+
+            mode = ctypes.c_ulong()
+            return bool(ctypes.windll.kernel32.GetConsoleMode(
+                msvcrt.get_osfhandle(0), ctypes.byref(mode)))
+        except Exception:
+            return False
+    return True
+
+
 def _interactive() -> bool:
     """True only for a real human terminal (argparse errors predate ux.session)."""
-    if not sys.stdin.isatty():
+    if not _stdin_is_console():
         return False
     argv = list(_PARSER_ARGV) or sys.argv[1:]
     if any(flag in argv for flag in ("--non-interactive", "--json", "--quiet")):
         return False
     return not (os.environ.get("NOVIUM_AGENT") or os.environ.get("NOVIUM_NON_INTERACTIVE")
                 or os.environ.get("NOVIUM_QUIET") or os.environ.get("NOVIUM_JSON"))
+
+
+def _json_requested(argv: list[str] | None = None) -> bool:
+    """True when the caller asked for machine-readable output.
+
+    Error paths run before ux.session exists, so they cannot use
+    ux.flag(); this mirrors ux semantics (flag in argv or NOVIUM_JSON).
+    """
+    if os.environ.get("NOVIUM_JSON", "").strip().lower() in ("1", "true", "yes", "on"):
+        return True
+    argv = list(sys.argv[1:] if argv is None else argv)
+    return "--json" in argv
+
+
+def _json_error(message: str, *, exit_code: int = 2, **extra) -> None:
+    """Emit one machine-readable error line on stderr.
+
+    Agents get a stable envelope instead of decorated human text (and no
+    troll joke): {"error": ..., "exit_code": ..., ...}.
+    """
+    import json as _json
+
+    payload = {"error": message, "exit_code": exit_code}
+    payload.update(extra)
+    print(_json.dumps(payload), file=sys.stderr)
+
+
+def _interactive_picker() -> int:
+    """Show a tiny 6-item menu when the user types just `nupm` (no subcommand).
+
+    AI agents never reach here — they call `nupm add python --json` directly.
+    """
+    from . import theme, ux
+
+    print(theme.header(f"Novium Package Manager v{_pkg_version}"))
+    print()
+    print("What do you want to do?")
+    print()
+    items = [
+        ("1", "add",    "install a package into this project"),
+        ("2", "run",    "sync deps, build if needed, then run the project"),
+        ("3", "install","install everything declared in novium.json"),
+        ("4", "doctor", "check and fix this machine (PATH, toolchain, registry)"),
+        ("5", "remove", "uninstall a package and re-sync"),
+        ("6", "advanced", "show every command (power users)"),
+    ]
+    for num, cmd, desc in items:
+        print(f"  {num}. {ux.bold(cmd)} - {desc}")
+    print()
+
+    if not _interactive():
+        print("nupm: no subcommand given and stdin is not a TTY.", file=sys.stderr)
+        print("   Try: nupm add <pkg>  |  nupm install  |  nupm doctor --fix", file=sys.stderr)
+        print("   Use nupm help all for the full command reference.", file=sys.stderr)
+        return 2
+
+    cmd_map = {
+        "1": "add", "2": "run", "3": "install", "4": "doctor",
+        "5": "remove", "6": "advanced",
+        "add": "add", "run": "run", "install": "install",
+        "doctor": "doctor", "remove": "remove", "advanced": "advanced",
+        "help": "advanced",
+    }
+    # Re-ask on typos instead of dumping the user back at the shell:
+    # a menu that exits on the first invalid keystroke is a dead end.
+    target = None
+    while target is None:
+        try:
+            pick = input(theme.ask("Pick a number (1-6, q to quit): ")).strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return 130
+        choice = pick.lower()
+        if choice in ("q", "quit", "exit"):
+            return 0
+        target = cmd_map.get(choice)
+        if target is None:
+            if pick:
+                print(f"nupm: '{pick}' isn't a valid choice.", file=sys.stderr)
+            print("       Enter 1-6 or a command name (q to quit).", file=sys.stderr)
+
+    if target == "advanced":
+        # Re-enter main with --advanced so the full parser is shown.
+        return main(["--advanced", "help"])
+
+    if target == "add":
+        while True:
+            try:
+                name = input(theme.ask("Package name: ")).strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return 130
+            if name:
+                break
+            print("nupm add: package name required (Ctrl-C to cancel).",
+                  file=sys.stderr)
+        return main(["add", name])
+
+    return main([target])
 
 
 _PYTHON_WARNED = False
@@ -207,18 +343,8 @@ def _maybe_start_daemon(command: str) -> None:
 
         if daemon.status().get("running"):
             return
-        import subprocess
-        import sys
-        from pathlib import Path
 
-        script = Path(__file__).resolve().parent / "daemon.py"
-        flags = 0
-        if sys.platform == "win32":
-            flags = (getattr(subprocess, "DETACHED_PROCESS", 0)
-                     | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
-        subprocess.Popen([sys.executable, str(script)],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         creationflags=flags, close_fds=True)
+        daemon.spawn_detached(daemon.spawn_argv())
     except Exception:
         pass  # performance optimisation only; never fail a command for it
 
@@ -334,10 +460,15 @@ class _FamilyHelpAction(argparse.Action):
         parser.exit(0)
 
 
-#: Commands shown in the default help. Everything else is one `nupm help all` away.
+#: Commands shown by default (``nupm`` with no args shows an interactive picker
+#: of these six; everything else is one ``nupm help all`` or ``--advanced`` away).
 EVERYDAY_COMMANDS: frozenset[str] = frozenset({
-    "init", "add", "i", "install", "remove", "list", "setup",
-    "b", "build", "r", "run", "t", "test",
+    "init", "add", "i",        # add a package
+    "run", "r",                # run the project
+    "install",                 # install all declared deps
+    "doctor",                  # scan + fix the machine
+    "remove",                  # uninstall a package
+    "help",                    # show help
 })
 
 
@@ -345,7 +476,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     parser = _HighlightParser(
         prog="nupm",
         formatter_class=_ThemeHelpFormatter,
-        description="Novium Universal Package Manager (NUPM) — Unified package and asset manager for the Novium stack.",
+        description="Novium Universal Package Manager (NUPM) - Unified package and asset manager for the Novium stack.",
     )
     parser.add_argument("--registry", default="", help="Registry URL or local path override")
     parser.add_argument("--version", action="version", version=f"nupm {_pkg_version}")
@@ -359,12 +490,15 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     parser.add_argument("--verbose", action="store_true", help="Show extra context")
     parser.add_argument("--explain", action="store_true",
                         help="Show security/policy context for decisions and failures")
+    parser.add_argument("--advanced", action="store_true",
+                        help="Show every command (same as `nupm help all`)")
     subparsers = parser.add_subparsers(dest="command", required=True,
                                        action=_ThemeSubParsersAction)
 
     # discovery / calm UX
     p_help = subparsers.add_parser("help", help="Show every command (default help shows the everyday ones)")
     p_help.add_argument("topic", nargs="?", choices=["all"], help="all")
+    p_help.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
     p_help.set_defaults(func=cmd_help)
 
     p_quick = subparsers.add_parser("quickstart", help="Friendly first-run check")
@@ -668,6 +802,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                        help="Apply repairs without prompting (with --repair)")
     p_doc.add_argument("--no-verify", action="store_true",
                        help="Skip checksum verification (with --repair)")
+    p_doc.add_argument("--json", action="store_true",
+                       help="Emit machine-readable JSON")
     p_doc.set_defaults(func=cmd_doctor)
 
     # verify
@@ -678,6 +814,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_clean = subparsers.add_parser("clean", help="Clean project .novium directory and artifacts")
     p_clean.add_argument("--all", action="store_true", help="Remove all .novium caches, lockfiles, and link maps")
     p_clean.add_argument("--software", help="Operate on a workspace member (name or path)")
+    p_clean.add_argument("--dry-run", action="store_true", help="Report what would be cleaned without deleting")
     p_clean.set_defaults(func=cmd_clean)
 
     # info
@@ -977,6 +1114,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_r.add_argument("--no-sync", action="store_true")
     p_r.add_argument("--no-env", action="store_true", help="Ignore .novium/env isolation")
     p_r.add_argument("--software", help="Workspace member to run (name or path)")
+    p_r.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
     p_r.set_defaults(func=cmd_r)
 
     p_run = subparsers.add_parser("run", help="Alias for `r`")
@@ -984,6 +1122,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_run.add_argument("--no-sync", action="store_true")
     p_run.add_argument("--no-env", action="store_true", help="Ignore .novium/env isolation")
     p_run.add_argument("--software", help="Workspace member to run (name or path)")
+    p_run.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
     p_run.set_defaults(func=cmd_r)
 
     p_t = subparsers.add_parser("t", help="Test current project (declared task or nupm stress)")
@@ -1035,7 +1174,9 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_comp.set_defaults(func=cmd_completion)
 
     # joke: because even package managers need a sense of humor
-    p_joke = subparsers.add_parser("joke", help="Print a package-manager-themed joke")
+    p_joke = subparsers.add_parser("joke", help="Print package-manager-themed jokes")
+    p_joke.add_argument("count", nargs="?", type=int, default=1,
+                        help="How many jokes to print (default: 1)")
     p_joke.set_defaults(func=joke_command)
 
     # fetch / download: standalone resumable, checksum-verified downloader
@@ -1289,6 +1430,10 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                        help="Exit non-zero if any component declares no license")
     p_lic.set_defaults(func=cmd_licenses)
 
+    # Keep every command invocable; `show_all` only controls what the help
+    # formatter displays. Power users can still call `nupm registry sync`,
+    # `nupm ci`, etc. directly even when --advanced is not given.
+    parser._show_all = show_all  # type: ignore[attr-defined]
     if not show_all:
         for action in parser._actions:
             if isinstance(action, argparse._SubParsersAction):
@@ -1310,7 +1455,7 @@ def _suggest_command(mistyped: str, parser: argparse.ArgumentParser) -> str | No
     if not subparsers_actions:
         return None
     choices = list(subparsers_actions[0].choices.keys())
-    matches = fastmatch.closest(mistyped, choices, n=1, cutoff=0.5)
+    matches = _ensure_fastmatch().closest(mistyped, choices, n=1, cutoff=0.5)
     return matches[0] if matches else None
 
 
@@ -1363,6 +1508,14 @@ class _HighlightParser(argparse.ArgumentParser):
         _PARSER_ERROR_HANDLED = True
         argv = list(_PARSER_ARGV)
         title, bad, notes, suggestion, joke = _classify_error(self, message, argv)
+        if _json_requested(argv):
+            extra = {}
+            if bad:
+                extra["detail"] = bad
+            if suggestion:
+                extra["try"] = suggestion
+            _json_error(title, exit_code=2, **extra)
+            self.exit(2, "")
         print(_render_error_line(self.prog, title, bad), file=sys.stderr)
         if title.startswith("unknown command") and suggestion:
             # One compact line instead of a stack of hints. An interactive
@@ -1460,7 +1613,7 @@ def _classify_error(
             opt for action in parser._actions for opt in getattr(action, "option_strings", [])
             if opt.startswith("-")
         ]
-        close = [item for item in fastmatch.closest(bad, options, n=2, cutoff=0.6)
+        close = [item for item in _ensure_fastmatch().closest(bad, options, n=2, cutoff=0.6)
                  if item != bad]
         notes = []
         if bad.startswith("-") and close:
@@ -1489,6 +1642,20 @@ def _classify_error(
     return (message, None, [], "nupm help all", _joke_for())
 
 
+def _find_fast_exe() -> Path | None:
+    """Find ``nupm-fast.exe`` next to the running executable.
+
+    The native fast client forwards argv to the persistent daemon over a
+    socket, keeping every command under ~50 ms since Python is already
+    loaded in the daemon process.
+    """
+    exe = Path(sys.executable).resolve()
+    for cand in (exe.with_name("nupm-fast.exe"), exe.parent / "nupm-fast.exe"):
+        if cand.is_file():
+            return cand
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     # Fast path: `--version` needs no handlers, so skip building the full
     # parser (and importing every command module) entirely.
@@ -1497,11 +1664,79 @@ def main(argv: list[str] | None = None) -> int:
     if fast_argv in (["--version"], ["-V"]):
         print(f"nupm {_pkg_version}")
         raise SystemExit(0)
+
+    # Internal flag: start the persistent daemon as a detached process.
+    # Used by daemon.spawn_argv() to spawn the daemon from a frozen EXE
+    # where ``sys.executable`` is nupm.exe (not python.exe), so we can't run
+    # ``daemon.py`` directly.
+    if fast_argv == ["_internal_daemon"]:
+        os.environ["NOVIUM_IN_DAEMON"] = "1"
+        from . import daemon
+        daemon.serve()
+        raise SystemExit(0)
+
+    # No arguments at all → interactive picker (human only; agents use commands).
+    if not fast_argv:
+        return _interactive_picker()
+
+    # Numeric shortcut: `nupm 4` → `nupm doctor` (picker options 1-6).
+    if len(fast_argv) == 1 and fast_argv[0] in ("1", "2", "3", "4", "5", "6"):
+        _picker_map = {"1": "add", "2": "run", "3": "install", "4": "doctor",
+                       "5": "remove", "6": ("--advanced", "help")}
+        target = _picker_map[fast_argv[0]]
+        if isinstance(target, tuple):
+            return main(list(target))
+        return main([str(target)])
+
+    # `--advanced` shows every command (same as `nupm help all`).
+    show_all = "--advanced" in fast_argv
+    if show_all:
+        fast_argv = [a for a in fast_argv if a != "--advanced"]
+    if not fast_argv:
+        # `--advanced` with no command → show the full command reference.
+        return main(["help", "all"])
+
     global _PARSER_ERROR_HANDLED, _PARSER_ARGV, _PARSER_CORRECTION, _PARSER_JOKE
     _PARSER_ERROR_HANDLED = False
     _PARSER_ARGV = list(fast_argv)
     _PARSER_CORRECTION = None
     _PARSER_JOKE = ""
+
+    # --- Delegate to the persistent daemon via nupm-fast.exe ---------------
+    # The installed `nupm` shim already tries nupm-fast.exe first, so this
+    # only matters when nupm.exe is invoked directly. When a daemon state
+    # file exists, hand argv to the native client (which fails fast with
+    # exit 3 if the daemon is dead/wedged) and relay its result; the daemon
+    # keeps Python loaded so warm commands run in ~10-80 ms. No subprocess
+    # timeout here: the native client bounds connect/accept itself, and
+    # killing it mid-command would double-execute mutating commands.
+    # _maybe_start_daemon() (finally block below) starts the daemon after
+    # this process finishes, so the *next* invocation is fast.
+    if not os.environ.get("NOVIUM_IN_DAEMON"):
+        from . import daemon
+
+        _dstatus = daemon.status()
+        _dversion = _dstatus.get("version") if _dstatus.get("running") else None
+        if _dstatus.get("running") and _dversion and _dversion != _pkg_version:
+            # Stale daemon from a previous version: it would keep serving
+            # old code forever. Shut it down; this process runs the command
+            # and the finally-block autostart brings up a fresh daemon.
+            daemon.stop()
+            _dstatus = {"running": False}
+        if _dstatus.get("running"):
+            _fast_exe = _find_fast_exe()
+            if _fast_exe is not None:
+                try:
+                    _r = subprocess.run(
+                        [str(_fast_exe), *fast_argv],
+                        capture_output=True, text=True, check=False,
+                    )
+                    if _r.returncode != 3:  # 3 = daemon not available / fallback
+                        sys.stdout.write(_r.stdout)
+                        sys.stderr.write(_r.stderr)
+                        return _r.returncode
+                except (OSError, subprocess.SubprocessError):
+                    pass  # fall through to Python processing
 
     # Fast typo path: avoid building the full parser (which imports every
     # command module) when the first non-flag token isn't a command at all.
@@ -1519,8 +1754,13 @@ def main(argv: list[str] | None = None) -> int:
         suspect = token
         break
     if suspect and suspect not in _KNOWN_COMMANDS:
-        fast_matches = fastmatch.closest(suspect, _KNOWN_COMMANDS, n=1, cutoff=0.5)
+        fast_matches = _ensure_fastmatch().closest(suspect, _KNOWN_COMMANDS, n=1, cutoff=0.5)
         guess = fast_matches[0] if fast_matches else ""
+        if _json_requested(fast_argv):
+            _json_error(f"unknown command '{suspect}'", exit_code=2,
+                        command=suspect,
+                        **({"suggestion": guess} if guess else {}))
+            raise SystemExit(2)
         print(_render_error_line("nupm", f"unknown command '{suspect}'", suspect),
               file=sys.stderr)
         notes = [f"Did you mean {ux.yellow(repr(guess))}?"] if guess else []
@@ -1549,7 +1789,7 @@ def main(argv: list[str] | None = None) -> int:
             print(troll.line(joke), file=sys.stderr)
         raise SystemExit(2)
 
-    parser = build_parser()
+    parser = build_parser(show_all=show_all)
     try:
         args = parser.parse_args(argv)
         # A few subcommands declare their own --registry; prefer it when given,
@@ -1561,6 +1801,9 @@ def main(argv: list[str] | None = None) -> int:
         # should honour it too unless they explicitly opted out.
         if getattr(args, "global_json", False) and hasattr(args, "json") and not args.json:
             args.json = True
+        # --advanced was stripped before parsing; surface it on args so
+        # subcommands (e.g. `nupm --advanced help`) can see it.
+        args.advanced = show_all
     except SystemExit as exc:
         # argparse calls sys.exit(2) on an invalid subcommand; suggest a
         # correction before giving up. Code 0 (--help/--version) must
@@ -1588,7 +1831,7 @@ def main(argv: list[str] | None = None) -> int:
                     _PARSER_CORRECTION = None
                     return main([command, *rest])
             joke = _PARSER_JOKE
-            if joke:
+            if joke and not _json_requested(argv):
                 from . import troll
 
                 print(troll.line(joke), file=sys.stderr)
@@ -1614,6 +1857,10 @@ def main(argv: list[str] | None = None) -> int:
             from . import troll
             from .guard import redact
 
+            if ux.flag("json"):
+                _json_error(redact(str(e)), exit_code=1,
+                            command=getattr(args, "command", "") or "")
+                return 1
             ux.error(redact(str(e)))
             joke = troll.line()
             if joke:

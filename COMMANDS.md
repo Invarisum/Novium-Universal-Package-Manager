@@ -31,6 +31,7 @@ Global flags go **before** the command, e.g. `nupm --yes setup`.
 | `nupm setup` | Scan a fresh PC, install missing tools with approval, register NUPM globally |
 | `nupm onboard` | Alias for `setup` |
 | `nupm bootstrap` | Alias for `setup` |
+| `nupm dev-tools` | Install llama.cpp + dev toolchain with per-component progress (`--yes`, `--jobs N`); aliases `dev`, `llama` |
 | `nupm quickstart` | Friendly first-run check: manifest, tools, next steps |
 | `nupm daemon [start\|stop\|status]` | Control the persistent server used by the native fast client |
 | `nupm explain [command]` | Policy, audit history and tool recommendations |
@@ -125,6 +126,7 @@ Common install flags: `--no-source`, `--jobs N`, `--registry`, `--frozen`,
 | Command | Purpose |
 |---------|---------|
 | `nupm doctor` | Check cache, registry, toolchains, PATH, PowerShell policy (`--repair`, `--fix`) |
+| `nupm clean` | Remove `.novium` caches and link maps (`--all` also removes lockfiles; `--dry-run`, `--software <member>`) |
 | `nupm harden` / `h` | Security & consistency gate |
 | `nupm audit` | Audit manifest, lockfile and advisories (`--json`) |
 | `nupm verify` | Verify installation and lockfile checksums |
@@ -193,4 +195,4 @@ Common install flags: `--no-source`, `--jobs N`, `--registry`, `--frozen`,
 `i` → `install`, `b` → `build`, `r` → `run`, `t` → `test`, `h` → `harden`,
 `up` → `update`, `upgrade` → `update`, `sync` → install from lockfile,
 `check` → `ci`, `download` → `fetch`, `onboard`/`bootstrap` → `setup`,
-`up-self` → `self-update`.
+`up-self` → `self-update`, `dev`/`llama` → `dev-tools`.

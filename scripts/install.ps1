@@ -19,7 +19,9 @@ param(
     [switch]$Yes,      # approve the all-in-one dependency setup without prompting
     [switch]$NoSetup,  # skip the final scan/install step entirely
     [switch]$NoPause,  # do not wait for Enter before closing (for automation)
-    [switch]$KeepOldPython,  # skip the old-Python cleanup prompt entirely
+    [switch]$KeepOldPython,  # skip the old-Python report entirely
+    [switch]$RemoveOldPython,  # opt-in: offer to uninstall older winget Pythons
+    [switch]$Uninstall,  # remove NUPM itself (dirs, PATH, profile snippet, registry)
     [switch]$Force     # overwrite/remove a previous installation without asking
 )
 $ErrorActionPreference = "Stop"
@@ -63,6 +65,67 @@ try {
     throw "nupm: error: could not resolve NOVIUM_INSTALL_DIR/NOVIUM_BIN_DIR: $($_.Exception.Message)"
 }
 
+# --- Self-uninstall -----------------------------------------------------------
+# `.\install.ps1 -Uninstall` removes NUPM itself: stops the daemon, deletes
+# the install + bin dirs, drops launcher copies from fallback PATH dirs,
+# removes the bin dir from the persisted PATH, strips the shell-profile
+# snippet, and removes the Add/Remove Programs entry.
+if ($Uninstall) {
+    Write-Host "nupm: uninstalling NUPM..."
+    $launcher = Join-Path $binDir "nupm.cmd"
+    if (Test-Path -LiteralPath $launcher) {
+        try { & $launcher daemon stop *> $null } catch { }
+    }
+    foreach ($target in @($installDir, $binDir)) {
+        if (Test-Path -LiteralPath $target) {
+            try {
+                Remove-Item -LiteralPath $target -Recurse -Force
+                Write-Host "nupm: removed $target"
+            } catch {
+                Write-Warning "nupm: could not fully remove $target : $($_.Exception.Message)"
+            }
+        }
+    }
+    foreach ($fallback in @((Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps"),
+                            (Join-Path $HOME ".local\bin"))) {
+        foreach ($name in @('nupm', 'novium', 'novium-upm', 'nupm-fast')) {
+            foreach ($ext in @('.ps1', '.cmd', '.exe')) {
+                $f = Join-Path $fallback "$name$ext"
+                if (Test-Path -LiteralPath $f) {
+                    Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
+                }
+            }
+        }
+    }
+    $scope = if ($Global) { "Machine" } else { "User" }
+    $savedPath = [Environment]::GetEnvironmentVariable("Path", $scope)
+    if ($savedPath) {
+        $normalizedBin = $binDir.TrimEnd('\', '/')
+        $kept = @($savedPath -split ';' | Where-Object {
+            $_ -and $_.TrimEnd('\', '/') -ne $normalizedBin
+        })
+        [Environment]::SetEnvironmentVariable("Path", ($kept -join ';'), $scope)
+        Write-Host "nupm: removed $binDir from your $scope PATH."
+    }
+    foreach ($profile in @((Join-Path $HOME "Documents\WindowsPowerShell\profile.ps1"),
+                           (Join-Path $HOME "Documents\PowerShell\Microsoft.PowerShell_profile.ps1"))) {
+        if (Test-Path -LiteralPath $profile) {
+            $text = Get-Content -LiteralPath $profile -Raw -ErrorAction SilentlyContinue
+            if ($text -match '(?s)# >>> nupm shell init >>>.*?# <<< nupm shell init <<<') {
+                $text = $text -replace '(?s)\r?\n?# >>> nupm shell init >>>.*?# <<< nupm shell init <<<', ''
+                Set-Content -LiteralPath $profile -Value $text -Encoding UTF8 -NoNewline
+                Write-Host "nupm: removed shell snippet from $profile"
+            }
+        }
+    }
+    foreach ($hive in @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NUPM",
+                        "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NUPM")) {
+        if (Test-Path $hive) { Remove-Item $hive -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    Write-Host "nupm: NUPM removed. Close and reopen your terminal - already-open shells still have the old PATH."
+    exit 0
+}
+
 # --- Native-command helper ---------------------------------------------------
 # In Windows PowerShell 5.1, a native command writing to stderr while
 # $ErrorActionPreference = "Stop" becomes a terminating NativeCommandError.
@@ -104,7 +167,8 @@ $script:InstallJokes = @(
     "The resolver considered 10,000 versions and chose chaos.",
     "Your cache has seen things.",
     "This fine package was brought to you by the letter F and the number 404.",
-    "I ran it locally and it worked. Then I woke up."
+    "I ran it locally and it worked. Then I woke up.",
+    "The cache goblin is alphabetizing your download. Again."
 )
 $script:ProgressTick = 0
 
@@ -122,16 +186,20 @@ function Write-InstallProgress {
         $text = ("`r  {0}: {1} {2,3}% ({3}/{4}) ~{5}s left  {6}" -f `
             $Label, $bar, $pct, $Done, $Total, $eta, $joke.PadRight(52).Substring(0, 52))
     } else {
-        $text = ("`r  {0}: {1} bytes ({2:N1}s elapsed)  {3}" -f `
-            $Label, $Done, $Elapsed, $joke)
+        # No content-length: show bytes + a spinning marker so it never looks frozen.
+        $spin = @('|','/','-','\\')[$script:ProgressTick % 4]
+        $text = ("`r  {0}: {1} bytes ({2:N1}s elapsed) {3}  {4}" -f `
+            $Label, $Done, $Elapsed, $spin, $joke.PadRight(52).Substring(0, 52))
     }
+    # Pad to a fixed width so remnants from a previously longer line are cleared.
+    $text = $text.PadRight(140).Substring(0, 140)
     [Console]::Error.Write($text)
     [Console]::Error.Flush()
 }
 
 function Complete-InstallProgress {
     param([string]$Label, [long]$Done)
-    [Console]::Error.Write(("`r  {0}: done ({1} bytes)                                               `n" -f $Label, $Done))
+    [Console]::Error.Write(("`r  {0}: done ({1} bytes)                                                                       `n" -f $Label, $Done))
     [Console]::Error.Flush()
 }
 
@@ -147,18 +215,26 @@ function Write-InstallHeartbeat {
     $script:InstallHeartbeat = [Diagnostics.Stopwatch]::StartNew()
     $script:HeartbeatLabel = $Label
     $script:HeartbeatStop = $false
-    $script:HeartbeatJob = [System.Threading.Tasks.Task]::Run({
-        while (-not $script:HeartbeatStop) {
-            Start-Sleep -Seconds $script:Interval
-            if ($script:HeartbeatStop) { break }
-            $elapsed = $script:InstallHeartbeat.Elapsed.TotalSeconds
-            $joke = $script:InstallJokes[$script:ProgressTick % $script:InstallJokes.Count]
-            $script:ProgressTick++
-            $text = ("`r  {0}: {1:N1}s elapsed  {2}" -f $script:HeartbeatLabel, $elapsed, $joke.PadRight(52).Substring(0, 52))
-            [Console]::Error.Write($text)
-            [Console]::Error.Flush()
-        }
-    }) | Out-Null
+    # [Action] cast is required on Windows PowerShell 5.1 (.NET Framework):
+    # bare Task.Run({...}) is ambiguous between Run(Action) and
+    # Run(Func<Task>) there and throws, which must never fail an install.
+    try {
+        $script:HeartbeatJob = [System.Threading.Tasks.Task]::Run([Action]{
+            while (-not $script:HeartbeatStop) {
+                Start-Sleep -Seconds $script:Interval
+                if ($script:HeartbeatStop) { break }
+                $elapsed = $script:InstallHeartbeat.Elapsed.TotalSeconds
+                $joke = $script:InstallJokes[$script:ProgressTick % $script:InstallJokes.Count]
+                $script:ProgressTick++
+                $text = ("`r  {0}: {1:N1}s elapsed  {2}" -f $script:HeartbeatLabel, $elapsed, $joke.PadRight(52).Substring(0, 52))
+                $text = $text.PadRight(140).Substring(0, 140)
+                [Console]::Error.Write($text)
+                [Console]::Error.Flush()
+            }
+        }) | Out-Null
+    } catch {
+        $script:HeartbeatJob = $null
+    }
 }
 
 function Finish-InstallHeartbeat {
@@ -166,7 +242,7 @@ function Finish-InstallHeartbeat {
     $script:HeartbeatStop = $true
     try { $script:InstallHeartbeat.Stop() } catch { }
     $script:InstallHeartbeat = $null
-    [Console]::Error.Write("`r                                                                                                                                         `n")
+    [Console]::Error.Write("`r                                                                                                                                                                                                                    `n")
     [Console]::Error.Flush()
 }
 
@@ -279,12 +355,17 @@ function Download-FileFast {
         $file = [IO.File]::Create($OutFile)
         try {
             $buffer = New-Object byte[] (1MB)
+            $lastPct = -1
             while (($read = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
                 $file.Write($buffer, 0, $read)
                 $done += $read
-                if ($sw.Elapsed.TotalSeconds -ge 0.2) {
+                # Update at least every 50ms, or whenever the percentage tick
+                # changes so fast downloads still show visible movement.
+                $pctNow = if ($Total -gt 0) { [int]($done * 100.0 / $Total) } else { -1 }
+                if ($sw.Elapsed.TotalSeconds -ge 0.05 -or $pctNow -ne $lastPct) {
                     Write-InstallProgress -Label $Label -Done $done -Total $total -Elapsed $sw.Elapsed.TotalSeconds
                     $sw.Restart()
+                    $lastPct = $pctNow
                 }
             }
         } finally {
@@ -326,6 +407,117 @@ function Download-FileFast {
         }
         return $false
     }
+}
+
+# --- Parallel downloads -------------------------------------------------------
+# Downloads multiple files concurrently using runspaces. Each runspace runs an
+# independent HttpClient stream, so the overall wall-clock time is set by the
+# slowest file rather than the sum of all files. Progress is printed per-file
+# from its own runspace; the joke tick is per-runspace so jokes still cycle.
+function Download-FilesParallel {
+    param(
+        [parameter(Mandatory)]
+        [hashtable[]]$Items,   # @(@{Url=...; OutFile=...; Label=...; ExpectedSha256=...; TimeoutSec=...}, ...)
+        [int]$MaxJobs = 4
+    )
+    if ($Items.Count -eq 0) { return $true }
+
+    $runspacePool = [RunspaceFactory]::CreateRunspacePool()
+    $runspacePool.SetMaxRunspaces($MaxJobs)
+    $runspacePool.Open()
+
+    $handles = @()
+    foreach ($item in $Items) {
+        $ps = [PowerShell]::Create()
+        $ps.RunspacePool = $runspacePool
+        $ps.AddScript({
+            param($Url, $OutFile, $Label, $ExpectedSha256, $TimeoutSec)
+            $ErrorActionPreference = 'Continue'
+            try {
+                Add-Type -AssemblyName System.Net.Http -ErrorAction SilentlyContinue
+                $client = New-Object System.Net.Http.HttpClient
+                $client.Timeout = [TimeSpan]::FromSeconds($TimeoutSec)
+                $response = $client.GetAsync($Url).Result
+                $response.EnsureSuccessStatusCode() | Out-Null
+                $total = [long]$response.Content.Headers.ContentLength
+                $stream = $response.Content.ReadAsStreamAsync().Result
+                $targetDir = Split-Path -Parent $OutFile
+                if (-not [string]::IsNullOrEmpty($targetDir)) {
+                    New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+                }
+                $file = [IO.File]::Create($OutFile)
+                $done = 0L
+                $sw = [Diagnostics.Stopwatch]::StartNew()
+                $tick = 0
+                $buffer = New-Object byte[] (1MB)
+                while (($read = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                    $file.Write($buffer, 0, $read)
+                    $done += $read
+                    $tick++
+                    # Print a compact per-line progress from this runspace.
+                    if ($sw.Elapsed.TotalSeconds -ge 0.1 -or $tick -eq 1) {
+                        $joke = @("It's not stuck...", "Reticulating splines...", "Downloading...",
+                                  "Dependency hell called...", "Have you tried turning it off...",
+                                  "npm install --save-procrastination", "Your build is like fine wine...",
+                                  "404: Common sense not found.")[$tick % 8]
+                        $pct = if ($total -gt 0) { [int]($done * 100.0 / $total) } else { 0 }
+                        $barW = 16
+                        $filled = [int]($barW * $pct / 100)
+                        $bar = '[' + ('#' * $filled) + ('-' * ($barW - $filled)) + ']'
+                        $rate = if ($sw.Elapsed.TotalSeconds -gt 0) { $done / $sw.Elapsed.TotalSeconds } else { 0 }
+                        $eta = if ($rate -gt 0) { [int](($total - $done) / $rate) } else { 0 }
+                        $text = ("`r  [{0}] {1} {2,3}% ({3}/{4}) ~{5}s  {6}" -f
+                            $Label, $bar, $pct, $done, $total, $eta, $joke.PadRight(44).Substring(0, 44))
+                        $text = $text.PadRight(120).Substring(0, 120)
+                        [Console]::Error.Write($text)
+                        [Console]::Error.Flush()
+                        $sw.Restart()
+                    }
+                }
+                $file.Dispose()
+                $stream.Dispose()
+                $response.Dispose()
+                $client.Dispose()
+                if ($ExpectedSha256) {
+                    $actual = (Get-FileHash -LiteralPath $OutFile -Algorithm SHA256).Hash.ToLowerInvariant()
+                    if ($actual -ne $ExpectedSha256.ToLowerInvariant()) {
+                        throw "SHA-256 mismatch for $Label"
+                    }
+                }
+                $text = ("`r  [{0}] done ({1} bytes)                                                        `n" -f $Label, $done)
+                [Console]::Error.Write($text)
+                [Console]::Error.Flush()
+                [pscustomobject]@{ Label = $Label; Success = $true }
+            } catch {
+                [Console]::Error.Write(("`r  [{0}] FAILED: {1}`n" -f $Label, $_.Exception.Message))
+                [Console]::Error.Flush()
+                [pscustomobject]@{ Label = $Label; Success = $false }
+            }
+        })
+        $ps.AddArgument($item.Url)
+        $ps.AddArgument($item.OutFile)
+        $ps.AddArgument($item.Label)
+        $ps.AddArgument($item.ExpectedSha256)
+        $ps.AddArgument($item.TimeoutSec)
+        $handle = $ps.BeginInvoke()
+        $handles += [pscustomobject]@{ Handle = $handle; PowerShell = $ps; Label = $item.Label }
+    }
+
+    $allSuccess = $true
+    foreach ($h in $handles) {
+        try {
+            $results = $h.PowerShell.EndInvoke($h.Handle)
+        } catch {
+            $allSuccess = $false
+        }
+        $h.PowerShell.Dispose()
+    }
+
+    $runspacePool.Close()
+    $runspacePool.Dispose()
+    [Console]::Error.Write("`n")
+    [Console]::Error.Flush()
+    return $allSuccess
 }
 
 # --- Fast, safe extraction --------------------------------------------------
@@ -552,6 +744,18 @@ function Remove-OldPython {
         Write-Host "nupm: all detected Python versions are 3.14+; keeping them."
         return
     }
+    # Beta default: NEVER offer to uninstall the user's Pythons during
+    # install. NUPM uses its own private Python for itself; older system
+    # Pythons are left completely alone unless the user explicitly opted
+    # in with -RemoveOldPython (or NOVIUM_REMOVE_OLD_PYTHON=1).
+    $removeOld = $RemoveOldPython -or
+        ([Environment]::GetEnvironmentVariable("NOVIUM_REMOVE_OLD_PYTHON") -in @('1','true','yes','on'))
+    if (-not $removeOld) {
+        Write-Host "nupm: older Python(s) found above - leaving them untouched."
+        Write-Host "nupm: NUPM runs on its own private Python 3.13.17; your Pythons keep working as-is."
+        Write-Host "nupm: (to remove winget-installed old Pythons via this installer, re-run with -RemoveOldPython)"
+        return
+    }
     $approve = $Yes -or $force
     if (-not $approve -and [Environment]::UserInteractive -and $Host.Name -eq "ConsoleHost") {
         Write-Host ""
@@ -649,21 +853,34 @@ function Install-BundledPython {
     }
 }
 
+# Resolve which release to install. NOVIUM_RELEASE_TAG pins an exact tag
+# (e.g. a beta prerelease, which GitHub's /latest endpoint never returns).
+# Otherwise take the newest release overall (the list is newest-first):
+# during an all-prerelease train /latest still points at the last stable,
+# which would silently install an old version to one-liner users.
+function Resolve-NupmTag {
+    $pin = Get-EnvDefault "NOVIUM_RELEASE_TAG" ""
+    if ($pin) { return $pin }
+    try {
+        $list = Invoke-RestMethod `
+            -Uri "https://api.github.com/repos/$repo/releases?per_page=1" `
+            -Headers @{ 'User-Agent' = 'nupm-installer' } `
+            -TimeoutSec 15 -ErrorAction Stop
+        if ($list -and $list[0].tag_name) { return $list[0].tag_name }
+    } catch { }
+    try {
+        $latest = Invoke-RestMethod `
+            -Uri "https://api.github.com/repos/$repo/releases/latest" `
+            -Headers @{ 'User-Agent' = 'nupm-installer' } `
+            -TimeoutSec 15 -ErrorAction Stop
+        return $latest.tag_name
+    } catch { return "" }
+}
+
 # --- Try to fetch the latest release tarball from GitHub releases -----------
 function Fetch-Release {
     Write-Host "nupm: checking for the latest release..."
-    $tag = $null
-    try {
-        $release = Invoke-RestMethod `
-            -Uri "https://api.github.com/repos/$repo/releases/latest" `
-            -Headers @{ 'User-Agent' = 'nupm-installer' } `
-            -TimeoutSec 15 `
-            -ErrorAction Stop
-        $tag = $release.tag_name
-    } catch {
-        Write-Warning "nupm: GitHub API request failed; trying git clone instead."
-        return $false
-    }
+    $tag = Resolve-NupmTag
     if (-not $tag) {
         Write-Warning "nupm: could not determine the latest release tag; trying git clone instead."
         return $false
@@ -803,38 +1020,49 @@ function Fetch-Frozen {
     Write-Host "nupm: future commands use script shims, so you will not see this again."
     # Pin the URL to the release tag so the download cache cannot serve a
     # stale EXE after NUPM upgrades.
-    $frozenTag = ""
-    try {
-        $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" `
-            -Headers @{ 'User-Agent' = 'nupm-installer' } -TimeoutSec 15 -ErrorAction Stop
-        $frozenTag = $release.tag_name
-        $base = "https://github.com/$repo/releases/download/$frozenTag"
-    } catch {
-        $base = "https://github.com/$repo/releases/latest/download"
-    }
+    $frozenTag = Resolve-NupmTag
+    $base = if ($frozenTag) { "https://github.com/$repo/releases/download/$frozenTag" } else { "https://github.com/$repo/releases/latest/download" }
     $frozenHashes = Get-ReleaseHashes -Tag $frozenTag
     New-Item -ItemType Directory -Force -Path $installDir | Out-Null
-    foreach ($name in @('nupm.exe', 'novium.exe')) {
-        $target = Join-Path $installDir $name
-        $expected = if ($frozenHashes.ContainsKey($name)) { $frozenHashes[$name] } else { "" }
-        if (-not (Download-FileFast -Url "$base/$name" -OutFile $target `
-                    -Label $name -TimeoutSec 120 -ExpectedSha256 $expected)) {
-            Write-Warning "nupm: could not download $name."
-            return $false
+
+    # Download all self-contained EXEs in parallel.
+    $dlItems = @(
+        @{ Url = "$base/nupm.exe";       OutFile = Join-Path $installDir 'nupm.exe';       Label = 'nupm.exe';       ExpectedSha256 = if ($frozenHashes.ContainsKey('nupm.exe'))       { $frozenHashes['nupm.exe'] }       else { "" }; TimeoutSec = 120 }
+        @{ Url = "$base/novium.exe";     OutFile = Join-Path $installDir 'novium.exe';     Label = 'novium.exe';     ExpectedSha256 = if ($frozenHashes.ContainsKey('novium.exe'))     { $frozenHashes['novium.exe'] }     else { "" }; TimeoutSec = 120 }
+        @{ Url = "$base/nupm-fast.exe";  OutFile = Join-Path $installDir 'nupm-fast.exe';  Label = 'nupm-fast.exe';  ExpectedSha256 = if ($frozenHashes.ContainsKey('nupm-fast.exe')) { $frozenHashes['nupm-fast.exe'] } else { "" }; TimeoutSec = 60  }
+    )
+    if (-not (Download-FilesParallel -Items $dlItems -MaxJobs 3)) {
+        Write-Warning "nupm: one or more parallel downloads failed; falling back to one-at-a-time."
+        foreach ($name in @('nupm.exe', 'novium.exe')) {
+            $target = Join-Path $installDir $name
+            $expected = if ($frozenHashes.ContainsKey($name)) { $frozenHashes[$name] } else { "" }
+            if (-not (Download-FileFast -Url "$base/$name" -OutFile $target `
+                        -Label $name -TimeoutSec 120 -ExpectedSha256 $expected)) {
+                Write-Warning "nupm: could not download $name."
+                return $false
+            }
+            Unblock-File -LiteralPath $target -ErrorAction SilentlyContinue
         }
-        # Remove the Mark-of-the-Web: a downloaded unsigned EXE otherwise
-        # triggers Defender SmartScreen on *every* launch.
-        Unblock-File -LiteralPath $target -ErrorAction SilentlyContinue
-    }
-    # The native fast client is bundled in releases; if a tag predates it,
-    # Python remains the fallback.
-    $fast = Join-Path $installDir 'nupm-fast.exe'
-    $fastSha = if ($frozenHashes.ContainsKey('nupm-fast.exe')) { $frozenHashes['nupm-fast.exe'] } else { "" }
-    if (Download-FileFast -Url "$base/nupm-fast.exe" -OutFile $fast `
-            -Label "nupm-fast" -TimeoutSec 60 -ExpectedSha256 $fastSha) {
-        Unblock-File -LiteralPath $fast -ErrorAction SilentlyContinue
+        $fast = Join-Path $installDir 'nupm-fast.exe'
+        $fastSha = if ($frozenHashes.ContainsKey('nupm-fast.exe')) { $frozenHashes['nupm-fast.exe'] } else { "" }
+        if (Download-FileFast -Url "$base/nupm-fast.exe" -OutFile $fast `
+                -Label "nupm-fast" -TimeoutSec 60 -ExpectedSha256 $fastSha) {
+            Unblock-File -LiteralPath $fast -ErrorAction SilentlyContinue
+        } else {
+            Write-Warning "nupm: native fast client unavailable; using Python fallback."
+        }
     } else {
-        Write-Warning "nupm: native fast client unavailable; using Python fallback."
+        # Remove Mark-of-the-Web so Defender SmartScreen doesn't block on every launch.
+        foreach ($name in @('nupm.exe', 'novium.exe', 'nupm-fast.exe')) {
+            $target = Join-Path $installDir $name
+            if (Test-Path -LiteralPath $target) {
+                Unblock-File -LiteralPath $target -ErrorAction SilentlyContinue
+            }
+        }
+        $fast = Join-Path $installDir 'nupm-fast.exe'
+        if (-not (Test-Path -LiteralPath $fast)) {
+            Write-Warning "nupm: native fast client unavailable; using Python fallback."
+        }
     }
     Write-Host "nupm: downloaded self-contained executables -> $installDir"
     return $true
@@ -848,22 +1076,30 @@ function Write-Launchers {
 
     if ($ExePath) {
         $fastPrefix = ""
+        $fastPs = ""
         if (Test-Path -LiteralPath (Join-Path $binDir "nupm-fast.exe")) {
             $fastPrefix = @"
-if exist "%~dp0nupm-fast.exe" (
-  "%~dp0nupm-fast.exe" %*
-  if errorlevel 3 goto python
-  exit /b %ERRORLEVEL%
-)
+if not exist "%~dp0nupm-fast.exe" goto python
+"%~dp0nupm-fast.exe" %*
+if errorlevel 3 goto python
+exit /b !ERRORLEVEL!
 :python
+"@
+            $fastPs = @"
+`$fast = Join-Path `$PSScriptRoot 'nupm-fast.exe'
+if (Test-Path -LiteralPath `$fast) {
+  & `$fast @args
+  if (`$LASTEXITCODE -ne 3) { exit `$LASTEXITCODE }
+}
 "@
         }
         $psShim = @"
-& "$ExePath" @args
+$fastPs& "$ExePath" @args
 exit `$LASTEXITCODE
 "@
         $cmdShim = @"
 @echo off
+setlocal EnableDelayedExpansion
 $fastPrefix"$ExePath" %*
 exit /b %ERRORLEVEL%
 "@
@@ -884,11 +1120,10 @@ exit /b %ERRORLEVEL%
         $fastPs = ""
         if (Test-Path -LiteralPath (Join-Path $binDir "nupm-fast.exe")) {
             $fastCmd = @"
-if exist "%~dp0nupm-fast.exe" (
-  "%~dp0nupm-fast.exe" %*
-  if errorlevel 3 goto python
-  exit /b %ERRORLEVEL%
-)
+if not exist "%~dp0nupm-fast.exe" goto python
+"%~dp0nupm-fast.exe" %*
+if errorlevel 3 goto python
+exit /b !ERRORLEVEL!
 :python
 "@
             $fastPs = @"
@@ -900,12 +1135,13 @@ if (Test-Path -LiteralPath `$fast) {
 "@
         }
         $psShim = @"
-$fastPs& "$pyExe" $prefix`"$EntryPath`" @args
+$fastPs& "$pyExe" $prefix `"$EntryPath`" @args
 exit `$LASTEXITCODE
 "@
         $cmdShim = @"
 @echo off
-$fastCmd"$pyExe" $prefix"$EntryPath" %*
+setlocal EnableDelayedExpansion
+$fastCmd"$pyExe" $prefix "$EntryPath" %*
 exit /b %ERRORLEVEL%
 "@
     }
@@ -1012,8 +1248,13 @@ function Register-PowerShell {
 
     # Always use "installed PATH shims" mode. Source-checkout mode would embed a
     # bare `python` call in the profile, which fails on machines without Python.
-    foreach ($name in @('powershell', 'pwsh')) {
-        & $launcher shell init $name --install *> $null
+    Write-InstallHeartbeat -Label "registering PowerShell profile" -Interval 1.0
+    try {
+        foreach ($name in @('powershell', 'pwsh')) {
+            & $launcher shell init $name --install *> $null
+        }
+    } finally {
+        Finish-InstallHeartbeat
     }
     Write-Host "nupm: PowerShell profile registered (restart the shell to load it)."
 }
@@ -1078,7 +1319,13 @@ if (-not $py) {
     }
 } elseif (-not (Fetch-Release)) {
     if (-not (Fetch-Git)) {
-        throw "nupm: error: could not download or clone NUPM."
+        # Last resort on a Python-having machine: the self-contained
+        # release EXEs need neither an interpreter nor git.
+        if (Fetch-Frozen) {
+            $script:UseFrozen = $true
+        } else {
+            throw "nupm: error: could not download or clone NUPM."
+        }
     }
 }
 Create-Shim
@@ -1086,7 +1333,22 @@ Add-ToPath -Dir $binDir
 Ensure-CommandVisible
 Register-PowerShell
 
+# Initialize a project manifest so the install is immediately usable.
+Write-Host "nupm: initializing project manifest (novium.json)..."
+Write-InstallHeartbeat -Label "initializing project manifest" -Interval 1.0
+try {
+    & (Join-Path $binDir "nupm.cmd") init --force *> $null
+} finally {
+    Finish-InstallHeartbeat
+}
+if ($LASTEXITCODE -ne 0) {
+    Write-Warning "nupm: init finished with exit code $LASTEXITCODE; run 'nupm init' manually."
+} else {
+    Write-Host "nupm: manifest initialized."
+}
+
 # Smoke-test the launchers before declaring success.
+Write-Host "nupm: smoke-testing launchers..."
 foreach ($name in @('nupm', 'novium')) {
     $launcher = Join-Path $binDir "$name.cmd"
     & $launcher --version *> $null
@@ -1094,17 +1356,35 @@ foreach ($name in @('nupm', 'novium')) {
         throw "nupm: error: $name launcher failed its smoke test."
     }
 }
+Write-Host "nupm: launchers verified."
 
 # One approval at the end finishes the whole machine setup.
 Complete-Setup
 
 Write-Host ""
-& (Join-Path $binDir "nupm.cmd") daemon start *> $null
+Write-Host "nupm: starting background daemon (keeps later commands instant)..."
+Write-InstallHeartbeat -Label "daemon start" -Interval 1.0
+try {
+    & (Join-Path $binDir "nupm.cmd") daemon start *> $null
+} finally {
+    Finish-InstallHeartbeat
+}
+
+# Auto-verify in front of the user: version banner + first-run check.
+$versionLine = & (Join-Path $binDir "nupm.cmd") --version 2>$null
+if ($versionLine) { Write-Host "nupm: verified $versionLine" }
+try {
+    $quick = & (Join-Path $binDir "nupm.cmd") quickstart 2>$null
+    if ($LASTEXITCODE -eq 0 -and $quick) {
+        Write-Host "nupm: quickstart:"
+        $quick | Select-Object -First 4 | ForEach-Object { Write-Host "  $_" }
+    }
+} catch { }
 
 Write-Host "nupm: installed successfully."
 Write-Host "  Launchers: $binDir\nupm.ps1, $binDir\nupm.cmd, $binDir\novium.ps1, $binDir\novium.cmd"
 Write-Host "             $binDir\novium-upm.ps1, $binDir\novium-upm.cmd"
-Write-Host "  Open a new shell, then run these essentials:"
+Write-Host "  Close and reopen your terminal (already-open terminals won't see the new PATH), then run these essentials:"
 Write-Host "    nupm --version              # verify NUPM (instant via native fast client)"
 Write-Host "    nupm doctor                 # check tools, PATH and shell integration"
 Write-Host "    nupm i python 3.13.2        # install a pinned tool"
@@ -1115,6 +1395,25 @@ Write-Host ""
 
 # A double-clicked installer closes its console immediately on exit; hold it
 # open so the messages above can actually be read. Automation passes -NoPause.
-if (-not $NoPause -and [Environment]::UserInteractive) {
-    try { Read-Host "nupm: press Enter to close this window" } catch { }
+# The wait is bounded (60 s): a terminal-launched installer must never sit
+# at this prompt indefinitely looking hung.
+if (-not $NoPause -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+    try {
+        $deadline = (Get-Date).AddSeconds(60)
+        $lastShown = -1
+        while ((Get-Date) -lt $deadline) {
+            $remaining = [int][Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds)
+            if ($remaining -ne $lastShown) {
+                $lastShown = $remaining
+                $line = "nupm: installation complete. Press Enter to close this window (auto-closes in ${remaining}s)... "
+                Write-Host "`r$($line.PadRight(110))" -NoNewline
+            }
+            if ([Console]::KeyAvailable) {
+                $key = [Console]::ReadKey($true)
+                if ($key.Key -eq 'Enter') { break }
+            }
+            Start-Sleep -Milliseconds 100
+        }
+        Write-Host ""
+    } catch { }
 }

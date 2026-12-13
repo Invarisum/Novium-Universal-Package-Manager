@@ -20,7 +20,6 @@ import shutil
 import stat
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 import urllib.error
@@ -39,7 +38,7 @@ WINDOWS = sys.platform.startswith("win")
 
 
 def _platform() -> str:
-    return "windows" if WINDOWS else ("darwin" if sys.platform == "darwin" else "linux")
+    return "windows" if sys.platform.startswith("win") else ("darwin" if sys.platform == "darwin" else "linux")
 
 
 def _arch() -> str:
@@ -271,7 +270,14 @@ def extract(archive: Path, destination: Path, *, kind: str = "zip") -> Path:
     root = destination.resolve()
     if kind == "zip":
         with zipfile.ZipFile(archive) as bundle:
-            members = bundle.namelist()
+            infos = bundle.infolist()
+            for info in infos:
+                # tar.exe (fast path below) honours unix symlink entries;
+                # reject them up front so no link can be planted.
+                if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                    raise ValueError(
+                        f"symlink archive member forbidden: {info.filename}")
+            members = [info.filename for info in infos]
         _validate_members(members, root)
         # Windows ships tar.exe, which extracts large embedded Python zips
         # noticeably faster than Python's zipfile.
@@ -285,10 +291,12 @@ def extract(archive: Path, destination: Path, *, kind: str = "zip") -> Path:
         with zipfile.ZipFile(archive) as bundle:
             bundle.extractall(destination)
     else:
-        with tarfile.open(archive, mode="r:*") as bundle:
-            members = [member.name for member in bundle.getmembers()]
-            _validate_members(members, root)
-            bundle.extractall(destination)
+        from .security import SecurityError, safe_extract_tar
+
+        try:
+            safe_extract_tar(archive, destination)
+        except SecurityError as exc:
+            raise ValueError(str(exc)) from exc
     return destination
 
 

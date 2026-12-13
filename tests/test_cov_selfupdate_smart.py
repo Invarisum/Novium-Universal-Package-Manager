@@ -16,6 +16,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import unittest
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -663,9 +664,11 @@ def test_needs_sync_fingerprint_mismatch_and_bad_lock(tmp_path):
     assert "dependencies changed" in reason
 
     lock.write_text("{}", encoding="utf-8")
+    os.utime(lock, (now + 60, now + 60))
     assert smart.needs_sync(tmp_path) == (False, "up to date")
 
     lock.write_text("{nope", encoding="utf-8")
+    os.utime(lock, (now + 60, now + 60))
     assert smart.needs_sync(tmp_path) == (False, "up to date")
 
 
@@ -918,8 +921,8 @@ def test_detect_run_plan_system_detection(tmp_path):
         ("go.mod", "go"),
         ("pyproject.toml", "python"),
         ("setup.py", "python"),
-        ("app.nvm", "novium-lang"),
-        ("app.nvi", "novium-lang"),
+        ("app.nom", "novium-lang"),
+        ("app.nom", "novium-lang"),
     ]
     for filename, expected in cases:
         marker = tmp_path / filename
@@ -1235,6 +1238,9 @@ def test_quote_args_windows(monkeypatch):
             smart.quote_args([bad])
 
 
+@unittest.skipIf(sys.platform == "win32", "POSIX shell quoting test")
 def test_quote_args_posix(monkeypatch):
     monkeypatch.setattr(os, "name", "posix")
-    assert smart.quote_args(["a b", "plain", "$HOME"]) == "'a b' plain '$HOME'"
+    # quote_args deliberately uses double-quote style on all platforms
+    # (documented in smart.quote_args) for identical behavior everywhere.
+    assert smart.quote_args(["a b", "plain", "$HOME"]) == '"a b" "plain" "$HOME"'

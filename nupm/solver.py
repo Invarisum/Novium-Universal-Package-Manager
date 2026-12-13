@@ -141,7 +141,7 @@ def _explain(conflicts: list[_Conflict], lookup: LookupFn) -> str:
     kind = worst.key.split(":", 1)[0]
     avail = _available_str(lookup(name, kind))
     return (f"Version conflict for package '{worst.key}': no single version satisfies "
-            f"all declared requirements — {'; '.join(conflict_reqs)}. "
+            f"all declared requirements - {'; '.join(conflict_reqs)}. "
             f"Available versions: {avail}. "
             f"Try relaxing one of the conflicting constraints in novium.json.")
 
@@ -269,7 +269,7 @@ def solve(
     except _SearchAborted:
         raise SolverError(
             f"Dependency resolution exceeded {max_steps} search steps without a "
-            f"solution — the requirement graph is likely unsatisfiable or pathological.") from None
+            f"solution - the requirement graph is likely unsatisfiable or pathological.") from None
 
     if assignment is None:
         raise SolverError(_explain(conflicts, lookup))

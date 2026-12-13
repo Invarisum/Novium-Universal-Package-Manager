@@ -34,21 +34,36 @@ def unicode_ok() -> bool:
     session whose Python was started with a cp1252 stdout would raise
     UnicodeEncodeError the moment a ``✻`` is printed.
     """
+    # Explicit opt-in overrides everything.
+    if os.environ.get("NOVIUM_UNICODE", "").strip().lower() in ("1", "true", "yes", "on"):
+        return True
+    if os.environ.get("NOVIUM_NO_UNICODE", "").strip().lower() in ("1", "true", "yes", "on"):
+        return False
+
     encoding = (getattr(sys.stdout, "encoding", "") or "").lower().replace("-", "").replace("_", "")
     if "utf8" in encoding or "utf" in encoding:
+        # The stream itself reports UTF-8, so Python will encode glyphs as
+        # UTF-8 bytes; trust that. (The mojibake this guards against comes
+        # from cp1252 streams misdetected via environment hints, handled by
+        # the strict branch below.)
         return True
-    # Modern Windows consoles can display these glyphs even when Python was
-    # started with a legacy code page; opt in for interactive sessions only.
-    if encoding and sys.platform == "win32" and getattr(sys.stdout, "isatty", lambda: False)():
+    # Non-UTF-8 encoding: on Windows, box-drawing only works on interactive
+    # terminals where we can reconfigure to UTF-8.
+    if sys.platform == "win32" and encoding:
+        if not sys.stdout.isatty():
+            return False
         try:
             out_reconfig = getattr(sys.stdout, "reconfigure", None)
             err_reconfig = getattr(sys.stderr, "reconfigure", None)
             if callable(out_reconfig) and callable(err_reconfig):
                 out_reconfig(encoding="utf-8")
                 err_reconfig(encoding="utf-8")
+                sys.stdout.write("─")
+                sys.stdout.flush()
                 return True
-        except (AttributeError, OSError, ValueError):
+        except (AttributeError, OSError, ValueError, UnicodeEncodeError):
             pass
+        return False
     if encoding:
         return False
     if os.environ.get("WT_SESSION") or os.environ.get("TERM_PROGRAM") in ("vscode", "iTerm.app"):
@@ -104,7 +119,9 @@ def paint(text: object, color: str = "", *, bold: bool = False,
     return f"\033[{';'.join(codes)}m{value}{_RESET}" if codes else value
 
 
-def brand(text: object = "✻") -> str:
+def brand(text: object = None) -> str:
+    if text is None:
+        text = g().star
     return paint(text, "orange", bold=True)
 
 
@@ -193,6 +210,17 @@ def tip(text: str) -> str:
 def prompt(text: str, *, default: bool = False) -> str:
     suffix = dim(" [Y/n]" if default else " [y/N]")
     return f"{paint('?', 'cyan', bold=True)} {text}{suffix}: "
+
+
+def ask(text: str) -> str:
+    """Prompt for free-form input (a number, a name, a choice).
+
+    Unlike prompt() this adds no [y/N] decoration — that suffix belongs to
+    yes/no questions only. Passing free-form text through prompt() shows
+    ``[y/N]`` next to e.g. a numeric menu, which misleads users into
+    typing ``y``/``n`` at a picker that expects a number.
+    """
+    return f"{paint('?', 'cyan', bold=True)} {text}"
 
 
 class Spinner:

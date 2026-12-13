@@ -133,6 +133,16 @@ class TestTheme(unittest.TestCase):
             self.assertIn("[y/N]", theme.prompt("Continue?"))
             self.assertIn("[Y/n]", theme.prompt("Continue?", default=True))
 
+    def test_ask_has_no_yesno_suffix(self):
+        # Free-form prompts (picker numbers, package names) must not show
+        # the [y/N] decoration of yes/no prompts.
+        with mock.patch.dict(os.environ, {"NO_COLOR": "1"}, clear=False):
+            asked = theme.ask("Pick a number (1-6, q to quit): ")
+            self.assertTrue(asked.startswith("?"))
+            self.assertIn("Pick a number", asked)
+            self.assertNotIn("[y/N]", asked)
+            self.assertNotIn("[Y/n]", asked)
+
     def test_spinner_is_silent_without_tty(self):
         err = io.StringIO()
         with mock.patch.object(theme.sys, "stderr", err):

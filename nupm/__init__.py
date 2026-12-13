@@ -1,7 +1,7 @@
 """Novium Universal Package Manager (NUPM).
 
 A unified, multi-domain package manager engineered for the entire Novium software stack:
-- Novium Programming Language (.nvm, .nvi, .nvw)
+- Novium Programming Language (.nom, .nom, .nom)
 - Native C/C++ ABI libraries & headers (Runtime, Emulator, AI Compiler)
 - AI Model checkpoints & weights (GGUF, Safetensors, ONNX, Llama.cpp)
 - RAG datasets & vector store indexes (Embeddings, FAISS/HNSW, Tokenizers)
@@ -13,7 +13,7 @@ A unified, multi-domain package manager engineered for the entire Novium softwar
 
 import os
 
-_FALLBACK_VERSION = "1.4.0rc16"
+_FALLBACK_VERSION = "1.4.0b1"
 
 
 def _source_version() -> str:
@@ -23,17 +23,23 @@ def _source_version() -> str:
     for source checkouts the adjacent pyproject.toml is the same source of
     truth and can be read in well under a millisecond.
     """
-    try:
-        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        with open(os.path.join(root, "pyproject.toml"), encoding="utf-8") as handle:
-            for line in handle:
-                line = line.strip()
-                if line.startswith("version") and "=" in line:
-                    value = line.split("=", 1)[1].strip().strip("\"'")
-                    if value:
-                        return value
-    except (OSError, UnicodeError):
-        pass
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    # Frozen (PyInstaller) builds collect the package at the bundle root
+    # while pyproject.toml ships under payload/ — check both locations so
+    # the reported version tracks the shipped pyproject, not whatever
+    # stale dist metadata the build environment happened to have.
+    for candidate in (os.path.join(root, "pyproject.toml"),
+                      os.path.join(root, "payload", "pyproject.toml")):
+        try:
+            with open(candidate, encoding="utf-8") as handle:
+                for line in handle:
+                    line = line.strip()
+                    if line.startswith("version") and "=" in line:
+                        value = line.split("=", 1)[1].strip().strip("\"'")
+                        if value:
+                            return value
+        except (OSError, UnicodeError):
+            continue
     return ""
 
 
@@ -49,7 +55,7 @@ else:  # installed wheel: distribution metadata is authoritative
     except PackageNotFoundError:
         __version__ = _FALLBACK_VERSION
 
-__author__ = "Novium Core Engineering"
+__author__ = "Invarisum-Novium systems division"
 __all__ = [
     "DependencyResolver",
     "DependencySpec",

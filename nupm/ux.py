@@ -89,6 +89,12 @@ def color_enabled() -> bool:
         return True
     if os.environ.get("TERM", "").lower() == "dumb":
         return False
+    if os.environ.get("NOVIUM_IN_DAEMON") and \
+            os.environ.get("NOVIUM_DAEMON_STDERR_TTY") == "1":
+        # The daemon's own stderr is a capture stream with no console
+        # handle to enable VT on; the client (whose terminal this output
+        # reaches) reported a TTY, so colour is appropriate.
+        return True
     if not _windows_vt_ready(enable=True):
         return False
     stream = sys.stderr

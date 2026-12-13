@@ -5,8 +5,8 @@ Thanks for helping improve the Novium Universal Package Manager.
 ## Getting started
 
 ```powershell
-python -m pip install -e ".[dev,signing]"   # ruff, mypy, coverage, hypothesis, pre-commit, cryptography
-python -m pytest tests -q                  # 2,193 tests + 490 subtests
+python -m pip install -e ".[dev,signing,audit]"   # ruff, mypy, coverage, hypothesis, pre-commit, cryptography, pyyaml
+python -m pytest tests -q                  # 2,200+ tests
 pre-commit install                          # wire the same gates into git
 ```
 

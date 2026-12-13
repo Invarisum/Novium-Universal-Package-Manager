@@ -35,7 +35,8 @@ def main():
     os.makedirs(pkgs_dir, exist_ok=True)
     archive_path = os.path.join(pkgs_dir, "test-pkg-1.0.0.nupkg")
     shutil.copy(os.path.join(proj_dir, "novium.json"), archive_path)
-    actual_sha = hashlib.sha256(open(archive_path, "rb").read()).hexdigest()
+    with open(archive_path, "rb") as f:
+        actual_sha = hashlib.sha256(f.read()).hexdigest()
 
     # Create index
     index = {
@@ -75,7 +76,7 @@ def main():
             {"test-pkg": "^1.0.0"},
             output_path=lock_dir,
         )
-        print(f"Resolve OK!")
+        print("Resolve OK!")
         print(f"  Package count: {len(lockfile.packages)}")
         for name, entry in lockfile.packages.items():
             print(f"  {name}@{entry.version} (kind={entry.kind}, sha256={entry.checksum[:8]}...)")

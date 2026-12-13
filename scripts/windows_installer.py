@@ -13,8 +13,10 @@ Usage (when built as an exe)::
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
@@ -25,6 +27,7 @@ import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
+
 
 def _heartbeat(label: str, stop: threading.Event, interval: float = 2.0) -> None:
     """Print elapsed time immediately, then every ``interval`` seconds.
@@ -42,6 +45,28 @@ def _heartbeat(label: str, stop: threading.Event, interval: float = 2.0) -> None
         sys.stderr.flush()
     sys.stderr.write("\r" + " " * 80 + "\r")
     sys.stderr.flush()
+
+
+@contextlib.contextmanager
+def _spin(label: str, quiet: bool = False):
+    """Run a silent subprocess step with a live heartbeat line.
+
+    Anything that can take seconds without producing output (Python
+    probes, smoke tests, shell registration, daemon start) gets wrapped
+    so the installer never looks hung.
+    """
+    if quiet:
+        yield
+        return
+    stop = threading.Event()
+    thread = threading.Thread(target=_heartbeat, args=(label, stop),
+                              daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join(timeout=2)
 
 
 #: Rust-style host triple for the machine banner (best effort).
@@ -130,7 +155,7 @@ def _ok(name: str, detail: str = "") -> None:
 
 def _progress_line(label: str, done: int, total: int | None,
                    started: float, final: bool = False,
-                   stream=None) -> str:
+                   stream=None, verb: str = "downloading") -> str:
     """Render one rustup-style progress line.
 
     Returns the line string; callers write it.  When ``final`` is True the
@@ -149,10 +174,16 @@ def _progress_line(label: str, done: int, total: int | None,
         eta = max(0.0, total - done) / rate
         filled = max(0, min(bar_width, int(bar_width * pct / 100)))
         bar = "[" + "#" * filled + "-" * (bar_width - filled) + "]"
-        line = (f"\r  {label:<12} downloading {bar} "
-                f"{_human_size(done)} ({speed}, ETA: {eta:.0f}s)")
+        if pct < 5:
+            # Early rate estimates swing wildly (tiny first files); show
+            # elapsed time instead of a scary/wrong ETA.
+            line = (f"\r  {label:<12} {verb} {bar} "
+                    f"{_human_size(done)} ({elapsed:.0f}s elapsed)")
+        else:
+            line = (f"\r  {label:<12} {verb} {bar} "
+                    f"{_human_size(done)} ({speed}, ETA: {eta:.0f}s)")
     else:
-        line = (f"\r  {label:<12} downloading {_human_size(done)} ({speed})")
+        line = (f"\r  {label:<12} {verb} {_human_size(done)} ({speed})")
     if final:
         line += "\n"
     stream.write(line)
@@ -180,6 +211,9 @@ def _urlopen(url: str, timeout: int = 180):
     except urllib.error.URLError as exc:
         if "CERTIFICATE_VERIFY_FAILED" not in str(exc):
             raise
+        print("warning: TLS certificate verification failed; retrying "
+              "without verification. Downloaded files are still "
+              "SHA-256 checked where a hash is pinned.", file=sys.stderr)
         context = ssl.create_default_context()
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE
@@ -195,7 +229,7 @@ BIN_DIR = "bin"
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\NUPM"
 
 #: Version kept in sync with pyproject.toml.
-SETUP_VERSION = "1.4.0rc16"
+SETUP_VERSION = "1.4.0b1"
 
 
 def bundle_root() -> Path:
@@ -447,8 +481,8 @@ def register_uninstall_entry(install_dir: Path, bin_dir: Path, scope: str = "use
             setup_dst = setup_src
 
         winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "Novium Universal Package Manager")
+        winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "Invarisum-Novium systems division")
         winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, SETUP_VERSION)
-        winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "Novium Core Engineering")
         winreg.SetValueEx(key, "InstallLocation", 0, winreg.REG_SZ, str(install_dir))
         winreg.SetValueEx(key, "UninstallString", 0, winreg.REG_SZ,
                           f'"{setup_dst}" --uninstall')
@@ -502,10 +536,11 @@ def provision_python(install_dir: Path, quiet: bool) -> str:
     if shutil.which("py"):
         try:
             import subprocess as _subprocess
-            _proc = _subprocess.run(
-                ["py", "-3", "-c", "import sys; print(sys.executable)"],
-                capture_output=True, text=True, timeout=10, check=False,
-            )
+            with _spin("checking Python", quiet):
+                _proc = _subprocess.run(
+                    ["py", "-3", "-c", "import sys; print(sys.executable)"],
+                    capture_output=True, text=True, timeout=10, check=False,
+                )
             if _proc.returncode == 0 and _proc.stdout.strip():
                 if not quiet:
                     _ok("python", _proc.stdout.strip())
@@ -522,7 +557,7 @@ def provision_python(install_dir: Path, quiet: bool) -> str:
 
     # Fallback: Python may be installed but not on PATH. Check common locations.
     local_app = os.environ.get("LOCALAPPDATA", "")
-    program_files = os.environ.get("ProgramFiles", r"C:\Program Files")
+    program_files = os.environ.get("PROGRAMFILES", r"C:\Program Files")
     common_paths = [
         Path(local_app) / "Programs" / "Python" / "Python313" / "python.exe",
         Path(local_app) / "Programs" / "Python" / "Python312" / "python.exe",
@@ -622,11 +657,44 @@ def _copy_payload(install_dir: Path, payload: Path, quiet: bool) -> int:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, dest)
         copied += source.stat().st_size
-        _progress_line("nupm payload", copied, total, started)
-    _progress_line("nupm payload", copied, total, started, final=True)
+        _progress_line("nupm payload", copied, total, started, verb="installing")
+    _progress_line("nupm payload", copied, total, started, final=True,
+                   verb="installing")
     if not quiet:
         _ok("nupm payload", _human_size(copied))
     return copied
+
+
+def _copy_with_retry(source: Path, dest: Path, retries: int = 20,
+                     delay: float = 0.5) -> None:
+    """Copy a file, retrying while the destination is locked.
+
+    Overwriting ``bin\\nupm.exe`` right after stopping the old daemon can
+    still race the dying bootloader parent releasing the executable image;
+    a short retry loop (up to ~10 s) rides out that shutdown instead of
+    crashing the installer mid-upgrade. If the lock persists (e.g. an old
+    interactive ``nupm`` picker still open in some terminal), fall back to
+    renaming the locked file aside — Windows allows renaming a running
+    EXE — and putting the new file in its place.
+    """
+    last_exc: PermissionError | None = None
+    for attempt in range(retries):
+        try:
+            shutil.copy2(source, dest)
+            return
+        except PermissionError as exc:
+            last_exc = exc
+            if attempt in (4, 9, 14) and dest.is_file():
+                try:
+                    aside = dest.with_name(f"{dest.name}.old-{os.getpid()}")
+                    os.rename(dest, aside)
+                    shutil.copy2(source, dest)
+                    return
+                except OSError:
+                    pass
+            time.sleep(delay)
+    assert last_exc is not None
+    raise last_exc
 
 
 def _write_launchers(install_dir: Path, bin_dir: Path, python_exe: str | None,
@@ -637,16 +705,42 @@ def _write_launchers(install_dir: Path, bin_dir: Path, python_exe: str | None,
     built_fast = ROOT / "dist" / "windows" / "nupm-fast.exe"
     fast_source = bundled_fast if bundled_fast.is_file() else built_fast
     if fast_source.is_file():
-        shutil.copy2(fast_source, bin_dir / "nupm-fast.exe")
+        _copy_with_retry(fast_source, bin_dir / "nupm-fast.exe")
 
     for name, entry in (("nupm", "novium-upm.py"), ("novium", "novium.py")):
         source = root / "bin" / f"{name}.exe"
         exe = bin_dir / f"{name}.exe"
         if source.is_file():
-            shutil.copy2(source, exe)
+            _copy_with_retry(source, exe)
         if exe.is_file():
-            cmd = f'@echo off\r\n"{exe}" %*\r\nexit /b %ERRORLEVEL%\r\n'
-            ps = f'& "{exe}" @args\r\nexit $LASTEXITCODE\r\n'
+            if name == "nupm":
+                # Try the native fast client first (daemon-backed, ~10-80 ms);
+                # exit 3 means "no daemon" and falls through to the EXE.
+                # Delayed expansion: %ERRORLEVEL% inside the parenthesized
+                # block expands at parse time (always the pre-block value),
+                # which masked every fast-path failure as exit 0.
+                # No parenthesized block: a literal `)` in %* (e.g. in a
+                # `-c` payload) would otherwise close the block early and
+                # mangle the argument list.
+                cmd = ('@echo off\r\n'
+                       'setlocal EnableDelayedExpansion\r\n'
+                       'if not exist "%~dp0nupm-fast.exe" goto python\r\n'
+                       '"%~dp0nupm-fast.exe" %*\r\n'
+                       'if errorlevel 3 goto python\r\n'
+                       'exit /b !ERRORLEVEL!\r\n'
+                       ':python\r\n'
+                       f'"{exe}" %*\r\n'
+                       'exit /b %ERRORLEVEL%\r\n')
+                ps = ("$fast = Join-Path $PSScriptRoot 'nupm-fast.exe'\r\n"
+                      "if (Test-Path -LiteralPath $fast) {\r\n"
+                      "  & $fast @args\r\n"
+                      "  if ($LASTEXITCODE -ne 3) { exit $LASTEXITCODE }\r\n"
+                      "}\r\n"
+                      f'& "{exe}" @args\r\n'
+                      'exit $LASTEXITCODE\r\n')
+            else:
+                cmd = f'@echo off\r\n"{exe}" %*\r\nexit /b %ERRORLEVEL%\r\n'
+                ps = f'& "{exe}" @args\r\nexit $LASTEXITCODE\r\n'
         else:
             script = install_dir / entry
             if python_exe:
@@ -654,16 +748,24 @@ def _write_launchers(install_dir: Path, bin_dir: Path, python_exe: str | None,
                 fast_block = ""
                 if fast.is_file():
                     fast_block = (
-                        'if exist "%~dp0nupm-fast.exe" (\r\n'
-                        '  "%~dp0nupm-fast.exe" %*\r\n'
-                        '  if errorlevel 3 goto python\r\n'
-                        '  exit /b %ERRORLEVEL%\r\n'
-                        ')\r\n'
+                        'if not exist "%~dp0nupm-fast.exe" goto python\r\n'
+                        '"%~dp0nupm-fast.exe" %*\r\n'
+                        'if errorlevel 3 goto python\r\n'
+                        'exit /b !ERRORLEVEL!\r\n'
                     )
-                cmd = ('@echo off\r\n' + fast_block + ':python\r\n'
+                cmd = ('@echo off\r\n'
+                       'setlocal EnableDelayedExpansion\r\n'
+                       + fast_block + ':python\r\n'
                        f'"{python_exe}" "{script}" %*\r\n'
                        'exit /b %ERRORLEVEL%\r\n')
-                ps = (f'& "{python_exe}" "{script}" @args\r\n'
+                fast_ps = ""
+                if fast.is_file() and name == "nupm":
+                    fast_ps = ("$fast = Join-Path $PSScriptRoot 'nupm-fast.exe'\r\n"
+                               "if (Test-Path -LiteralPath $fast) {\r\n"
+                               "  & $fast @args\r\n"
+                               "  if ($LASTEXITCODE -ne 3) { exit $LASTEXITCODE }\r\n"
+                               "}\r\n")
+                ps = (fast_ps + f'& "{python_exe}" "{script}" @args\r\n'
                       'exit $LASTEXITCODE\r\n')
             else:
                 cmd = (
@@ -710,8 +812,9 @@ def _verify_install(bin_dir: Path, quiet: bool) -> bool:
         print("nupm setup: launcher was not created", file=sys.stderr)
         return False
     try:
-        result = subprocess.run([str(launcher), "--version"],
-                                capture_output=True, text=True, timeout=30)
+        with _spin("verifying install", quiet):
+            result = subprocess.run([str(launcher), "--version"],
+                                    capture_output=True, text=True, timeout=30)
         if result.returncode != 0:
             print("nupm setup: smoke test failed", file=sys.stderr)
             return False
@@ -730,9 +833,10 @@ def _register_shell(bin_dir: Path, quiet: bool) -> None:
     launcher = bin_dir / "nupm.cmd"
     if launcher.is_file():
         try:
-            for shell_name in ("powershell", "pwsh"):
-                subprocess.run([str(launcher), "shell", "init", shell_name, "--install"],
-                               capture_output=True, text=True, timeout=30, check=False)
+            with _spin("registering PowerShell profile", quiet):
+                for shell_name in ("powershell", "pwsh"):
+                    subprocess.run([str(launcher), "shell", "init", shell_name, "--install"],
+                                   capture_output=True, text=True, timeout=30, check=False)
         except Exception:
             pass
 
@@ -745,17 +849,47 @@ def _register_uninstall(install_dir: Path, bin_dir: Path, scope: str,
         _warn("NUPM will not appear in Add/Remove Programs until registry registration succeeds")
 
 
-def _warm_server(bin_dir: Path) -> None:
+def _stop_daemon(quiet: bool = False) -> None:
+    """Stop a daemon left over from a previous version, if one is running.
+
+    Must run before any installed EXE is overwritten: a daemon started
+    from the old ``bin\\nupm.exe`` locks that file, and even when the copy
+    succeeds the stale daemon keeps serving the old version indefinitely
+    (``_warm_server`` would otherwise just report "already running").
+    """
+    state = Path(os.environ.get("NOVIUM_DAEMON_FILE", "").strip()
+                 or Path(tempfile.gettempdir()) / "novium-daemon.txt")
+    try:
+        port = int(state.read_text(encoding="ascii").split()[0])
+    except (OSError, ValueError, IndexError):
+        return
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=2) as conn:
+            conn.sendall(b"NUPX")
+    except OSError:
+        return
+    if not quiet:
+        _info("stopped previous daemon (new version will restart it)")
+    with _spin("waiting for previous daemon to exit", quiet):
+        for _ in range(30):
+            if not state.is_file():
+                break
+            time.sleep(0.1)
+
+
+def _warm_server(bin_dir: Path, quiet: bool = False) -> None:
     """Start the persistent daemon so later commands are fast immediately."""
-    subprocess.run([str(bin_dir / "nupm.cmd"), "daemon", "start"],
-                   capture_output=True, text=True, timeout=20, check=False)
+    with _spin("starting background daemon", quiet):
+        subprocess.run([str(bin_dir / "nupm.cmd"), "daemon", "start"],
+                       capture_output=True, text=True, timeout=20, check=False)
 
 
 def _print_summary(install_dir: Path, quiet: bool) -> None:
     """Print the post-install next-steps summary."""
     if not quiet:
         print(f"nupm setup: installed to {install_dir}")
-        print("Open a new terminal, then run these essentials:")
+        print("Close and reopen your terminal (already-open terminals won't "
+              "see the new PATH), then run these essentials:")
         print("  nupm --version              # verify NUPM")
         print("  nupm doctor                 # check tools, PATH and shell integration")
         print("  nupm i python 3.13.2        # install a pinned tool")
@@ -772,6 +906,7 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
         return 1
 
     _clean_stale_launchers(quiet)
+    _stop_daemon(quiet)
     _apply_force(install_dir, bin_dir, force, quiet)
 
     install_dir.mkdir(parents=True, exist_ok=True)
@@ -792,18 +927,73 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
 
     _register_shell(bin_dir, quiet)
     _register_uninstall(install_dir, bin_dir, scope, quiet)
-    _warm_server(bin_dir)
+    _warm_server(bin_dir, quiet)
+    _run_quickstart_check(bin_dir, quiet)
     _print_summary(install_dir, quiet)
     return 0
 
 
+def _run_quickstart_check(bin_dir: Path, quiet: bool) -> None:
+    """Run `nupm quickstart` as the final auto-verification (non-fatal)."""
+    launcher = bin_dir / "nupm.cmd"
+    if not launcher.is_file():
+        return
+    try:
+        with _spin("running quickstart check", quiet):
+            result = subprocess.run([str(launcher), "quickstart"],
+                                    capture_output=True, text=True, timeout=60,
+                                    check=False)
+    except Exception:
+        return
+    if result.returncode == 0 and not quiet:
+        first = (result.stdout.strip().splitlines() or ["ok"])[0]
+        _ok("quickstart", first)
+
+
+def _schedule_cleanup(*dirs: Path) -> None:
+    """Remove dirs after this (still running) process exits.
+
+    The setup EXE lives inside bin_dir and cannot delete its own running
+    image, so a detached PowerShell removes any husk a few seconds later.
+    (A ``cmd.exe /c`` one-liner would mangle quoting on paths with spaces.)
+    """
+    import subprocess
+
+    steps = "; ".join(
+        "Remove-Item -LiteralPath '{}' -Recurse -Force "
+        "-ErrorAction SilentlyContinue".format(str(d).replace("'", "''"))
+        for d in dirs
+    )
+    # Parents (e.g. %LOCALAPPDATA%\Novium) go too, but only when empty:
+    # a non-recursive Remove-Item fails harmlessly on a non-empty dir.
+    for parent in sorted({d.parent for d in dirs}):
+        steps += "; Remove-Item -LiteralPath '{}' -Force -ErrorAction SilentlyContinue".format(
+            str(parent).replace("'", "''"))
+    with contextlib.suppress(OSError):
+        subprocess.Popen(
+            ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden",
+             "-Command", f"Start-Sleep -Seconds 3; {steps}"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, close_fds=True,
+            creationflags=getattr(
+                subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+        )
+
+
 def uninstall(install_dir: Path, bin_dir: Path, quiet: bool,
               scope: str = "user") -> int:
+    # The daemon (autostarted by quickstart/doctor) locks bin/nupm.exe;
+    # stop it first or the uninstall silently leaves ~16 MB behind.
+    _stop_daemon(quiet)
     remove_from_path(bin_dir)
     remove_uninstall_entry(scope=scope)
     for directory in (bin_dir, install_dir):
         if directory.is_dir():
             shutil.rmtree(directory, ignore_errors=True)
+    # Anything still present (this running setup EXE) goes right after exit.
+    leftovers = [d for d in (bin_dir, install_dir) if d.is_dir()]
+    if leftovers:
+        _schedule_cleanup(*leftovers)
     if not quiet:
         _ok("uninstall", "complete")
     return 0
@@ -852,12 +1042,48 @@ def main(argv: list[str] | None = None) -> int:
                  scope="global" if args.global_scope else "user", force=force)
     # A double-clicked setup EXE closes its console immediately on exit; hold it
     # open so the messages above can actually be read. Automation passes --quiet.
+    # The wait is bounded (60 s) with a visible countdown: an unattended or
+    # terminal-launched installer must never sit at this prompt indefinitely
+    # looking hung.
     if not quiet and rc == 0 and sys.stdin.isatty():
-        try:
-            input("nupm setup: press Enter to close this window")
-        except (EOFError, KeyboardInterrupt):
-            pass
+        _wait_with_countdown(60)
     return rc
+
+
+def _wait_with_countdown(seconds: int) -> None:
+    """Show a ticking close countdown; any Enter keypress closes early."""
+    try:
+        import msvcrt
+    except ImportError:
+        msvcrt = None  # type: ignore[assignment]
+    if msvcrt is None:
+        def _wait_enter() -> None:
+            with contextlib.suppress(EOFError, KeyboardInterrupt):
+                input("nupm setup: installation complete. "
+                      "Press Enter to close this window... ")
+
+        waiter = threading.Thread(target=_wait_enter, daemon=True)
+        waiter.start()
+        waiter.join(timeout=seconds)
+        return
+    deadline = time.monotonic() + seconds
+    while True:
+        remaining = int(deadline - time.monotonic())
+        if remaining <= 0:
+            sys.stdout.write("\r" + " " * 80 + "\r")
+            sys.stdout.flush()
+            return
+        sys.stdout.write(
+            f"\rnupm setup: installation complete. "
+            f"Press Enter to close this window (auto-closes in {remaining}s)...".ljust(80))
+        sys.stdout.flush()
+        for _ in range(10):
+            if msvcrt.kbhit():
+                key = msvcrt.getwch()
+                if key in ("\r", "\n"):
+                    sys.stdout.write("\n")
+                    return
+            time.sleep(0.1)
 
 
 if __name__ == "__main__":

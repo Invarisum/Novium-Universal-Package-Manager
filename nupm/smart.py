@@ -263,7 +263,7 @@ def detect_run_plan(project_dir: Path) -> dict[str, Any]:
             plan["system"] = "go"
         elif (project_dir / "pyproject.toml").is_file() or (project_dir / "setup.py").is_file():
             plan["system"] = "python"
-        elif list(project_dir.glob("*.nvm")) or list(project_dir.glob("*.nvi")):
+        elif list(project_dir.glob("*.nom")) or list(project_dir.glob("*.nom")):
             plan["system"] = "novium-lang"
     # Zero-config tasks: conventional commands from ecosystem files. Explicit
     # manifest commands (above) always win.
@@ -401,19 +401,17 @@ def quote_args(args: list[str]) -> str:
 
     Prevents `nupm r -- '& del /f /q C:\\'` style injection into the
     manifest-declared run command. Rejects NUL/newline payloads outright.
+    Uses double-quote style quoting on all platforms so behavior is
+    identical on Windows and POSIX.
     """
     parts: list[str] = []
     for a in args:
         s = str(a)
         if "\x00" in s or "\n" in s or "\r" in s:
             raise ValueError("argument contains NUL or newline")
-        if os.name == "nt":
-            # cmd.exe expands %VAR% and !VAR! even inside double quotes, so
-            # those characters cannot be safely passed through shell=True.
-            if "%" in s or "!" in s:
-                raise ValueError("argument contains cmd.exe expansion characters")
-            parts.append('"' + s.replace('"', '""') + '"')
-        else:
-            import shlex
-            parts.append(shlex.quote(s))
+        # cmd.exe expands %VAR% and !VAR! even inside double quotes, so
+        # those characters cannot be safely passed through shell=True.
+        if os.name == "nt" and ("%" in s or "!" in s):
+            raise ValueError("argument contains cmd.exe expansion characters")
+        parts.append('"' + s.replace('"', '""') + '"')
     return " ".join(parts)

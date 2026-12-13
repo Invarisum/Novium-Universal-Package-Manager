@@ -23,13 +23,12 @@ Both entry points share :mod:`nupm.family`'s member resolution and delegate to
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 from . import __version__ as _pkg_version
-from .family import resolve_member
+from .family import _dispatch, resolve_member
 from .workspace import WorkspaceManager
 
 # The standalone `novium` command is intentionally limited to the dev loop.
@@ -89,21 +88,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="<action> [member] [extra args...]",
     )
     return parser
-
-
-def _dispatch(argv: list[str], cwd: Path | None = None) -> int:
-    """Run a NUPM command in-process, optionally from another directory."""
-    from .cli import main as nupm_main
-
-    previous = Path.cwd()
-    if cwd is not None:
-        os.chdir(str(cwd))
-    try:
-        return int(nupm_main(argv))
-    except SystemExit as exc:
-        return int(exc.code or 0)
-    finally:
-        os.chdir(str(previous))
 
 
 def main(argv: Sequence[str] | None = None) -> int:

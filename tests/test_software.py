@@ -417,10 +417,10 @@ class TestProjectNeeds(SoftwareTestCase):
         self.assertEqual(project_needs(self.project), {"make": "Makefile present"})
 
     def test_novium_native_files(self):
-        (self.project / "thing.nvm").write_text("", encoding="utf-8")
+        (self.project / "thing.nom").write_text("", encoding="utf-8")
         needs = project_needs(self.project)
         self.assertEqual(needs["cmake"], "Novium-language native builds use CMake")
-        (self.project / "other.nvi").write_text("", encoding="utf-8")
+        (self.project / "other.nom").write_text("", encoding="utf-8")
         self.assertIn("cmake", project_needs(self.project))
         # An existing (CMakeLists) reason is not overwritten.
         (self.project / "CMakeLists.txt").write_text("", encoding="utf-8")
@@ -740,7 +740,9 @@ class TestToolchainCLI(SoftwareTestCase):
         with mock.patch.object(software, "detect_tools", return_value=detected) as dt:
             rc, out, _ = self._capture(["toolchain", "detect", "--json"])
         self.assertEqual(rc, 0)
-        self.assertTrue(dt.call_args.kwargs.get("refresh"))
+        # Detection uses the TTL/disk caches (paths are part of the disk
+        # signature), so a warm daemon answers in milliseconds.
+        self.assertFalse(dt.call_args.kwargs.get("refresh", False))
         self.assertEqual(json.loads(out), detected)
 
     def test_toolchain_list_text_and_not_found(self):

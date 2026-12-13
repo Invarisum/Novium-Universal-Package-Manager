@@ -142,13 +142,13 @@ class ContentStore:
             try:
                 actual = hash_tree(obj)
             except Exception as exc:  # pragma: no cover - defensive
-                corrupt.append(f"{obj.name[:16]}…: {exc}")
+                corrupt.append(f"{obj.name[:16]}...: {exc}")
                 continue
             if actual == obj.name:
                 ok.append(obj.name)
             else:
                 corrupt.append(
-                    f"{obj.name[:16]}…: mismatch (recomputed {actual[:16]}…)")
+                    f"{obj.name[:16]}...: mismatch (recomputed {actual[:16]}...)")
         return {"ok": ok, "corrupt": corrupt}
 
     def stats(self) -> dict[str, int]:

@@ -235,7 +235,7 @@ class TestE2EHTTPRegistry(unittest.TestCase):
         self._start_server()
         local_pkg = self.td / "mylib"
         local_pkg.mkdir()
-        (local_pkg / "foo.nvm").write_text('print("hello")\n')
+        (local_pkg / "foo.nom").write_text('print("hello")\n')
 
         m = NoviumManifest(name="app", version="0.1.0")
         m.save(self.proj)
@@ -245,7 +245,7 @@ class TestE2EHTTPRegistry(unittest.TestCase):
 
         store = self.proj / ".novium" / "packages" / "mylib" / "0.0.0"
         self.assertTrue(store.is_dir())
-        self.assertTrue((store / "foo.nvm").is_file())
+        self.assertTrue((store / "foo.nom").is_file())
 
     def test_vendor(self):
         self._start_server()

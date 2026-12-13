@@ -4,8 +4,8 @@ from __future__ import annotations
 import tempfile
 import threading
 import time
-import urllib.request
 import urllib.error
+import urllib.request
 
 from nupm.registry_server import run_server
 

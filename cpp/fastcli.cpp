@@ -2,6 +2,7 @@
 // commands, plus a client for the persistent daemon. Returns 3 to tell the
 // launcher to fall through to the full Python CLI. Never required to run NUPM.
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -12,7 +13,10 @@
 #ifdef _WIN32
 // windows.h defines min/max macros that collide with std::max below.
 #define NOMINMAX
+#include <direct.h>
+#include <io.h>
 #include <winsock2.h>
+#include <windows.h>
 #include <ws2tcpip.h>
 #pragma comment(lib, "ws2_32.lib")
 #else
@@ -70,7 +74,7 @@ static const char* FAST_HELP =
 static const char* JOKES[] = {
     "Why did the function get promoted? It had excellent scope.",
     "A SQL query walks into a bar, approaches two tables and asks: 'Mind if I JOIN you?'",
-    "It's not a bug, it's an undocumented feature.",
+    "The cache goblin filed your request under 'it just works' and lost the key.",
     "The network is reliable. The network is reliable. (citation needed)",
     "I would tell you a UDP joke, but you might not get it.",
 };
@@ -162,9 +166,58 @@ static uint32_t get32(const char* data) {
     return value;
 }
 
+static bool fd_is_tty(std::FILE* stream) {
+#ifdef _WIN32
+    // _isatty() reports true for the NUL device, so DEVNULL redirections
+    // would look interactive. GetConsoleMode only succeeds on real
+    // console handles.
+    DWORD handle_id = STD_INPUT_HANDLE;
+    int fd = _fileno(stream);
+    if (fd == 1) handle_id = STD_OUTPUT_HANDLE;
+    else if (fd == 2) handle_id = STD_ERROR_HANDLE;
+    DWORD mode = 0;
+    return GetConsoleMode(GetStdHandle(handle_id), &mode) != 0;
+#else
+    return isatty(fileno(stream)) != 0;
+#endif
+}
+
+static std::string current_dir() {
+    char buffer[4096];
+#ifdef _WIN32
+    if (_getcwd(buffer, sizeof(buffer))) return std::string(buffer);
+#else
+    if (getcwd(buffer, sizeof(buffer))) return std::string(buffer);
+#endif
+    return std::string();
+}
+
+static bool env_truthy(const char* name) {
+    const char* value = std::getenv(name);
+    if (!value || !*value) return false;
+    std::string lowered(value);
+    for (char& c : lowered) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return lowered == "1" || lowered == "true" || lowered == "yes" || lowered == "on";
+}
+
+// Capability flags sent to the daemon (protocol v2, after the token) so it
+// can reproduce this client's terminal behaviour — colour, troll jokes —
+// instead of assuming "not a TTY" from its own captured streams.
+static uint32_t client_flags() {
+    uint32_t flags = 0;
+    if (fd_is_tty(stdout)) flags |= 1;
+    if (fd_is_tty(stderr)) flags |= 2;
+    if (fd_is_tty(stdin)) flags |= 4;
+    if (env_truthy("FORCE_COLOR")) flags |= 8;
+    if (std::getenv("NO_COLOR")) flags |= 16;
+    if (env_truthy("NOVIUM_TROLL")) flags |= 32;
+    else if (std::getenv("NOVIUM_TROLL")) flags |= 64;  // explicit opt-out
+    return flags;
+}
+
 // Returns 3 if no daemon is available; otherwise writes output and returns
-// the command's exit code.
-static int try_daemon(int argc, char** argv) {
+// the command's exit code. `full` includes argv[0] at index 0.
+static int try_daemon_args(const std::vector<std::string>& full) {
 #ifdef _WIN32
     WSADATA wsa;
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return 3;
@@ -177,6 +230,13 @@ static int try_daemon(int argc, char** argv) {
 #endif
         return 3;
     }
+    // State files written by older builds may use \r\n; getline leaves the
+    // trailing \r on the token, which would fail the daemon's token check.
+    for (std::string* field : {&port_text, &token}) {
+        while (!field->empty() && (field->back() == '\r' || field->back() == '\n'
+                                   || field->back() == ' '))
+            field->pop_back();
+    }
     int port = std::atoi(port_text.c_str());
     int sock = static_cast<int>(socket(AF_INET, SOCK_STREAM, 0));
     if (sock < 0) {
@@ -186,18 +246,22 @@ static int try_daemon(int argc, char** argv) {
         return 3;
     }
     // A stale state file must never make every command hang for seconds.
+    // The daemon sends a 1-byte ack as soon as it has read the full
+    // request, so this short timeout only bounds connect/accept/ack;
+    // the response itself gets a long timeout below (first-call imports
+    // and installs legitimately take seconds).
 #ifdef _WIN32
-    DWORD socket_timeout = 500;  // ms
+    DWORD send_timeout = 2000;  // ms
+    DWORD recv_timeout = 2000;  // ms, until the ack byte arrives
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO,
-               reinterpret_cast<const char*>(&socket_timeout), sizeof(socket_timeout));
+               reinterpret_cast<const char*>(&recv_timeout), sizeof(recv_timeout));
     setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO,
-               reinterpret_cast<const char*>(&socket_timeout), sizeof(socket_timeout));
+               reinterpret_cast<const char*>(&send_timeout), sizeof(send_timeout));
 #else
-    struct timeval socket_timeout;
-    socket_timeout.tv_sec = 0;
-    socket_timeout.tv_usec = 500000;
-    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &socket_timeout, sizeof(socket_timeout));
-    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &socket_timeout, sizeof(socket_timeout));
+    struct timeval send_timeout = {2, 0};
+    struct timeval recv_timeout = {2, 0};
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &recv_timeout, sizeof(recv_timeout));
+    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &send_timeout, sizeof(send_timeout));
 #endif
     sockaddr_in address;
     std::memset(&address, 0, sizeof(address));
@@ -212,14 +276,20 @@ static int try_daemon(int argc, char** argv) {
 #endif
         return 3;
     }
-    std::string payload("NUPM", 4);
+    std::string payload("NUP2", 4);
     put32(payload, static_cast<uint32_t>(token.size()));
     payload += token;
-    put32(payload, static_cast<uint32_t>(argc - 1));
-    for (int i = 1; i < argc; ++i) {
-        std::string arg(argv[i]);
-        put32(payload, static_cast<uint32_t>(arg.size()));
-        payload += arg;
+    put32(payload, client_flags());
+    put32(payload, static_cast<uint32_t>(full.size() - 1));
+    for (size_t i = 1; i < full.size(); ++i) {
+        put32(payload, static_cast<uint32_t>(full[i].size()));
+        payload += full[i];
+    }
+    // Working directory last: the daemon must run in the client's project.
+    {
+        std::string cwd = current_dir();
+        put32(payload, static_cast<uint32_t>(cwd.size()));
+        payload += cwd;
     }
     if (send(sock, payload.data(), static_cast<int>(payload.size()), 0) < 0) {
 #ifdef _WIN32
@@ -229,6 +299,30 @@ static int try_daemon(int argc, char** argv) {
 #endif
         return 3;
     }
+    // Wait for the daemon's ack byte (sent once the full request has been
+    // read). Failure here means a dead/wedged daemon: fall back fast.
+    char ack = 0;
+    if (recv(sock, &ack, 1, 0) != 1 || ack != 'K') {
+#ifdef _WIN32
+        closesocket(sock); WSACleanup();
+#else
+        close(sock);
+#endif
+        return 3;
+    }
+    // Request accepted: allow each response chunk generous time. This is
+    // a per-recv() timeout, so long-running commands that stream output
+    // progress are unaffected; only a truly wedged daemon hits it.
+#ifdef _WIN32
+    DWORD long_recv_timeout = 60000;  // ms per recv()
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO,
+               reinterpret_cast<const char*>(&long_recv_timeout),
+               sizeof(long_recv_timeout));
+#else
+    struct timeval long_recv_timeout = {60, 0};
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &long_recv_timeout,
+               sizeof(long_recv_timeout));
+#endif
     char header[8];
     if (!read_all(sock, header, 8)) return 3;
     uint32_t code = get32(header);
@@ -250,6 +344,12 @@ static int try_daemon(int argc, char** argv) {
     return static_cast<int>(code);
 }
 
+static int try_daemon(int argc, char** argv) {
+    std::vector<std::string> full;
+    for (int i = 0; i < argc; ++i) full.emplace_back(argv[i] ? argv[i] : "");
+    return try_daemon_args(full);
+}
+
 int main(int argc, char** argv) {
     if (argc >= 2 && (std::strcmp(argv[1], "--version") == 0 ||
                       std::strcmp(argv[1], "-V") == 0)) {
@@ -261,7 +361,9 @@ int main(int argc, char** argv) {
         std::fputs(FAST_HELP, stdout);
         return 0;
     }
-    if (argc >= 2 && std::strcmp(argv[1], "joke") == 0) {
+    // Only the bare `joke` form is served natively; `joke N` must delegate
+    // so the Python handler can honour the count (and its 10000 cap).
+    if (argc == 2 && std::strcmp(argv[1], "joke") == 0) {
         std::printf("%s\n", JOKES[static_cast<size_t>(std::rand()) % 5]);
         return 0;
     }
@@ -297,6 +399,7 @@ int main(int argc, char** argv) {
         }
     }
     std::string suspect;
+    int suspect_index = -1;
     bool skip_value = false;
     for (int i = 1; i < argc; ++i) {
         std::string token = argv[i];
@@ -306,13 +409,27 @@ int main(int argc, char** argv) {
             continue;
         }
         suspect = token;
+        suspect_index = i;
         break;
     }
-    if (suspect.empty()) return 3;
+    if (suspect.empty()) {
+        // Bare `nupm` (picker) falls through to Python, but a lone
+        // `--advanced` is a normal help request the daemon can serve.
+        for (int i = 1; i < argc; ++i) {
+            if (std::strcmp(argv[i], "--advanced") == 0) return try_daemon(argc, argv);
+        }
+        return 3;
+    }
+    // Numeric picker shortcuts (nupm 1..6) are resolved by cli.main.
+    if (suspect.size() == 1 && suspect[0] >= '1' && suspect[0] <= '6')
+        return try_daemon(argc, argv);
     for (const char* command : COMMANDS) {
         if (suspect == command) {
-            if (suspect != "daemon" && suspect != "help") return try_daemon(argc, argv);
-            return 3;
+            // `daemon` always runs in-process (it manages the server this
+            // client talks to); everything else, including `help`,
+            // delegates to the daemon.
+            if (suspect == "daemon") return 3;
+            return try_daemon(argc, argv);
         }
     }
     std::string best;
@@ -322,8 +439,54 @@ int main(int argc, char** argv) {
         if (score > best_score) { best_score = score; best = command; }
     }
     bool close = suspect.size() > 2 && best_score >= 50;
+    bool opted_out = std::getenv("NOVIUM_AGENT") || std::getenv("NOVIUM_NON_INTERACTIVE")
+                     || std::getenv("NOVIUM_QUIET") || std::getenv("NOVIUM_JSON");
+    for (int i = 1; i < argc && !opted_out; ++i) {
+        const char* tok = argv[i];
+        if (std::strcmp(tok, "--non-interactive") == 0 || std::strcmp(tok, "--json") == 0
+            || std::strcmp(tok, "--quiet") == 0)
+            opted_out = true;
+    }
+    // Machine-readable callers get the daemon's JSON error envelope, not
+    // this client's human typo text.
+    bool json_requested = env_truthy("NOVIUM_JSON");
+    for (int i = 1; i < argc && !json_requested; ++i) {
+        if (std::strcmp(argv[i], "--json") == 0) json_requested = true;
+    }
+    if (json_requested) return try_daemon(argc, argv);
     std::fprintf(stderr, "x nupm: error: unknown command '%s'\n", suspect.c_str());
     if (close) std::fprintf(stderr, "   Did you mean '%s'?\n", best.c_str());
     std::fprintf(stderr, "   Try: nupm %s\n", close ? best.c_str() : "help all");
+    // Troll line, mirroring the Python error path: interactive TTY (or an
+    // explicit NOVIUM_TROLL opt-in), never for quiet/json/agent runs.
+    bool troll_opt_out = std::getenv("NOVIUM_TROLL") && !env_truthy("NOVIUM_TROLL");
+    if (!opted_out && !troll_opt_out
+        && (fd_is_tty(stderr) || env_truthy("NOVIUM_TROLL"))) {
+        std::fprintf(stderr, "  (%s)\n",
+                     JOKES[static_cast<size_t>(std::rand()) % 5]);
+    }
+    // Interactive typo correction: only this client owns the user's TTY
+    // (the daemon cannot prompt through the socket), so offer to run the
+    // corrected command here and delegate the corrected argv.
+    if (close && !opted_out && suspect_index >= 1 && fd_is_tty(stdin)) {
+        std::fprintf(stderr, "Run 'nupm %s' instead? [Y/n] ", best.c_str());
+        std::fflush(stderr);
+        char answer[128];
+        if (std::fgets(answer, sizeof(answer), stdin) != nullptr) {
+            std::string text(answer);
+            while (!text.empty() && (text.back() == '\n' || text.back() == '\r'
+                                     || text.back() == ' ' || text.back() == '\t'))
+                text.pop_back();
+            for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (text.empty() || text == "y" || text == "yes") {
+                std::vector<std::string> corrected;
+                for (int i = 0; i < argc; ++i)
+                    corrected.emplace_back(i == suspect_index ? best : (argv[i] ? argv[i] : ""));
+                int rc = try_daemon_args(corrected);
+                if (rc != 3) return rc;
+                return 3;  // daemon unavailable: Python fallback re-prompts
+            }
+        }
+    }
     return 2;
 }

@@ -13,6 +13,7 @@ import contextlib
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -824,6 +825,7 @@ class TestFileLockExtras(unittest.TestCase):
                 raise RuntimeError("boom")
             self.assertIsNone(lock._fh)
 
+    @unittest.skipIf(sys.platform == "win32", "POSIX-only: os.name='posix' raises on Windows")
     def test_posix_lock_and_unlock_branches(self):
         # Force the non-Windows branch with a fake fcntl so it is covered on
         # every platform (the real module only imports fcntl on POSIX).
@@ -936,7 +938,7 @@ class TestHandlerExtras(unittest.TestCase):
             cache = PackageCache(custom_root=proj / "cache")
             node = _node("lang", name="mylib", options={"x": 1})
             dest = get_handler("lang").install(node, proj, cache)
-            for ext in (".nvm", ".nvi", ".nvw"):
+            for ext in (".nom", ".nom", ".nom"):
                 (dest / f"entry{ext}").write_text("", encoding="utf-8")
             get_handler("lang").post_install(proj, [_node("python"), node])
             data = json.loads((proj / ".novium" / "modules.json").read_text(encoding="utf-8"))

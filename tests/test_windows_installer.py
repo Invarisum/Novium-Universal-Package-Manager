@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -156,6 +157,7 @@ class TestWindowsInstaller(unittest.TestCase):
         with mock.patch.dict("os.environ", {"NOVIUM_INSTALL_DIR": str(self.root / "x")}):
             self.assertEqual(wi.default_install_dir(), self.root / "x")
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows-only test")
     def test_main_uninstall_dispatches(self):
         with mock.patch.object(wi, "uninstall", return_value=0) as uninstall:
             rc = wi.main(["--dir", str(self.root / "d"),

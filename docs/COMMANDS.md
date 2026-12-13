@@ -1,7 +1,9 @@
-# NUPM Command Reference
+# NUPM Command Reference (v1.2, archival)
 
-Complete reference for every command in the Novium Universal Package Manager
-(`nupm`) suite, v1.2.
+> **This is the v1.2 reference and no longer lists every command.** The
+> canonical current reference is [../COMMANDS.md](../COMMANDS.md) (v1.4), and
+> `nupm help all` prints the full command list generated from the live
+> parser. This file is kept for its exit-code and background notes.
 
 - [Invoking NUPM](#invoking-nupm)
 - [Global options](#global-options)
@@ -278,6 +280,14 @@ nupm install [--no-source] [--jobs N] [--dry-run] [--json] [--offline]
 | `--from-file FILE` | Install multiple package specs, one per line, from this file. |
 | `--reinstall` | Force re-download and re-install, bypassing the cache. |
 
+**Install is registry-scoped, not a web search.** With no `--registry` configured
+and no direct URL given, `nupm install` resolves only from the local cache and
+the bundled offline registry — it will not go out to the internet to look up a
+name. A bare name like `3.13.17` is treated as a package name (not a version),
+so use `nupm i python@3.13.17` (or `nupm i python 3.13.17`) for a direct
+toolchain download, or pass `--registry URL` / `--from-url` to fetch from a
+remote source.
+
 `--frozen --offline` together give a fully hermetic, reproducible install. Both
 flags also honour the `NOVIUM_FROZEN` / `NOVIUM_OFFLINE` environment variables
 (`1`/`true`/`yes`).
@@ -347,6 +357,12 @@ nupm search [query] [--kind KIND] [--json]
 
 Substring search over registry indexes (name/description/tags). With no query,
 lists everything. `--json` emits `{"query": …, "results": […]}`.
+
+**Search is registry-scoped, not a web search.** `nupm search` only looks at
+the configured registry (`--registry URL` / `NOVIUM_REGISTRY`) or the local
+cache. With no registry configured there is nothing to search, so you will see
+"No packages matched ..." even for common names like `python`. To search the
+internet you must point NUPM at a remote registry first.
 
 ### `nupm tree`
 

@@ -35,6 +35,23 @@ class TestSemVerParsing(unittest.TestCase):
         self.assertEqual(SemVer.parse("1.2"), SemVer(1, 2, 0))
         self.assertEqual(SemVer.parse("1"), SemVer(1, 0, 0))
 
+    def test_pep440_prerelease_forms_parse_and_normalize(self):
+        # PEP 440 style (no dash) is what PyPI/registries emit: 1.4.0rc25.
+        cases = {
+            "1.4.0rc25": "1.4.0-rc.25",
+            "1.4.0b1": "1.4.0-b.1",
+            "1.4.0a2": "1.4.0-a.2",
+            "2.0beta3": "2.0.0-beta.3",
+            "1.0.dev1": "1.0.0-dev.1",
+        }
+        for given, canonical in cases.items():
+            self.assertEqual(str(SemVer.parse(given)), canonical, msg=given)
+        # Normalization makes PEP 440 and dashed forms compare equal.
+        self.assertEqual(SemVer.parse("1.4.0rc25"), SemVer.parse("1.4.0-rc.25"))
+        self.assertLess(SemVer.parse("1.4.0rc9"), SemVer.parse("1.4.0rc10"))
+        self.assertLess(SemVer.parse("1.4.0b1"), SemVer.parse("1.4.0rc1"))
+        self.assertLess(SemVer.parse("1.4.0rc25"), SemVer.parse("1.4.0"))
+
     def test_stack_tag_is_opaque_prerelease(self):
         v = SemVer.parse("M4V1")
         self.assertEqual((v.major, v.minor, v.patch), (0, 0, 0))

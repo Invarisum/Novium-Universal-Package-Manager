@@ -30,6 +30,14 @@ build/
 .novium/resolution-cache/
 # Per-project named bundles (auto-regenerated from bundle files)
 .novium/bundles/
+# Runtime ledgers that land in cwd during local dev runs
+installed.json
+tool-detection.json
+audit.log.lock
+# Generated C/C++ dependency link map (machine-specific absolute paths)
+.novium-cdeps.json
+# Stress-framework run artifacts (baseline kept in docs/)
+stress-artifacts/
 
 # Download staging artifacts from package fetches
 *.download

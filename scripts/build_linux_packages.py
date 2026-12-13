@@ -132,7 +132,7 @@ class Nupm < Formula
 end
 """
 
-_PKGBUILD_TEMPLATE = """# Maintainer: Novium Core Engineering <core@novium.org>
+_PKGBUILD_TEMPLATE = """# Maintainer: Invarisum-Novium systems division <core@novium.org>
 pkgname=nupm
 pkgver=__VERSION__
 pkgrel=1
@@ -205,7 +205,7 @@ Version: __VERSION__
 Section: utils
 Priority: optional
 Architecture: all
-Maintainer: Novium Core Engineering <core@novium.org>
+Maintainer: Invarisum-Novium systems division <core@novium.org>
 Homepage: __REPO_URL__
 Description: Novium Universal Package Manager
  Portable runtime and CLI for the Novium software stack.

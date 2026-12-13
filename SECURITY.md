@@ -2,10 +2,11 @@
 
 ## Supported versions
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 1.1.x   | :white_check_mark: |
-| 1.0.x   | :x:                |
+| Version      | Supported          |
+| ------------ | ------------------ |
+| 1.4.x (beta) | :white_check_mark: |
+| 1.3.x        | best effort        |
+| <= 1.2.x     | :x:                |
 
 ## Reporting a vulnerability
 
@@ -40,6 +41,27 @@ manifest-declared commands as untrusted input**. The relevant defenses:
   args are quoted per-OS (`nupm/smart.py`).
 - **Network**: size-bounded downloads and retry/backoff; registry scheme
   allow-list (`nupm/registry.py`, `nupm/harden.py`).
+
+## Network access & telemetry
+
+NUPM has **no telemetry**: no analytics, no crash reporting, no phone-home.
+Outbound network happens only when you explicitly run a command that needs
+it — `index` cache refresh, `fetch`/`download`, installs from URLs,
+`self-update`, `share`, `serve` on your LAN, and the `setup` tool scan you
+approve. `doctor`, `harden`, `audit`, `verify`, `list` and all local
+project commands work fully offline. TLS verification is never disabled
+implicitly in the downloaders: `NOVIUM_INSECURE_DOWNLOAD=1` is an explicit
+opt-in that warns on stderr. The Windows setup installer additionally
+retries without verification (with a loud warning) on machines whose CA
+bundle cannot verify — downloads stay SHA-256-checked wherever a hash is
+pinned.
+
+## Dependency licenses
+
+Runtime dependencies: **none required** (Python 3.10+ standard library).
+Bundled in the Windows executables: cryptography (Apache-2.0 OR
+BSD-3-Clause), PyYAML (MIT), setuptools (MIT) — see [NOTICE](NOTICE) for
+the full inventory. No GPL- or LGPL-licensed code is included.
 
 ## Verifying a download
 

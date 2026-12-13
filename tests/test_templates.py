@@ -65,7 +65,7 @@ def test_registry_shape():
 @pytest.mark.parametrize(
     ("template", "expected"),
     [
-        ("lang", {"novium.json", "hello.nvm", "README.md"}),
+        ("lang", {"novium.json", "hello.nom", "README.md"}),
         ("python", {"novium.json", "pyproject.toml", "demo_app/__init__.py", "README.md"}),
         ("cabi", {"novium.json", "include/demo_app.h", "src/demo_app.c",
                   "CMakeLists.txt", "README.md"}),
@@ -95,7 +95,7 @@ def test_manifest_is_real_json(template):
 
 def test_template_contents_are_real():
     lang = render("lang", "demo")
-    assert 'print("Hello from demo!")' in lang["hello.nvm"]
+    assert 'print("Hello from demo!")' in lang["hello.nom"]
 
     python = render("python", "demo")
     assert 'name = "demo"' in python["pyproject.toml"]
@@ -131,7 +131,7 @@ def test_render_defaults_and_overrides():
     overridden = render("lang", "beta", version="7.8.9", year=2001)
     assert '"version": "7.8.9"' in overridden["novium.json"]
     assert "2001" in overridden["README.md"]
-    assert "beta" in overridden["hello.nvm"]
+    assert "beta" in overridden["hello.nom"]
 
 
 def test_render_does_not_mutate_templates():
@@ -202,12 +202,12 @@ def test_create_project_refuses_overwrite_unless_force(tmp_path):
     with pytest.raises(TemplateError, match="refusing to overwrite"):
         create_project("lang", "demo", target)
     assert existing.read_text(encoding="utf-8") == "SENTINEL"
-    assert not (target / "hello.nvm").exists()
+    assert not (target / "hello.nom").exists()
 
     written = create_project("lang", "demo", target, force=True)
     assert existing in written
     assert json.loads(existing.read_text(encoding="utf-8"))["name"] == "demo"
-    assert (target / "hello.nvm").is_file()
+    assert (target / "hello.nom").is_file()
 
 
 def test_force_overwrites_all_existing_files(tmp_path):

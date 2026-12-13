@@ -208,7 +208,7 @@ class TestSync(unittest.TestCase):
         import zipfile
         archive = zip_dir / "pkg.zip"
         with zipfile.ZipFile(archive, "w") as zf:
-            zf.writestr("app.nvm", "version 1.0")
+            zf.writestr("app.nom", "version 1.0")
             zf.writestr("note.txt", "cloud v1")
 
         class _Handler(SimpleHTTPRequestHandler):
@@ -237,7 +237,7 @@ class TestSync(unittest.TestCase):
 
             # Update the remote zip and sync.
             with zipfile.ZipFile(archive, "w") as zf:
-                zf.writestr("app.nvm", "version 1.0")
+                zf.writestr("app.nom", "version 1.0")
                 zf.writestr("note.txt", "cloud v2")
             self.assertEqual(sync_sources(), 0)
             self.assertEqual(note.read_text(), "cloud v2")

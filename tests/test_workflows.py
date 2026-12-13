@@ -191,7 +191,11 @@ class TestReleaseWorkflow(unittest.TestCase):
         self.assertIn("python scripts/check_release_version.py", text)
         self.assertIn("pyproject.toml", text)
         self.assertNotIn("<<'PY'", text)
-        self.assertIn("prerelease: ${{ contains(steps.version.outputs.version, 'rc') }}", text)
+        self.assertIn(
+            "prerelease: ${{ contains(steps.version.outputs.version, 'rc') "
+            "|| contains(steps.version.outputs.version, 'b') "
+            "|| contains(steps.version.outputs.version, 'a') "
+            "|| contains(steps.version.outputs.version, 'dev') }}", text)
 
     def test_windows_build_installs_package_metadata(self):
         path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml"
@@ -485,7 +489,7 @@ class TestEnvRun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
             _write_manifest(d)
-            rc, out = _run(["env", "run", "--", "python", "-c",
+            rc, out = _run(["env", "run", "--", sys.executable, "-c",
                             "print('ENVE_OK')"], d)
             self.assertEqual(rc, 0)
             self.assertIn("ENVE_OK", out)

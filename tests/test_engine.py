@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import sys
 import zipfile
 from pathlib import Path
 
@@ -162,7 +163,10 @@ def test_install_custom_extract_and_shims(tmp_path, monkeypatch):
         "mytool", "https://example.test/mytool-2.0.zip", version="2.0",
         executables=("mytool.exe",))
     assert result["version"] == "2.0" and result["custom"] is True
-    assert (tmp_path / "bin" / "mytool.cmd").is_file()
+    if sys.platform.startswith("win"):
+        assert (tmp_path / "bin" / "mytool.cmd").is_file()
+    else:
+        assert (tmp_path / "bin" / "mytool").is_file()
     assert engine.installed("mytool", "2.0")["custom"] is True
 
 

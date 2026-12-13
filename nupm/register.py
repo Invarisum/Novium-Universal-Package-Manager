@@ -343,7 +343,7 @@ def sync_sources(json_out: bool = False) -> int:
             "status": "synced", "projects_updated": updated,
         })
         if not json_out:
-            print(f"nupm register sync: {src.name} ({src.kind}) changed — "
+            print(f"nupm register sync: {src.name} ({src.kind}) changed - "
                   f"re-installed into {updated} project(s).")
 
     if dirty:

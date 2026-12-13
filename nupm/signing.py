@@ -271,7 +271,7 @@ class TrustStore:
             if pinned_kid and pinned_kid != actual:
                 raise TrustError(
                     f"publisher {publisher!r} previously used {pinned_kid}, "
-                    f"now presents {actual} — refusing (key rotation?)")
+                    f"now presents {actual} - refusing (key rotation?)")
             if not pinned_kid:
                 self._publishers[publisher] = actual
         if pinned_pub is None:
