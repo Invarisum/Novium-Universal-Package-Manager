@@ -8,6 +8,9 @@ Defender SmartScreen as **"unknown publisher"** or **"unknown code"**.
 This document explains how to minimize SmartScreen warnings and how to release
 NUPM for Windows without spending money on code-signing certificates.
 
+> **Beta:** v1.4 is beta software — see [Known issues](KNOWN-ISSUES.md)
+> before rolling this out widely.
+
 ---
 
 ## Install - the hero path (Windows)

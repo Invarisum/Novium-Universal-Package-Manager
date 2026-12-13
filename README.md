@@ -2,8 +2,14 @@
 
 > **The unified package, dependency, and asset manager engineered for everything in the Novium Software Stack.**
 >
-> **Release:** NUPM **v1.4-rc14** (`novium_upm` 1.4.0rc14 / edition 2024)
+> **Release:** NUPM **v1.4-rc26** (`novium_upm` 1.4.0rc26 / edition 2024) — beta
 > **Install once, use everywhere:** one-line installers on GitHub releases, then `nupm --version` works on any machine.
+
+> **Beta software:** v1.4 is in beta. APIs, manifest/lockfile formats, and
+> command output may still change before 1.4.0 stable. Keep backups of your
+> `novium.json` / `novium.lock.json`, expect rough edges, and include
+> `nupm doctor` output when reporting problems. See
+> [Known issues](docs/KNOWN-ISSUES.md) for what is incomplete.
 
 ```
                                   ┌───────────────────────────────┐
@@ -623,7 +629,25 @@ nupm init my-app --kind lang
 
 ---
 
-## 11. Contributing
+## 11. Platform support, privacy & license
+
+| Platform | Status |
+| --- | --- |
+| Windows 11 (x86_64) | **Fully tested.** The full test suite and the clean-machine installer flows (setup EXE, one-liners, Windows Sandbox) are verified on Windows 11. |
+| Ubuntu Linux (x86_64) | **Tested, but not 100% fully tested.** Core flows pass on Ubuntu (WSL + CI); some paths — distro variance, non-WSL shell integration, less-common toolchains — are less exercised. |
+| macOS | **Not supported yet.** macOS support is in progress; the POSIX scripts are written portably, but macOS is not tested and must be treated as unsupported for now. |
+
+**Telemetry: none.** NUPM collects no usage data and sends no analytics.
+Network access happens only for commands you explicitly run that need it
+(`index`, `fetch`, installs from URLs, `self-update`, `share`, approved
+`setup` scans). There is nothing to opt into because nothing is ever sent.
+
+**License:** Apache-2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE)
+(attribution requirements and third-party inventory; no GPL/LGPL code).
+
+---
+
+## 12. Contributing
 
 1. Fork the repo, create a feature branch
 2. Make changes, add tests under `tests/`

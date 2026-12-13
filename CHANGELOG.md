@@ -2,7 +2,22 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
-## [Unreleased] — Python cleanup and py fallback
+## [Unreleased] — v1.4 beta hardening
+
+- Relicensed MIT → **Apache-2.0** (+ `NOTICE` with attribution requirements
+  and third-party inventory; dependency audit shows no GPL/LGPL code).
+- Installer plug-and-play fixes: PowerShell 5.1 heartbeat crash, broken
+  script-mode shims, newest-release resolution (GitHub `/latest` pointed at
+  v1.4-dev3 during the prerelease train), self-uninstall husk cleanup,
+  `install.bat` now ships with releases.
+- Picker prompt fix (no more `[y/N]` at a numeric menu; re-asks on typos,
+  `q` quits) and `--json` error envelopes (no jokes in JSON mode);
+  `help all --json` emits the full command list.
+- Docs: beta warning, platform support matrix (Windows 11 fully tested,
+  Ubuntu tested-not-complete, macOS unsupported/in-progress), telemetry
+  statement (none), known-issues list.
+
+### Python cleanup and py fallback
 
 - `install.ps1` now detects every Python installation (`py -0p` + winget),
   shows the versions, and offers to uninstall system Pythons older than 3.14
@@ -12,7 +27,7 @@ All notable changes to the Novium Universal Package Manager are documented here.
   using it. A broken/empty `py` launcher falls back to `python`/`python3`
   instead of aborting.
 
-## [Unreleased] — Component-style dev-tools installs
+### Component-style dev-tools installs
 
 - New `nupm dev-tools` (aliases `nupm dev`, `nupm llama`) installs llama.cpp
   plus the Rust toolchain components (cargo, clippy, rust-docs, rust-std) with
@@ -20,7 +35,7 @@ All notable changes to the Novium Universal Package Manager are documented here.
   rate and ETA, and `component installed <size>` summaries. Downloads run in
   parallel and unpack sequentially into NUPM's tool store.
 
-## [Unreleased] — Python 3.13.17 default, progress, optional signing
+### Python 3.13.17 default, progress, optional signing
 
 - Default private/bundled Python is now **3.13.17** everywhere (installer,
   `nupm engine`, `nupm setup`, setup EXE payload and release workflow).
@@ -38,7 +53,7 @@ Defender/`py`/TLS fixes and the green test suite) ship in this release. The
 release workflow now has a hard 10-minute budget and skips WiX/MSI plus the
 bundled-Python download for prerelease tags.
 
-## [Unreleased] — Defender / `py` / TLS follow-up
+### Defender / `py` / TLS follow-up
 
 - **Windows Defender**: every downloaded file now has its Mark-of-the-Web
   removed (`Unblock-File`), the lean bundle and EXEs are verified against
@@ -53,7 +68,7 @@ bundled-Python download for prerelease tags.
   `curl.exe`/PowerShell on certificate-chain errors, and honours
   `NOVIUM_INSECURE_DOWNLOAD` consistently with a loud warning.
 
-## [Unreleased] — Follow-up hardening (all 8 remaining improvements)
+### Follow-up hardening (all 8 remaining improvements)
 
 - **Daemon auto-start**: `cli.main()` starts the server in the background after
   a command (never inside the daemon or when `NOVIUM_NO_AUTODAEMON=1`), and
@@ -76,7 +91,7 @@ bundled-Python download for prerelease tags.
 - **Green test suite**: fixed contradictory release-notes test, made workflow
   task tests use `sys.executable`, made the workspace test self-contained.
 
-## [Unreleased] — Performance and installer UX
+### Performance and installer UX
 
 - **Sub-100 ms commands**: the native `nupm-fast` client handles `--version`,
   jokes/fun, typo correction and daemon-backed commands in ~10–25 ms; the
