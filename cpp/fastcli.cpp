@@ -3,6 +3,7 @@
 // launcher to fall through to the full Python CLI. Never required to run NUPM.
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
