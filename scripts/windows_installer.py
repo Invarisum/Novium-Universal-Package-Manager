@@ -211,6 +211,9 @@ def _urlopen(url: str, timeout: int = 180):
     except urllib.error.URLError as exc:
         if "CERTIFICATE_VERIFY_FAILED" not in str(exc):
             raise
+        print("warning: TLS certificate verification failed; retrying "
+              "without verification. Downloaded files are still "
+              "SHA-256 checked where a hash is pinned.", file=sys.stderr)
         context = ssl.create_default_context()
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE

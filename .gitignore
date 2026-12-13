@@ -36,6 +36,8 @@ tool-detection.json
 audit.log.lock
 # Generated C/C++ dependency link map (machine-specific absolute paths)
 .novium-cdeps.json
+# Stress-framework run artifacts (baseline kept in docs/)
+stress-artifacts/
 
 # Download staging artifacts from package fetches
 *.download

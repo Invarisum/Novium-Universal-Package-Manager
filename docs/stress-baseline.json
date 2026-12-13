@@ -1,0 +1,2469 @@
+{
+  "run_id": "29b1852dd995",
+  "tier": "quick",
+  "started_at": 1797135298.4461856,
+  "duration_s": 43.5404,
+  "environment": {
+    "workspace": "C:\\Users\\user\\Novium software stack\\Novium Universal Package Manager",
+    "python": "3.13.17",
+    "executable": "C:\\Users\\user\\actions-runner\\_work\\_tool\\Python\\3.13.17\\x64\\python.exe",
+    "frozen": false,
+    "platform": "win32",
+    "capabilities": "windows AMD64 py3.13.17 (git=yes cmake=yes ninja=no cargo=yes go=yes node=yes c_compiler=no docker=no)",
+    "native_lib_suffixes": [
+      ".dll"
+    ],
+    "tools": {
+      "cmake": "cmake version 4.4.5",
+      "ninja": "?",
+      "gcc": "?",
+      "go": "go version go1.26.6 windows/amd64",
+      "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+      "node": "v24.19.0",
+      "git": "git version 2.56.0.windows.4",
+      "pytest": "pytest 9.2.0"
+    },
+    "mingw_bin": "C:\\msys64\\mingw64\\bin",
+    "projects_present": [
+      "workspace"
+    ],
+    "projects_missing": [],
+    "target": "C:\\Users\\user\\Novium software stack\\Novium Universal Package Manager"
+  },
+  "counts": {
+    "pass": 14,
+    "fail": 6,
+    "crash": 0,
+    "timeout": 0,
+    "skip": 8,
+    "error": 0
+  },
+  "ok": false,
+  "verdict": "fail",
+  "incomplete": false,
+  "smoke_only": true,
+  "budget_breached": false,
+  "top_severity": "high",
+  "findings": [
+    {
+      "title": "exec-download: web-shell-asp in nupm\\backends.py",
+      "severity": "high",
+      "detail": "matched: 'eval'",
+      "location": "nupm\\backends.py:10"
+    },
+    {
+      "title": "macro: shell_exec in nupm\\commands.py",
+      "severity": "high",
+      "detail": "matched: 'shell ('",
+      "location": "nupm\\commands.py:4065"
+    },
+    {
+      "title": "exec-download: web-shell-asp in nupm\\completion.py",
+      "severity": "high",
+      "detail": "matched: 'eval'",
+      "location": "nupm\\completion.py:37"
+    },
+    {
+      "title": "exec-download: web-shell-asp in nupm\\completion.py",
+      "severity": "high",
+      "detail": "matched: 'eval'",
+      "location": "nupm\\completion.py:64"
+    },
+    {
+      "title": "exec-download: iex-pipe in scripts\\install.bat",
+      "severity": "high",
+      "detail": "matched: '\u2026ex'",
+      "location": "scripts\\install.bat:27"
+    },
+    {
+      "title": "exec-download: iex-pipe in scripts\\install.ps1",
+      "severity": "high",
+      "detail": "matched: '\u2026ex'",
+      "location": "scripts\\install.ps1:4"
+    },
+    {
+      "title": "exec-download: iex-pipe in scripts\\install.sh",
+      "severity": "high",
+      "detail": "matched: '\u2026sh'",
+      "location": "scripts\\install.sh:4"
+    },
+    {
+      "title": "macro: shell_exec in tests\\test_cov_security_platform.py",
+      "severity": "high",
+      "detail": "matched: 'exec('",
+      "location": "tests\\test_cov_security_platform.py:488"
+    },
+    {
+      "title": "exec-download: iex-pipe in tests\\test_hardening.py",
+      "severity": "high",
+      "detail": "matched: 'curl http://x | sh'",
+      "location": "tests\\test_hardening.py:75"
+    },
+    {
+      "title": "code: Dynamically constructed SQL statement",
+      "severity": "high",
+      "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | h.update(rel.encode(\"utf-8\") + b\"\\x00\")",
+      "location": "nupm/cas.py:41"
+    },
+    {
+      "title": "code: Dynamically constructed SQL statement",
+      "severity": "high",
+      "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | req_headers.update(headers or {})",
+      "location": "nupm/downloader.py:468"
+    },
+    {
+      "title": "code: Dynamically constructed SQL statement",
+      "severity": "high",
+      "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | req_headers.update(headers or {})",
+      "location": "nupm/downloader.py:566"
+    },
+    {
+      "title": "code: Dynamically constructed SQL statement",
+      "severity": "high",
+      "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | req_headers.update(headers or {})",
+      "location": "nupm/downloader.py:687"
+    },
+    {
+      "title": "code: Dynamically constructed SQL statement",
+      "severity": "high",
+      "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | req_headers.update(headers or {})",
+      "location": "nupm/downloader.py:730"
+    },
+    {
+      "title": "code: TLS certificate verification disabled",
+      "severity": "high",
+      "detail": "Certificate validation is turned off; MITM is no longer detected. | context = ssl.\u2026xt()",
+      "location": "nupm/downloader.py:168"
+    },
+    {
+      "title": "code: TLS certificate verification disabled",
+      "severity": "high",
+      "detail": "Certificate validation is turned off; MITM is no longer detected. | context=ssl.\u2026xt()))",
+      "location": "nupm/engine.py:209"
+    },
+    {
+      "title": "code: Dynamically constructed SQL statement",
+      "severity": "high",
+      "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | \"\"\"Smart build/run + self-update engine for NUPM (part 1: sync + plans).\"\"\"",
+      "location": "nupm/smart.py:1"
+    },
+    {
+      "title": "code: Shell command built with interpolation",
+      "severity": "high",
+      "detail": "A shell is invoked with a composed command; pass an argument vector instead. | return subprocess.run(cmd, cwd=cwd, shell=True,",
+      "location": "nupm/smart.py:389"
+    },
+    {
+      "title": "code: TLS certificate verification disabled",
+      "severity": "high",
+      "detail": "Certificate validation is turned off; MITM is no longer detected. | #   curl -fsSL https:\u2026 | bash",
+      "location": "scripts/install.sh:4"
+    },
+    {
+      "title": "agent: curl|sh install pipeline in a hook/skill",
+      "severity": "high",
+      "detail": "Piping remote code to a shell in automation is arbitrary-code execution. | #   curl -fsSL https:\u2026 | bash",
+      "location": "scripts/install.sh:4"
+    },
+    {
+      "title": "code: TLS context verification disabled",
+      "severity": "high",
+      "detail": "An SSL context has hostname checking or certificate validation switched off. | context.check_hostname = False",
+      "location": "scripts/windows_installer.py:215"
+    },
+    {
+      "title": "code: TLS context verification disabled",
+      "severity": "high",
+      "detail": "An SSL context has hostname checking or certificate validation switched off. | context.verify_mode = ssl.CERT_NONE",
+      "location": "scripts/windows_installer.py:216"
+    },
+    {
+      "title": "code: Dynamically constructed SQL statement",
+      "severity": "high",
+      "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | ([\"update\", \"--bump\", \"major\", \"--dry-run\", \"--json\"], {}),",
+      "location": "tests/test_command_matrix.py:93"
+    },
+    {
+      "title": "code: Dynamically constructed SQL statement",
+      "severity": "high",
+      "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | ([\"update\", \"foo\", \"--dry-run\"], {}),",
+      "location": "tests/test_command_matrix.py:94"
+    },
+    {
+      "title": "code: Dynamically constructed SQL statement",
+      "severity": "high",
+      "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | ([\"self-update\"], {}),",
+      "location": "tests/test_command_matrix.py:100"
+    },
+    {
+      "title": "code: Dynamically constructed SQL statement",
+      "severity": "high",
+      "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | ([\"update\", \"--all\", \"--bump\", \"patch\", \"--dry-run\"], {}),",
+      "location": "tests/test_command_matrix.py:172"
+    },
+    {
+      "title": "code: Dynamically constructed SQL statement",
+      "severity": "high",
+      "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | ([\"update\", \"foo\", \"--bump\", \"patch\", \"--dry-run\"], {}),",
+      "location": "tests/test_command_matrix.py:231"
+    },
+    {
+      "title": "code: Dynamically constructed SQL statement",
+      "severity": "high",
+      "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | ([\"update\", \"--workspace\", \"--dry-run\"], {}),",
+      "location": "tests/test_command_matrix.py:232"
+    },
+    {
+      "title": "code: Dynamically constructed SQL statement",
+      "severity": "high",
+      "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | lock.packages.update(packages or {})",
+      "location": "tests/test_command_states.py:55"
+    },
+    {
+      "title": "config: Secret baked into Docker ENV",
+      "severity": "high",
+      "detail": "ENV values are visible in image history; inject secrets at runtime. | env = {\"\u2026EN\": \"tok\", \"NOVIUM_REGISTRY_USER\": \"\",",
+      "location": "tests/test_cov_index_harden.py:364"
+    },
+    {
+      "title": "config: Secret baked into Docker ENV",
+      "severity": "high",
+      "detail": "ENV values are visible in image history; inject secrets at runtime. | env = {\"\u2026EN\": \"\", \"NOVIUM_REGISTRY_USER\": \"u\",",
+      "location": "tests/test_cov_index_harden.py:370"
+    },
+    {
+      "title": "code: exec() call",
+      "severity": "high",
+      "detail": "exec runs a compiled string as code; remove it or parse the input safely. | exec(compile(source, sec.__file__, \"exec\"), namespace)",
+      "location": "tests/test_cov_security_platform.py:488"
+    },
+    {
+      "title": "secrets: Credentials embedded in a connection string",
+      "severity": "high",
+      "detail": "Use a secret manager and inject credentials at runtime. | out = guard.redact(\"GET https://alice:s3cr3t@registry.example.com/pkg.nupkg failed\")",
+      "location": "tests/test_guard_security.py:99"
+    },
+    {
+      "title": "code: TLS certificate verification disabled",
+      "severity": "high",
+      "detail": "Certificate validation is turned off; MITM is no longer detected. | \"pipe\": \"curl http://x | sh\",",
+      "location": "tests/test_hardening.py:75"
+    },
+    {
+      "title": "agent: curl|sh install pipeline in a hook/skill",
+      "severity": "high",
+      "detail": "Piping remote code to a shell in automation is arbitrary-code execution. | \"pipe\": \"curl http://x | sh\",",
+      "location": "tests/test_hardening.py:75"
+    },
+    {
+      "title": "logic: Loop bound excludes the last element",
+      "severity": "high",
+      "detail": "attempt < attempts - 1 stops before the final index",
+      "location": "nupm\\downloader.py:619"
+    },
+    {
+      "title": "logic: Loop bound excludes the last element",
+      "severity": "high",
+      "detail": "attempt < attempts - 1 stops before the final index",
+      "location": "nupm\\downloader.py:628"
+    },
+    {
+      "title": "logic: Loop bound excludes the last element",
+      "severity": "high",
+      "detail": "attempt < attempts - 1 stops before the final index",
+      "location": "nupm\\downloader.py:752"
+    },
+    {
+      "title": "logic: Loop bound excludes the last element",
+      "severity": "high",
+      "detail": "attempt < attempts - 1 stops before the final index",
+      "location": "nupm\\downloader.py:759"
+    },
+    {
+      "title": "logic: Closure mutates captured mutable state",
+      "severity": "high",
+      "detail": "sleep mutates remaining captured from _sleep_after",
+      "location": "tests\\test_jobs_core.py:46"
+    },
+    {
+      "title": "logic: Off-by-one range bound",
+      "severity": "high",
+      "detail": "range(len(parsed) - 1) iterates one element too few",
+      "location": "tests\\test_semver.py:73"
+    },
+    {
+      "title": "secret: secret-assign in tests\\test_backends.py",
+      "severity": "med",
+      "detail": "matched: '\u20263\"'",
+      "location": "tests\\test_backends.py:315"
+    },
+    {
+      "title": "secret: secret-assign in tests\\test_guard_security.py",
+      "severity": "med",
+      "detail": "matched: '\u2026t\"'",
+      "location": "tests\\test_guard_security.py:201"
+    },
+    {
+      "title": "secret: secret-assign in tests\\test_tasktrust.py",
+      "severity": "med",
+      "detail": "matched: '\u2026e\"'",
+      "location": "tests\\test_tasktrust.py:276"
+    },
+    {
+      "title": "hardcoded-path: posix-home-path in tests\\test_guard_security.py",
+      "severity": "med",
+      "detail": "matched: '/home/dev'",
+      "location": "tests\\test_guard_security.py:108"
+    },
+    {
+      "title": "hardcoded-path: win-user-path in tests\\test_onboard_more.py",
+      "severity": "med",
+      "detail": "matched: 'C:\\\\Users\\\\me'",
+      "location": "tests\\test_onboard_more.py:69"
+    },
+    {
+      "title": "danger: shell-true in nupm\\smart.py",
+      "severity": "med",
+      "detail": "matched: 'shell=True'",
+      "location": "nupm\\smart.py:389"
+    },
+    {
+      "title": "danger: eval-exec in tests\\test_cov_security_platform.py",
+      "severity": "med",
+      "detail": "matched: 'exec('",
+      "location": "tests\\test_cov_security_platform.py:488"
+    },
+    {
+      "title": "exec-download: curl-batch in scripts\\install.sh",
+      "severity": "med",
+      "detail": "matched: 'curl -fsSL \"${url}\" -o'",
+      "location": "scripts\\install.sh:168"
+    },
+    {
+      "title": "exec-download: curl-batch in scripts\\install_wix.ps1",
+      "severity": "med",
+      "detail": "matched: 'curl.exe -fL --max-time 300 -o'",
+      "location": "scripts\\install_wix.ps1:24"
+    },
+    {
+      "title": "obfuscation: base64-decode in scripts\\sign_windows_exes.ps1",
+      "severity": "med",
+      "detail": "matched: 'FromBase64String('",
+      "location": "scripts\\sign_windows_exes.ps1:40"
+    },
+    {
+      "title": "config: Unpinned Docker base image",
+      "severity": "med",
+      "detail": "Pin the base image to a digest/version to keep builds reproducible. | FROM python:3.13-slim",
+      "location": "Dockerfile:5"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | url = \"http://127.0.0.1:18907/packages/test-pkg/1.0.0\"",
+      "location": "test_registry.py:42"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | r = urllib.request.urlopen(\"http://127.0.0.1:18907/index.json\")",
+      "location": "test_registry.py:58"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | registry_url = f\"http://127.0.0.1:{port}\"",
+      "location": "test_registry_resolver.py:68"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | registry_url = f\"http://127.0.0.1:{port}\"",
+      "location": "test_simple.py:24"
+    },
+    {
+      "title": "code: Weak hash algorithm",
+      "severity": "med",
+      "detail": "MD5/SHA-1 are broken for security use; use SHA-256 or Argon2/bcrypt. | choices=[\"sha256\", \"sha512\", \"sha1\", \"md5\", \"blake2b\"],",
+      "location": "nupm/cli.py:1194"
+    },
+    {
+      "title": "code: Sensitive value printed from Dart",
+      "severity": "med",
+      "detail": "Console output ends up in device logs; remove the value. | print(f\"  private key: {out / 'novium-signing.key'}  (keep secret)\")",
+      "location": "nupm/commands.py:5353"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | source = f\"\"\"<Wix xmlns=\"http://wixtoolset.org/schemas/v4/wxs\">",
+      "location": "scripts/build_windows_msi.py:68"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | [string]$TimestampUrl = \"http://timestamp.digicert.com\"",
+      "location": "scripts/sign_windows_exes.ps1:13"
+    },
+    {
+      "title": "secrets: Hard-coded credential assignment",
+      "severity": "med",
+      "detail": "Load credentials from configuration/secret store, not source. | secret = \"\u2026\"",
+      "location": "tests/test_backends.py:315"
+    },
+    {
+      "title": "secrets: Hard-coded credential assignment",
+      "severity": "med",
+      "detail": "Load credentials from configuration/secret store, not source. | secret = \"\u2026\"",
+      "location": "tests/test_backends.py:324"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | \"checksum\": \"x\", \"source\": \"http://x\"},",
+      "location": "tests/test_cov_commands.py:1051"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | rc = self._call(commands.cmd_info, package=\"curl\", registry=\"http://r\")",
+      "location": "tests/test_cov_commands.py:2057"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | rc = self._call(commands.cmd_info, package=\"curl\", registry=\"http://r\")",
+      "location": "tests/test_cov_commands.py:2067"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | rc = self._call(commands.cmd_info, package=\"curl\", registry=\"http://r\")",
+      "location": "tests/test_cov_commands.py:2080"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | rc = self._call(commands.cmd_b, software=None, registry=\"http://r\",",
+      "location": "tests/test_cov_commands.py:2627"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | rc = self._call(commands.cmd_self_update, registry=\"http://r\")",
+      "location": "tests/test_cov_commands.py:2675"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | su.\u2026th(\"http://r\")",
+      "location": "tests/test_cov_commands.py:2677"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | url=\"http://bad\")",
+      "location": "tests/test_cov_commands.py:3210"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | url=\"http://ok\")",
+      "location": "tests/test_cov_commands.py:3220"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | yield f\"http://127.0.0.1:{server.server_address[1]}\"",
+      "location": "tests/test_cov_family_downloader.py:320"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | \"http://example.test/final\")",
+      "location": "tests/test_cov_family_downloader.py:334"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | meta.write_text(json.dumps({\"url\": \"http://host/f\", \"etag\": '\"v\"'}), encoding=\"utf-8\")",
+      "location": "tests/test_cov_family_downloader.py:345"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | assert downloader._resume_offset(part, \"http://host/f\") == (0, \"\")",
+      "location": "tests/test_cov_family_downloader.py:346"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | downloader.read_bytes(\"http://127.0.0.1:1/f\", retries=2)",
+      "location": "tests/test_cov_family_downloader.py:486"
+    },
+    {
+      "title": "agent: Remote MCP server over cleartext HTTP",
+      "severity": "med",
+      "detail": "Use HTTPS/wss for remote tool servers; HTTP exposes tokens and commands. | meta.write_text(json.dumps({\"url\": \"http://host/f\", \"etag\": '\"v\"'}), encoding=\"utf-8\")",
+      "location": "tests/test_cov_family_downloader.py:345"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | \"urls\": [\"http://example.test/x\"], \"out\": \"\", \"from_file\": \"\",",
+      "location": "tests/test_cov_final.py:161"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | self.assertEqual(ns.urls, [\"http://example.test/x\"])",
+      "location": "tests/test_cov_final.py:170"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | reg, \"http://example.test/x\", self.td / \"f\", retries=2, delay=0)",
+      "location": "tests/test_cov_final.py:206"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | commands._pin_requirement(\"curl\", \"~1\", \"http://r\", self.td),",
+      "location": "tests/test_cov_final.py:345"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | commands._pin_requirement(\"curl\", \"*\", \"http://r\", self.td), \"*\")",
+      "location": "tests/test_cov_final.py:352"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | name=\"n\", url=\"http://x\")), 0)",
+      "location": "tests/test_cov_final.py:1309"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | urls=[\"http://example.test/x\"], background=True, stdout=True))",
+      "location": "tests/test_cov_final.py:1447"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | out = idx.PyPIIndex(\"http://mirror/pypi\").index(\"d\")",
+      "location": "tests/test_cov_index_harden.py:102"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | CLIENT_BASE = \"http://mirror/api/v1\"",
+      "location": "tests/test_cov_index_harden.py:137"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | url = _OddUrl(\"http://mirror/registry.json\")",
+      "location": "tests/test_cov_index_harden.py:434"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | \"http://x/a.nupkg\", Path(td) / \"a.nupkg\")",
+      "location": "tests/test_cov_index_harden.py:464"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | \"http://x/a.nupkg\", dest, signature={\"value\": \"sig\"})",
+      "location": "tests/test_cov_index_harden.py:474"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | \"http://x/a.nupkg\", dest, signature=\"just-a-string\")",
+      "location": "tests/test_cov_index_harden.py:485"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | \"http://x/a.nupkg\", dest,",
+      "location": "tests/test_cov_index_harden.py:497"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | \"http://x/a.nupkg\", dest,",
+      "location": "tests/test_cov_index_harden.py:510"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | self.assertIn(\"http://127.0.0.1:8123/\", output)",
+      "location": "tests/test_cov_index_harden.py:537"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | license=\"Apache-2.0\", authors=[\"a\"], repository=\"http://r\",",
+      "location": "tests/test_cov_manifest_workspace.py:205"
+    },
+    {
+      "title": "code: Parent-directory traversal sequence",
+      "severity": "med",
+      "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | for parts in ((\"..\", \"outside\"), (\"a/../../outside\",)):",
+      "location": "tests/test_cov_security_platform.py:350"
+    },
+    {
+      "title": "code: Parent-directory traversal sequence",
+      "severity": "med",
+      "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | zf.writestr(info, b\"../../etc/passwd\")",
+      "location": "tests/test_cov_security_platform.py:383"
+    },
+    {
+      "title": "code: Weak hash algorithm",
+      "severity": "med",
+      "detail": "MD5/SHA-1 are broken for security use; use SHA-256 or Argon2/bcrypt. | self.assertEqual(sec.hash_bytes(b\"abc\", \"md5\"), hashlib.md5(b\"abc\").hexdigest())",
+      "location": "tests/test_cov_security_platform.py:421"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | yield f\"http://127.0.0.1:{server.server_address[1]}\"",
+      "location": "tests/test_downloader.py:114"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | self._seed_partial(td, base, 100, url=\"http://other/pkg.bin\")",
+      "location": "tests/test_downloader.py:248"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | rc, _out = self._run([\"fetch\", \"http://a/x\", \"http://b/y\",",
+      "location": "tests/test_downloader.py:491"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | rc, _out = self._run([\"fetch\", \"http://a/x\", \"http://b/y\", \"--stdout\"])",
+      "location": "tests/test_downloader.py:529"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | f\"http://127.0.0.1:{self._port}/packages/libcore-0.1.0.zip\"",
+      "location": "tests/test_e2e.py:130"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | self.url = f\"http://127.0.0.1:{self._port}/registry.json\"",
+      "location": "tests/test_e2e.py:135"
+    },
+    {
+      "title": "code: Parent-directory traversal sequence",
+      "severity": "med",
+      "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | \"a/../../escape.txt\",",
+      "location": "tests/test_guard_security.py:127"
+    },
+    {
+      "title": "code: Parent-directory traversal sequence",
+      "severity": "med",
+      "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | (tarfile.SYMTYPE, \"../../../outside\", \"refusing symlink archive member\"),",
+      "location": "tests/test_guard_security.py:496"
+    },
+    {
+      "title": "code: Parent-directory traversal sequence",
+      "severity": "med",
+      "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | (tarfile.LNKTYPE, \"../../../outside\", \"refusing unsafe hardlink target\"),",
+      "location": "tests/test_guard_security.py:497"
+    },
+    {
+      "title": "code: Parent-directory traversal sequence",
+      "severity": "med",
+      "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | archive = _tar_with(tmp_path, [(\"packages/../../escape.txt\", tarfile.REGTYPE, \"\")])",
+      "location": "tests/test_guard_security.py:511"
+    },
+    {
+      "title": "secrets: Hard-coded credential assignment",
+      "severity": "med",
+      "detail": "Load credentials from configuration/secret store, not source. | guard.audit(\"install.ok\", password=\"\u2026\")",
+      "location": "tests/test_guard_security.py:201"
+    },
+    {
+      "title": "code: Parent-directory traversal sequence",
+      "severity": "med",
+      "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | for bad in (\"../../etc/passwd\", \"v; rm -rf\", \"\", \"latest\", \"a.b.c\"):",
+      "location": "tests/test_hardening.py:155"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | return f\"http://127.0.0.1:{self.port}/{path}\"",
+      "location": "tests/test_http_signing.py:64"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | self.base = f\"http://127.0.0.1:{self.server.server_address[1]}\"",
+      "location": "tests/test_indexes.py:122"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | self.assertTrue(install.is_url_spec(\"http://example.com/a.zip\"))",
+      "location": "tests/test_install_cov_a.py:107"
+    },
+    {
+      "title": "code: Parent-directory traversal sequence",
+      "severity": "med",
+      "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | security.safe_join(base, \"../../escape\")",
+      "location": "tests/test_libs_more.py:101"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | url = f\"http://127.0.0.1:{port}/pkg.zip\"",
+      "location": "tests/test_register.py:224"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | return srv, f\"http://127.0.0.1:{srv.server_address[1]}\"",
+      "location": "tests/test_registry.py:46"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | urllib.request.urlopen(f\"http://127.0.0.1:{port}/\", timeout=5)",
+      "location": "tests/test_registry.py:144"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | f\"http://127.0.0.1:{port}/registry.json\", timeout=5) as resp:",
+      "location": "tests/test_registry.py:147"
+    },
+    {
+      "title": "code: Parent-directory traversal sequence",
+      "severity": "med",
+      "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | safe_join(base, \"a/../../escaped.txt\")",
+      "location": "tests/test_security.py:25"
+    },
+    {
+      "title": "code: Parent-directory traversal sequence",
+      "severity": "med",
+      "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | zf.writestr(\"../../pwned.txt\", \"malicious payload\")",
+      "location": "tests/test_security.py:36"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "med",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | assert share.base_url(\"host:9000\") == \"http://host:9000\"",
+      "location": "tests/test_share.py:80"
+    },
+    {
+      "title": "secrets: Hard-coded credential assignment",
+      "severity": "med",
+      "detail": "Load credentials from configuration/secret store, not source. | secret = \"\u2026\"",
+      "location": "tests/test_tasktrust.py:276"
+    },
+    {
+      "title": "code: Parent-directory traversal sequence",
+      "severity": "med",
+      "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | [\"../escape.txt\", \"sub/../../escape.txt\", \"/etc/escape.txt\", \"C:/escape.txt\"],",
+      "location": "tests/test_templates.py:239"
+    },
+    {
+      "title": "secret: high-entropy token in tests\\test_guard_security.py",
+      "severity": "low",
+      "detail": "entropy 5.95 over 62 chars: \u202689",
+      "location": "tests\\test_guard_security.py:850"
+    },
+    {
+      "title": "hardcoded-path: posix-home-path in docs\\COMMANDS.md",
+      "severity": "info",
+      "detail": "matched: '/home/user'",
+      "location": "docs\\COMMANDS.md:872"
+    },
+    {
+      "title": "exec-download: iex-pipe in README.md",
+      "severity": "info",
+      "detail": "matched: '\u2026sh'",
+      "location": "README.md:54"
+    },
+    {
+      "title": "exec-download: iex-pipe in README.md",
+      "severity": "info",
+      "detail": "matched: '\u2026ex'",
+      "location": "README.md:68"
+    },
+    {
+      "title": "exec-download: iex-pipe in README.md",
+      "severity": "info",
+      "detail": "matched: '\u2026ex'",
+      "location": "README.md:73"
+    },
+    {
+      "title": "exec-download: iex-pipe in docs\\WINDOWS.md",
+      "severity": "info",
+      "detail": "matched: '\u2026ex'",
+      "location": "docs\\WINDOWS.md:21"
+    },
+    {
+      "title": "exec-download: iex-pipe in docs\\WINDOWS.md",
+      "severity": "info",
+      "detail": "matched: '\u2026ex'",
+      "location": "docs\\WINDOWS.md:52"
+    },
+    {
+      "title": "exec-download: iex-pipe in docs\\releases\\1.4.0b1.md",
+      "severity": "info",
+      "detail": "matched: '\u2026ex'",
+      "location": "docs\\releases\\1.4.0b1.md:13"
+    },
+    {
+      "title": "exec-download: iex-pipe in docs\\releases\\1.4.0b1.md",
+      "severity": "info",
+      "detail": "matched: '\u2026sh'",
+      "location": "docs\\releases\\1.4.0b1.md:32"
+    },
+    {
+      "title": "filename-lure: pad-whitespace (.dockerignore)",
+      "severity": "info",
+      "detail": "leading/trailing whitespace or dot in filename",
+      "location": ".dockerignore"
+    },
+    {
+      "title": "filename-lure: pad-whitespace (.editorconfig)",
+      "severity": "info",
+      "detail": "leading/trailing whitespace or dot in filename",
+      "location": ".editorconfig"
+    },
+    {
+      "title": "filename-lure: pad-whitespace (.gitattributes)",
+      "severity": "info",
+      "detail": "leading/trailing whitespace or dot in filename",
+      "location": ".gitattributes"
+    },
+    {
+      "title": "filename-lure: pad-whitespace (.gitignore)",
+      "severity": "info",
+      "detail": "leading/trailing whitespace or dot in filename",
+      "location": ".gitignore"
+    },
+    {
+      "title": "filename-lure: pad-whitespace (.pre-commit-config.yaml)",
+      "severity": "info",
+      "detail": "leading/trailing whitespace or dot in filename",
+      "location": ".pre-commit-config.yaml"
+    },
+    {
+      "title": "code: TLS certificate verification disabled",
+      "severity": "info",
+      "detail": "Certificate validation is turned off; MITM is no longer detected. | curl -fsSL https://github.com/Invarisum/Novium-Universal-Package-\u2026v1.4-rc26/install.sh | bash",
+      "location": "README.md:54"
+    },
+    {
+      "title": "code: Cleartext URL literal in Dart source",
+      "severity": "info",
+      "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | registry = \"http://internal.registry.example\"",
+      "location": "README.md:496"
+    },
+    {
+      "title": "agent: curl|sh install pipeline in a hook/skill",
+      "severity": "info",
+      "detail": "Piping remote code to a shell in automation is arbitrary-code execution. | curl -fsSL https://github.com/Invarisum/Novium-Universal-Package-\u2026v1.4-rc26/install.sh | bash",
+      "location": "README.md:54"
+    },
+    {
+      "title": "code: Weak hash algorithm",
+      "severity": "info",
+      "detail": "MD5/SHA-1 are broken for security use; use SHA-256 or Argon2/bcrypt. | algorithm (`sha256` default; also `sha512`, `sha1`, `md5`, `blake2b`).",
+      "location": "docs/COMMANDS.md:640"
+    },
+    {
+      "title": "secrets: Credentials embedded in a connection string",
+      "severity": "info",
+      "detail": "Use a secret manager and inject credentials at runtime. | `TOKEN=...`/`PASSWORD=...` assignments and `https://user:pass@host` URLs are",
+      "location": "docs/SECURITY.md:55"
+    },
+    {
+      "title": "code: TLS certificate verification disabled",
+      "severity": "info",
+      "detail": "Certificate validation is turned off; MITM is no longer detected. | curl -fsSL https:\u2026 | bash",
+      "location": "docs/releases/1.4.0b1.md:32"
+    },
+    {
+      "title": "agent: curl|sh install pipeline in a hook/skill",
+      "severity": "info",
+      "detail": "Piping remote code to a shell in automation is arbitrary-code execution. | curl -fsSL https:\u2026 | bash",
+      "location": "docs/releases/1.4.0b1.md:32"
+    }
+  ],
+  "suites": [
+    {
+      "name": "target",
+      "title": "Drop-target audit",
+      "description": "classify any code path, then stress, scan, and report",
+      "duration_s": 9.9472,
+      "counts": {
+        "pass": 5,
+        "fail": 3,
+        "crash": 0,
+        "timeout": 0,
+        "skip": 7,
+        "error": 0
+      },
+      "ok": false,
+      "cases": [
+        {
+          "id": "target::classify-target",
+          "suite": "target",
+          "name": "classify-target",
+          "status": "pass",
+          "severity": "info",
+          "duration_s": 0.0006,
+          "iterations": 1,
+          "message": "",
+          "tags": [],
+          "findings": [],
+          "signals": {
+            "path": "C:\\Users\\user\\Novium software stack\\Novium Universal Package Manager",
+            "kind": "novium-member",
+            "reasons": [
+              "novium.json present"
+            ]
+          }
+        },
+        {
+          "id": "target::secret-scan",
+          "suite": "target",
+          "name": "secret-scan",
+          "status": "fail",
+          "severity": "med",
+          "duration_s": 0.8612,
+          "iterations": 1,
+          "message": "secret: secret-assign in tests\\test_backends.py",
+          "tags": [],
+          "findings": [
+            {
+              "title": "secret: secret-assign in tests\\test_backends.py",
+              "severity": "med",
+              "detail": "matched: '\u20263\"'",
+              "location": "tests\\test_backends.py:315"
+            },
+            {
+              "title": "secret: secret-assign in tests\\test_guard_security.py",
+              "severity": "med",
+              "detail": "matched: '\u2026t\"'",
+              "location": "tests\\test_guard_security.py:201"
+            },
+            {
+              "title": "secret: secret-assign in tests\\test_tasktrust.py",
+              "severity": "med",
+              "detail": "matched: '\u2026e\"'",
+              "location": "tests\\test_tasktrust.py:276"
+            },
+            {
+              "title": "secret: high-entropy token in tests\\test_guard_security.py",
+              "severity": "low",
+              "detail": "entropy 5.95 over 62 chars: \u202689",
+              "location": "tests\\test_guard_security.py:850"
+            }
+          ],
+          "signals": {
+            "secret_files_scanned": "***",
+            "secret_hits": "***",
+            "secret_actionable": "***"
+          }
+        },
+        {
+          "id": "target::hardcoded-path-scan",
+          "suite": "target",
+          "name": "hardcoded-path-scan",
+          "status": "fail",
+          "severity": "med",
+          "duration_s": 0.1302,
+          "iterations": 1,
+          "message": "hardcoded-path: posix-home-path in tests\\test_guard_security.py",
+          "tags": [],
+          "findings": [
+            {
+              "title": "hardcoded-path: posix-home-path in docs\\COMMANDS.md",
+              "severity": "info",
+              "detail": "matched: '/home/user'",
+              "location": "docs\\COMMANDS.md:872"
+            },
+            {
+              "title": "hardcoded-path: posix-home-path in tests\\test_guard_security.py",
+              "severity": "med",
+              "detail": "matched: '/home/dev'",
+              "location": "tests\\test_guard_security.py:108"
+            },
+            {
+              "title": "hardcoded-path: win-user-path in tests\\test_onboard_more.py",
+              "severity": "med",
+              "detail": "matched: 'C:\\\\Users\\\\me'",
+              "location": "tests\\test_onboard_more.py:69"
+            }
+          ],
+          "signals": {
+            "hardcoded-path_files_scanned": 253,
+            "hardcoded-path_hits": 3,
+            "hardcoded-path_actionable": 2
+          }
+        },
+        {
+          "id": "target::dangerous-patterns",
+          "suite": "target",
+          "name": "dangerous-patterns",
+          "status": "fail",
+          "severity": "med",
+          "duration_s": 1.0969,
+          "iterations": 1,
+          "message": "danger: shell-true in nupm\\smart.py",
+          "tags": [],
+          "findings": [
+            {
+              "title": "danger: shell-true in nupm\\smart.py",
+              "severity": "med",
+              "detail": "matched: 'shell=True'",
+              "location": "nupm\\smart.py:389"
+            },
+            {
+              "title": "danger: eval-exec in tests\\test_cov_security_platform.py",
+              "severity": "med",
+              "detail": "matched: 'exec('",
+              "location": "tests\\test_cov_security_platform.py:488"
+            }
+          ],
+          "signals": {
+            "danger_files_scanned": 253,
+            "danger_hits": 2,
+            "danger_actionable": 2
+          }
+        },
+        {
+          "id": "target::novium-source-probe",
+          "suite": "target",
+          "name": "novium-source-probe",
+          "status": "pass",
+          "severity": "info",
+          "duration_s": 0.401,
+          "iterations": 20,
+          "message": "",
+          "tags": [],
+          "findings": [],
+          "signals": {
+            "sources": [
+              "registry\\packages\\hello-novium\\1.0.0\\hello.nom",
+              "registry\\packages\\hello-novium\\1.1.0\\hello.nom",
+              "registry\\packages\\novium-std-math\\1.0.0\\math.nom"
+            ],
+            "source_count": 3,
+            "compiler": "C:\\Users\\user\\AppData\\Local\\Programs\\Python\\Python313\\Scripts\\novium.EXE",
+            "checked_modes": [
+              "--tokens",
+              "--check"
+            ],
+            "mutants_rejected_or_hung": 0
+          }
+        },
+        {
+          "id": "target::c-surface",
+          "suite": "target",
+          "name": "c-surface",
+          "status": "skip",
+          "severity": "info",
+          "duration_s": 0.1059,
+          "iterations": 1,
+          "message": "1 C/C++ source(s) present but no gcc/g++ on PATH",
+          "tags": [],
+          "findings": []
+        },
+        {
+          "id": "target::go-surface",
+          "suite": "target",
+          "name": "go-surface",
+          "status": "skip",
+          "severity": "info",
+          "duration_s": 0.0346,
+          "iterations": 1,
+          "message": "no Go sources in target",
+          "tags": [],
+          "findings": []
+        },
+        {
+          "id": "target::js-surface",
+          "suite": "target",
+          "name": "js-surface",
+          "status": "skip",
+          "severity": "info",
+          "duration_s": 0.0345,
+          "iterations": 1,
+          "message": "no JavaScript/TypeScript sources in target",
+          "tags": [],
+          "findings": []
+        },
+        {
+          "id": "target::native-execution",
+          "suite": "target",
+          "name": "native-execution",
+          "status": "skip",
+          "severity": "info",
+          "duration_s": 0.0343,
+          "iterations": 1,
+          "message": "no native binaries in target",
+          "tags": [],
+          "findings": []
+        },
+        {
+          "id": "target::python-surface",
+          "suite": "target",
+          "name": "python-surface",
+          "status": "pass",
+          "severity": "info",
+          "duration_s": 7.139,
+          "iterations": 1,
+          "message": "",
+          "tags": [],
+          "findings": [],
+          "signals": {
+            "compiled": 40,
+            "compile_failures": 0,
+            "pytest_collectible": true
+          }
+        },
+        {
+          "id": "target::kotlin-surface",
+          "suite": "target",
+          "name": "kotlin-surface",
+          "status": "skip",
+          "severity": "info",
+          "duration_s": 0.0354,
+          "iterations": 1,
+          "message": "no Kotlin sources or Gradle project in target",
+          "tags": [],
+          "findings": []
+        },
+        {
+          "id": "target::dart-surface",
+          "suite": "target",
+          "name": "dart-surface",
+          "status": "skip",
+          "severity": "info",
+          "duration_s": 0.0346,
+          "iterations": 1,
+          "message": "no Dart sources or pubspec.yaml in target",
+          "tags": [],
+          "findings": []
+        },
+        {
+          "id": "target::manifest-check",
+          "suite": "target",
+          "name": "manifest-check",
+          "status": "pass",
+          "severity": "info",
+          "duration_s": 0.0003,
+          "iterations": 1,
+          "message": "",
+          "tags": [],
+          "findings": [],
+          "signals": {
+            "manifest_keys": [
+              "authors",
+              "build",
+              "description",
+              "ecosystem",
+              "edition",
+              "kind",
+              "license",
+              "name",
+              "repository",
+              "version"
+            ]
+          }
+        },
+        {
+          "id": "target::android-compat",
+          "suite": "target",
+          "name": "android-compat",
+          "status": "pass",
+          "severity": "info",
+          "duration_s": 0.0233,
+          "iterations": 1,
+          "message": "",
+          "tags": [],
+          "findings": [],
+          "signals": {
+            "android_findings": [],
+            "android_sdk_present": true
+          }
+        },
+        {
+          "id": "target::native-test",
+          "suite": "target",
+          "name": "native-test",
+          "status": "skip",
+          "severity": "info",
+          "duration_s": 0.0008,
+          "iterations": 1,
+          "message": "ecosystem.nupm.test not declared in novium.json",
+          "tags": [],
+          "findings": []
+        }
+      ]
+    },
+    {
+      "name": "payload",
+      "title": "Malware & tamper sweep",
+      "description": "statically cook untrusted code for backdoors, droppers, and IOCs",
+      "duration_s": 22.9593,
+      "counts": {
+        "pass": 1,
+        "fail": 1,
+        "crash": 0,
+        "timeout": 0,
+        "skip": 1,
+        "error": 0
+      },
+      "ok": false,
+      "cases": [
+        {
+          "id": "payload::payload-signatures",
+          "suite": "payload",
+          "name": "payload-signatures",
+          "status": "fail",
+          "severity": "high",
+          "duration_s": 22.5815,
+          "iterations": 1,
+          "message": "exec-download: web-shell-asp in nupm\\backends.py",
+          "tags": [],
+          "findings": [
+            {
+              "title": "exec-download: iex-pipe in README.md",
+              "severity": "info",
+              "detail": "matched: '\u2026sh'",
+              "location": "README.md:54"
+            },
+            {
+              "title": "exec-download: iex-pipe in README.md",
+              "severity": "info",
+              "detail": "matched: '\u2026ex'",
+              "location": "README.md:68"
+            },
+            {
+              "title": "exec-download: iex-pipe in README.md",
+              "severity": "info",
+              "detail": "matched: '\u2026ex'",
+              "location": "README.md:73"
+            },
+            {
+              "title": "exec-download: iex-pipe in docs\\WINDOWS.md",
+              "severity": "info",
+              "detail": "matched: '\u2026ex'",
+              "location": "docs\\WINDOWS.md:21"
+            },
+            {
+              "title": "exec-download: iex-pipe in docs\\WINDOWS.md",
+              "severity": "info",
+              "detail": "matched: '\u2026ex'",
+              "location": "docs\\WINDOWS.md:52"
+            },
+            {
+              "title": "exec-download: iex-pipe in docs\\releases\\1.4.0b1.md",
+              "severity": "info",
+              "detail": "matched: '\u2026ex'",
+              "location": "docs\\releases\\1.4.0b1.md:13"
+            },
+            {
+              "title": "exec-download: iex-pipe in docs\\releases\\1.4.0b1.md",
+              "severity": "info",
+              "detail": "matched: '\u2026sh'",
+              "location": "docs\\releases\\1.4.0b1.md:32"
+            },
+            {
+              "title": "exec-download: web-shell-asp in nupm\\backends.py",
+              "severity": "high",
+              "detail": "matched: 'eval'",
+              "location": "nupm\\backends.py:10"
+            },
+            {
+              "title": "macro: shell_exec in nupm\\commands.py",
+              "severity": "high",
+              "detail": "matched: 'shell ('",
+              "location": "nupm\\commands.py:4065"
+            },
+            {
+              "title": "exec-download: web-shell-asp in nupm\\completion.py",
+              "severity": "high",
+              "detail": "matched: 'eval'",
+              "location": "nupm\\completion.py:37"
+            },
+            {
+              "title": "exec-download: web-shell-asp in nupm\\completion.py",
+              "severity": "high",
+              "detail": "matched: 'eval'",
+              "location": "nupm\\completion.py:64"
+            },
+            {
+              "title": "exec-download: iex-pipe in scripts\\install.bat",
+              "severity": "high",
+              "detail": "matched: '\u2026ex'",
+              "location": "scripts\\install.bat:27"
+            },
+            {
+              "title": "exec-download: iex-pipe in scripts\\install.ps1",
+              "severity": "high",
+              "detail": "matched: '\u2026ex'",
+              "location": "scripts\\install.ps1:4"
+            },
+            {
+              "title": "exec-download: iex-pipe in scripts\\install.sh",
+              "severity": "high",
+              "detail": "matched: '\u2026sh'",
+              "location": "scripts\\install.sh:4"
+            },
+            {
+              "title": "exec-download: curl-batch in scripts\\install.sh",
+              "severity": "med",
+              "detail": "matched: 'curl -fsSL \"${url}\" -o'",
+              "location": "scripts\\install.sh:168"
+            },
+            {
+              "title": "exec-download: curl-batch in scripts\\install_wix.ps1",
+              "severity": "med",
+              "detail": "matched: 'curl.exe -fL --max-time 300 -o'",
+              "location": "scripts\\install_wix.ps1:24"
+            },
+            {
+              "title": "obfuscation: base64-decode in scripts\\sign_windows_exes.ps1",
+              "severity": "med",
+              "detail": "matched: 'FromBase64String('",
+              "location": "scripts\\sign_windows_exes.ps1:40"
+            },
+            {
+              "title": "macro: shell_exec in tests\\test_cov_security_platform.py",
+              "severity": "high",
+              "detail": "matched: 'exec('",
+              "location": "tests\\test_cov_security_platform.py:488"
+            },
+            {
+              "title": "exec-download: iex-pipe in tests\\test_hardening.py",
+              "severity": "high",
+              "detail": "matched: 'curl http://x | sh'",
+              "location": "tests\\test_hardening.py:75"
+            }
+          ],
+          "signals": {
+            "files": 253,
+            "files_scanned": 252,
+            "indicators": 19,
+            "yara_hits": 0,
+            "corroborated_files": 0
+          }
+        },
+        {
+          "id": "payload::payload-binary-triage",
+          "suite": "payload",
+          "name": "payload-binary-triage",
+          "status": "pass",
+          "severity": "info",
+          "duration_s": 0.2077,
+          "iterations": 1,
+          "message": "",
+          "tags": [],
+          "findings": [],
+          "signals": {
+            "binaries_examined": 249
+          }
+        },
+        {
+          "id": "payload::payload-filename-lures",
+          "suite": "payload",
+          "name": "payload-filename-lures",
+          "status": "skip",
+          "severity": "info",
+          "duration_s": 0.1574,
+          "iterations": 1,
+          "message": "",
+          "tags": [],
+          "findings": [
+            {
+              "title": "filename-lure: pad-whitespace (.dockerignore)",
+              "severity": "info",
+              "detail": "leading/trailing whitespace or dot in filename",
+              "location": ".dockerignore"
+            },
+            {
+              "title": "filename-lure: pad-whitespace (.editorconfig)",
+              "severity": "info",
+              "detail": "leading/trailing whitespace or dot in filename",
+              "location": ".editorconfig"
+            },
+            {
+              "title": "filename-lure: pad-whitespace (.gitattributes)",
+              "severity": "info",
+              "detail": "leading/trailing whitespace or dot in filename",
+              "location": ".gitattributes"
+            },
+            {
+              "title": "filename-lure: pad-whitespace (.gitignore)",
+              "severity": "info",
+              "detail": "leading/trailing whitespace or dot in filename",
+              "location": ".gitignore"
+            },
+            {
+              "title": "filename-lure: pad-whitespace (.pre-commit-config.yaml)",
+              "severity": "info",
+              "detail": "leading/trailing whitespace or dot in filename",
+              "location": ".pre-commit-config.yaml"
+            }
+          ],
+          "signals": {
+            "files_named": 253
+          }
+        }
+      ]
+    },
+    {
+      "name": "deepsec",
+      "title": "Deep security checklist (code, secrets, agents, mobile, config, deps)",
+      "description": "Broad static sweep for injection, XSS, deserialization, weak crypto, leaked credentials, unsafe agent/MCP setups, mobile misconfigurations, insecure Docker/CI/cloud config and vulnerable locked dependencies.",
+      "duration_s": 9.5354,
+      "counts": {
+        "pass": 8,
+        "fail": 2,
+        "crash": 0,
+        "timeout": 0,
+        "skip": 0,
+        "error": 0
+      },
+      "ok": false,
+      "cases": [
+        {
+          "id": "deepsec::detectors-code",
+          "suite": "deepsec",
+          "name": "detectors-code",
+          "status": "pass",
+          "severity": "info",
+          "duration_s": 0.0015,
+          "iterations": 21,
+          "message": "",
+          "tags": [],
+          "findings": [],
+          "signals": {
+            "detected": {
+              "sqli-format": [
+                "sql-injection-format",
+                "sql-injection-dynamic"
+              ],
+              "sqli-template": [
+                "sql-injection-template",
+                "sql-injection-dynamic"
+              ],
+              "cmd-eval": [
+                "command-injection-eval"
+              ],
+              "xss": [
+                "xss-inner-html"
+              ],
+              "traversal": [
+                "path-traversal-sink"
+              ],
+              "ssrf": [
+                "ssrf-fetch"
+              ],
+              "deserialize": [
+                "unsafe-deserialization"
+              ],
+              "tls-off": [
+                "tls-verification-off"
+              ],
+              "weak-hash": [
+                "weak-crypto-hash"
+              ],
+              "weak-cipher": [
+                "weak-crypto-cipher"
+              ],
+              "jwt-none": [
+                "jwt-alg-none"
+              ],
+              "ssti": [
+                "template-injection"
+              ],
+              "debug": [
+                "debug-mode"
+              ],
+              "cookie": "***",
+              "rand-token": "***"
+            }
+          }
+        },
+        {
+          "id": "deepsec::detectors-logic",
+          "suite": "deepsec",
+          "name": "detectors-logic",
+          "status": "pass",
+          "severity": "info",
+          "duration_s": 0.0022,
+          "iterations": 24,
+          "message": "",
+          "tags": [],
+          "findings": [],
+          "signals": {
+            "detected": {
+              "slice": [
+                "off-by-one-slice"
+              ],
+              "range": [
+                "off-by-one-range"
+              ],
+              "range-indirect": [
+                "off-by-one-range"
+              ],
+              "bound": [
+                "off-by-one-bound"
+              ],
+              "average": [
+                "skewed-average"
+              ],
+              "mean": [
+                "skewed-average"
+              ],
+              "boundary": [
+                "boundary-off-by-one"
+              ],
+              "distribution": [
+                "lossy-distribution"
+              ],
+              "cast-distribution": [
+                "lossy-distribution"
+              ],
+              "closure": [
+                "escaping-mutable-state"
+              ],
+              "lambda": [
+                "escaping-mutable-state"
+              ]
+            }
+          }
+        },
+        {
+          "id": "deepsec::detectors-secrets",
+          "suite": "deepsec",
+          "name": "detectors-secrets",
+          "status": "pass",
+          "severity": "info",
+          "duration_s": 0.0004,
+          "iterations": 12,
+          "message": "",
+          "tags": [],
+          "findings": [],
+          "signals": {
+            "detected": {
+              "aws": [
+                "aws-access-key"
+              ],
+              "github": [
+                "github-token"
+              ],
+              "stripe": [
+                "stripe-key"
+              ],
+              "openai": [
+                "openai-key"
+              ],
+              "anthropic": [
+                "openai-key",
+                "anthropic-key"
+              ],
+              "slack": [
+                "slack-token"
+              ],
+              "private-key": [
+                "private-key-block"
+              ],
+              "conn-string": [
+                "credential-in-connection-string"
+              ],
+              "public-prefix": [
+                "public-prefix-secret"
+              ]
+            }
+          }
+        },
+        {
+          "id": "deepsec::detectors-agent",
+          "suite": "deepsec",
+          "name": "detectors-agent",
+          "status": "pass",
+          "severity": "info",
+          "duration_s": 0.0003,
+          "iterations": 12,
+          "message": "",
+          "tags": [],
+          "findings": [],
+          "signals": {
+            "detected": {
+              "bypass": [
+                "permission-bypass"
+              ],
+              "preapproved": [
+                "preapproved-bash"
+              ],
+              "unpinned-mcp": [
+                "unpinned-mcp-server"
+              ],
+              "mcp-token": "***",
+              "remote-http": [
+                "remote-mcp-http"
+              ],
+              "curl-sh": [
+                "curl-pipe-shell"
+              ],
+              "prompt-injection": [
+                "prompt-injection-text"
+              ],
+              "ssh-skill": [
+                "reads-ssh-or-cloud-creds"
+              ],
+              "invisible": [
+                "invisible-unicode"
+              ]
+            }
+          }
+        },
+        {
+          "id": "deepsec::detectors-mobile",
+          "suite": "deepsec",
+          "name": "detectors-mobile",
+          "status": "pass",
+          "severity": "info",
+          "duration_s": 0.0002,
+          "iterations": 10,
+          "message": "",
+          "tags": [],
+          "findings": [],
+          "signals": {
+            "detected": {
+              "debuggable": [
+                "android-debuggable"
+              ],
+              "cleartext": [
+                "android-cleartext"
+              ],
+              "exported": [
+                "android-exported-component"
+              ],
+              "webview": [
+                "webview-bridge"
+              ],
+              "world-readable": [
+                "world-readable-file"
+              ],
+              "ats-off": [
+                "ios-ats-disabled"
+              ],
+              "token-storage": "***"
+            }
+          }
+        },
+        {
+          "id": "deepsec::detectors-config",
+          "suite": "deepsec",
+          "name": "detectors-config",
+          "status": "pass",
+          "severity": "info",
+          "duration_s": 0.0004,
+          "iterations": 16,
+          "message": "",
+          "tags": [],
+          "findings": [],
+          "signals": {
+            "detected": {
+              "pr-target": [
+                "gha-pull-request-target"
+              ],
+              "write-all": [
+                "gha-write-all"
+              ],
+              "mutable-ref": [
+                "gha-mutable-action-ref"
+              ],
+              "script-injection": [
+                "gha-script-injection"
+              ],
+              "privileged": [
+                "privileged-container"
+              ],
+              "host-network": [
+                "host-network"
+              ],
+              "open-ingress": [
+                "open-terraform-ingress"
+              ],
+              "public-bucket": [
+                "public-bucket"
+              ],
+              "autoindex": [
+                "nginx-autoindex"
+              ],
+              "tls-old": [
+                "tls-old-versions"
+              ],
+              "docker-root": [
+                "docker-root-user"
+              ],
+              "docker-env-secret": "***"
+            }
+          }
+        },
+        {
+          "id": "deepsec::detectors-dependencies",
+          "suite": "deepsec",
+          "name": "detectors-dependencies",
+          "status": "pass",
+          "severity": "info",
+          "duration_s": 0.0257,
+          "iterations": 2,
+          "message": "",
+          "tags": [],
+          "findings": [],
+          "signals": {
+            "dependency_findings": [
+              "vulnerable-dependency:CVE-2021-23337"
+            ]
+          }
+        },
+        {
+          "id": "deepsec::env-and-gitignore",
+          "suite": "deepsec",
+          "name": "env-and-gitignore",
+          "status": "pass",
+          "severity": "info",
+          "duration_s": 0.0,
+          "iterations": 1,
+          "message": "",
+          "tags": [],
+          "findings": [],
+          "signals": {
+            "env_findings": 2
+          }
+        },
+        {
+          "id": "deepsec::target-scan",
+          "suite": "deepsec",
+          "name": "target-scan",
+          "status": "fail",
+          "severity": "high",
+          "duration_s": 8.285,
+          "iterations": 104,
+          "message": "26 high-severity checklist finding(s) in C:\\Users\\user\\Novium software stack\\Novium Universal Package Manager",
+          "tags": [],
+          "findings": [
+            {
+              "title": "config: Unpinned Docker base image",
+              "severity": "med",
+              "detail": "Pin the base image to a digest/version to keep builds reproducible. | FROM python:3.13-slim",
+              "location": "Dockerfile:5"
+            },
+            {
+              "title": "code: TLS certificate verification disabled",
+              "severity": "info",
+              "detail": "Certificate validation is turned off; MITM is no longer detected. | curl -fsSL https://github.com/Invarisum/Novium-Universal-Package-\u2026v1.4-rc26/install.sh | bash",
+              "location": "README.md:54"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "info",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | registry = \"http://internal.registry.example\"",
+              "location": "README.md:496"
+            },
+            {
+              "title": "agent: curl|sh install pipeline in a hook/skill",
+              "severity": "info",
+              "detail": "Piping remote code to a shell in automation is arbitrary-code execution. | curl -fsSL https://github.com/Invarisum/Novium-Universal-Package-\u2026v1.4-rc26/install.sh | bash",
+              "location": "README.md:54"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | url = \"http://127.0.0.1:18907/packages/test-pkg/1.0.0\"",
+              "location": "test_registry.py:42"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | r = urllib.request.urlopen(\"http://127.0.0.1:18907/index.json\")",
+              "location": "test_registry.py:58"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | registry_url = f\"http://127.0.0.1:{port}\"",
+              "location": "test_registry_resolver.py:68"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | registry_url = f\"http://127.0.0.1:{port}\"",
+              "location": "test_simple.py:24"
+            },
+            {
+              "title": "code: Weak hash algorithm",
+              "severity": "info",
+              "detail": "MD5/SHA-1 are broken for security use; use SHA-256 or Argon2/bcrypt. | algorithm (`sha256` default; also `sha512`, `sha1`, `md5`, `blake2b`).",
+              "location": "docs/COMMANDS.md:640"
+            },
+            {
+              "title": "secrets: Credentials embedded in a connection string",
+              "severity": "info",
+              "detail": "Use a secret manager and inject credentials at runtime. | `TOKEN=...`/`PASSWORD=...` assignments and `https://user:pass@host` URLs are",
+              "location": "docs/SECURITY.md:55"
+            },
+            {
+              "title": "code: TLS certificate verification disabled",
+              "severity": "info",
+              "detail": "Certificate validation is turned off; MITM is no longer detected. | curl -fsSL https:\u2026 | bash",
+              "location": "docs/releases/1.4.0b1.md:32"
+            },
+            {
+              "title": "agent: curl|sh install pipeline in a hook/skill",
+              "severity": "info",
+              "detail": "Piping remote code to a shell in automation is arbitrary-code execution. | curl -fsSL https:\u2026 | bash",
+              "location": "docs/releases/1.4.0b1.md:32"
+            },
+            {
+              "title": "code: Dynamically constructed SQL statement",
+              "severity": "high",
+              "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | h.update(rel.encode(\"utf-8\") + b\"\\x00\")",
+              "location": "nupm/cas.py:41"
+            },
+            {
+              "title": "code: Weak hash algorithm",
+              "severity": "med",
+              "detail": "MD5/SHA-1 are broken for security use; use SHA-256 or Argon2/bcrypt. | choices=[\"sha256\", \"sha512\", \"sha1\", \"md5\", \"blake2b\"],",
+              "location": "nupm/cli.py:1194"
+            },
+            {
+              "title": "code: Sensitive value printed from Dart",
+              "severity": "med",
+              "detail": "Console output ends up in device logs; remove the value. | print(f\"  private key: {out / 'novium-signing.key'}  (keep secret)\")",
+              "location": "nupm/commands.py:5353"
+            },
+            {
+              "title": "code: Dynamically constructed SQL statement",
+              "severity": "high",
+              "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | req_headers.update(headers or {})",
+              "location": "nupm/downloader.py:468"
+            },
+            {
+              "title": "code: Dynamically constructed SQL statement",
+              "severity": "high",
+              "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | req_headers.update(headers or {})",
+              "location": "nupm/downloader.py:566"
+            },
+            {
+              "title": "code: Dynamically constructed SQL statement",
+              "severity": "high",
+              "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | req_headers.update(headers or {})",
+              "location": "nupm/downloader.py:687"
+            },
+            {
+              "title": "code: Dynamically constructed SQL statement",
+              "severity": "high",
+              "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | req_headers.update(headers or {})",
+              "location": "nupm/downloader.py:730"
+            },
+            {
+              "title": "code: TLS certificate verification disabled",
+              "severity": "high",
+              "detail": "Certificate validation is turned off; MITM is no longer detected. | context = ssl.\u2026xt()",
+              "location": "nupm/downloader.py:168"
+            },
+            {
+              "title": "code: TLS certificate verification disabled",
+              "severity": "high",
+              "detail": "Certificate validation is turned off; MITM is no longer detected. | context=ssl.\u2026xt()))",
+              "location": "nupm/engine.py:209"
+            },
+            {
+              "title": "code: Dynamically constructed SQL statement",
+              "severity": "high",
+              "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | \"\"\"Smart build/run + self-update engine for NUPM (part 1: sync + plans).\"\"\"",
+              "location": "nupm/smart.py:1"
+            },
+            {
+              "title": "code: Shell command built with interpolation",
+              "severity": "high",
+              "detail": "A shell is invoked with a composed command; pass an argument vector instead. | return subprocess.run(cmd, cwd=cwd, shell=True,",
+              "location": "nupm/smart.py:389"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | source = f\"\"\"<Wix xmlns=\"http://wixtoolset.org/schemas/v4/wxs\">",
+              "location": "scripts/build_windows_msi.py:68"
+            },
+            {
+              "title": "code: TLS certificate verification disabled",
+              "severity": "high",
+              "detail": "Certificate validation is turned off; MITM is no longer detected. | #   curl -fsSL https:\u2026 | bash",
+              "location": "scripts/install.sh:4"
+            },
+            {
+              "title": "agent: curl|sh install pipeline in a hook/skill",
+              "severity": "high",
+              "detail": "Piping remote code to a shell in automation is arbitrary-code execution. | #   curl -fsSL https:\u2026 | bash",
+              "location": "scripts/install.sh:4"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | [string]$TimestampUrl = \"http://timestamp.digicert.com\"",
+              "location": "scripts/sign_windows_exes.ps1:13"
+            },
+            {
+              "title": "code: TLS context verification disabled",
+              "severity": "high",
+              "detail": "An SSL context has hostname checking or certificate validation switched off. | context.check_hostname = False",
+              "location": "scripts/windows_installer.py:215"
+            },
+            {
+              "title": "code: TLS context verification disabled",
+              "severity": "high",
+              "detail": "An SSL context has hostname checking or certificate validation switched off. | context.verify_mode = ssl.CERT_NONE",
+              "location": "scripts/windows_installer.py:216"
+            },
+            {
+              "title": "secrets: Hard-coded credential assignment",
+              "severity": "med",
+              "detail": "Load credentials from configuration/secret store, not source. | secret = \"\u2026\"",
+              "location": "tests/test_backends.py:315"
+            },
+            {
+              "title": "secrets: Hard-coded credential assignment",
+              "severity": "med",
+              "detail": "Load credentials from configuration/secret store, not source. | secret = \"\u2026\"",
+              "location": "tests/test_backends.py:324"
+            },
+            {
+              "title": "code: Dynamically constructed SQL statement",
+              "severity": "high",
+              "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | ([\"update\", \"--bump\", \"major\", \"--dry-run\", \"--json\"], {}),",
+              "location": "tests/test_command_matrix.py:93"
+            },
+            {
+              "title": "code: Dynamically constructed SQL statement",
+              "severity": "high",
+              "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | ([\"update\", \"foo\", \"--dry-run\"], {}),",
+              "location": "tests/test_command_matrix.py:94"
+            },
+            {
+              "title": "code: Dynamically constructed SQL statement",
+              "severity": "high",
+              "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | ([\"self-update\"], {}),",
+              "location": "tests/test_command_matrix.py:100"
+            },
+            {
+              "title": "code: Dynamically constructed SQL statement",
+              "severity": "high",
+              "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | ([\"update\", \"--all\", \"--bump\", \"patch\", \"--dry-run\"], {}),",
+              "location": "tests/test_command_matrix.py:172"
+            },
+            {
+              "title": "code: Dynamically constructed SQL statement",
+              "severity": "high",
+              "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | ([\"update\", \"foo\", \"--bump\", \"patch\", \"--dry-run\"], {}),",
+              "location": "tests/test_command_matrix.py:231"
+            },
+            {
+              "title": "code: Dynamically constructed SQL statement",
+              "severity": "high",
+              "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | ([\"update\", \"--workspace\", \"--dry-run\"], {}),",
+              "location": "tests/test_command_matrix.py:232"
+            },
+            {
+              "title": "code: Dynamically constructed SQL statement",
+              "severity": "high",
+              "detail": "A SQL keyword line uses string interpolation; prefer parameterised queries. | lock.packages.update(packages or {})",
+              "location": "tests/test_command_states.py:55"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | \"checksum\": \"x\", \"source\": \"http://x\"},",
+              "location": "tests/test_cov_commands.py:1051"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | rc = self._call(commands.cmd_info, package=\"curl\", registry=\"http://r\")",
+              "location": "tests/test_cov_commands.py:2057"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | rc = self._call(commands.cmd_info, package=\"curl\", registry=\"http://r\")",
+              "location": "tests/test_cov_commands.py:2067"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | rc = self._call(commands.cmd_info, package=\"curl\", registry=\"http://r\")",
+              "location": "tests/test_cov_commands.py:2080"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | rc = self._call(commands.cmd_b, software=None, registry=\"http://r\",",
+              "location": "tests/test_cov_commands.py:2627"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | rc = self._call(commands.cmd_self_update, registry=\"http://r\")",
+              "location": "tests/test_cov_commands.py:2675"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | su.\u2026th(\"http://r\")",
+              "location": "tests/test_cov_commands.py:2677"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | url=\"http://bad\")",
+              "location": "tests/test_cov_commands.py:3210"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | url=\"http://ok\")",
+              "location": "tests/test_cov_commands.py:3220"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | yield f\"http://127.0.0.1:{server.server_address[1]}\"",
+              "location": "tests/test_cov_family_downloader.py:320"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | \"http://example.test/final\")",
+              "location": "tests/test_cov_family_downloader.py:334"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | meta.write_text(json.dumps({\"url\": \"http://host/f\", \"etag\": '\"v\"'}), encoding=\"utf-8\")",
+              "location": "tests/test_cov_family_downloader.py:345"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | assert downloader._resume_offset(part, \"http://host/f\") == (0, \"\")",
+              "location": "tests/test_cov_family_downloader.py:346"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | downloader.read_bytes(\"http://127.0.0.1:1/f\", retries=2)",
+              "location": "tests/test_cov_family_downloader.py:486"
+            },
+            {
+              "title": "agent: Remote MCP server over cleartext HTTP",
+              "severity": "med",
+              "detail": "Use HTTPS/wss for remote tool servers; HTTP exposes tokens and commands. | meta.write_text(json.dumps({\"url\": \"http://host/f\", \"etag\": '\"v\"'}), encoding=\"utf-8\")",
+              "location": "tests/test_cov_family_downloader.py:345"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | \"urls\": [\"http://example.test/x\"], \"out\": \"\", \"from_file\": \"\",",
+              "location": "tests/test_cov_final.py:161"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | self.assertEqual(ns.urls, [\"http://example.test/x\"])",
+              "location": "tests/test_cov_final.py:170"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | reg, \"http://example.test/x\", self.td / \"f\", retries=2, delay=0)",
+              "location": "tests/test_cov_final.py:206"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | commands._pin_requirement(\"curl\", \"~1\", \"http://r\", self.td),",
+              "location": "tests/test_cov_final.py:345"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | commands._pin_requirement(\"curl\", \"*\", \"http://r\", self.td), \"*\")",
+              "location": "tests/test_cov_final.py:352"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | name=\"n\", url=\"http://x\")), 0)",
+              "location": "tests/test_cov_final.py:1309"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | urls=[\"http://example.test/x\"], background=True, stdout=True))",
+              "location": "tests/test_cov_final.py:1447"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | out = idx.PyPIIndex(\"http://mirror/pypi\").index(\"d\")",
+              "location": "tests/test_cov_index_harden.py:102"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | CLIENT_BASE = \"http://mirror/api/v1\"",
+              "location": "tests/test_cov_index_harden.py:137"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | url = _OddUrl(\"http://mirror/registry.json\")",
+              "location": "tests/test_cov_index_harden.py:434"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | \"http://x/a.nupkg\", Path(td) / \"a.nupkg\")",
+              "location": "tests/test_cov_index_harden.py:464"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | \"http://x/a.nupkg\", dest, signature={\"value\": \"sig\"})",
+              "location": "tests/test_cov_index_harden.py:474"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | \"http://x/a.nupkg\", dest, signature=\"just-a-string\")",
+              "location": "tests/test_cov_index_harden.py:485"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | \"http://x/a.nupkg\", dest,",
+              "location": "tests/test_cov_index_harden.py:497"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | \"http://x/a.nupkg\", dest,",
+              "location": "tests/test_cov_index_harden.py:510"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | self.assertIn(\"http://127.0.0.1:8123/\", output)",
+              "location": "tests/test_cov_index_harden.py:537"
+            },
+            {
+              "title": "config: Secret baked into Docker ENV",
+              "severity": "high",
+              "detail": "ENV values are visible in image history; inject secrets at runtime. | env = {\"\u2026EN\": \"tok\", \"NOVIUM_REGISTRY_USER\": \"\",",
+              "location": "tests/test_cov_index_harden.py:364"
+            },
+            {
+              "title": "config: Secret baked into Docker ENV",
+              "severity": "high",
+              "detail": "ENV values are visible in image history; inject secrets at runtime. | env = {\"\u2026EN\": \"\", \"NOVIUM_REGISTRY_USER\": \"u\",",
+              "location": "tests/test_cov_index_harden.py:370"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | license=\"Apache-2.0\", authors=[\"a\"], repository=\"http://r\",",
+              "location": "tests/test_cov_manifest_workspace.py:205"
+            },
+            {
+              "title": "code: exec() call",
+              "severity": "high",
+              "detail": "exec runs a compiled string as code; remove it or parse the input safely. | exec(compile(source, sec.__file__, \"exec\"), namespace)",
+              "location": "tests/test_cov_security_platform.py:488"
+            },
+            {
+              "title": "code: Parent-directory traversal sequence",
+              "severity": "med",
+              "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | for parts in ((\"..\", \"outside\"), (\"a/../../outside\",)):",
+              "location": "tests/test_cov_security_platform.py:350"
+            },
+            {
+              "title": "code: Parent-directory traversal sequence",
+              "severity": "med",
+              "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | zf.writestr(info, b\"../../etc/passwd\")",
+              "location": "tests/test_cov_security_platform.py:383"
+            },
+            {
+              "title": "code: Weak hash algorithm",
+              "severity": "med",
+              "detail": "MD5/SHA-1 are broken for security use; use SHA-256 or Argon2/bcrypt. | self.assertEqual(sec.hash_bytes(b\"abc\", \"md5\"), hashlib.md5(b\"abc\").hexdigest())",
+              "location": "tests/test_cov_security_platform.py:421"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | yield f\"http://127.0.0.1:{server.server_address[1]}\"",
+              "location": "tests/test_downloader.py:114"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | self._seed_partial(td, base, 100, url=\"http://other/pkg.bin\")",
+              "location": "tests/test_downloader.py:248"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | rc, _out = self._run([\"fetch\", \"http://a/x\", \"http://b/y\",",
+              "location": "tests/test_downloader.py:491"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | rc, _out = self._run([\"fetch\", \"http://a/x\", \"http://b/y\", \"--stdout\"])",
+              "location": "tests/test_downloader.py:529"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | f\"http://127.0.0.1:{self._port}/packages/libcore-0.1.0.zip\"",
+              "location": "tests/test_e2e.py:130"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | self.url = f\"http://127.0.0.1:{self._port}/registry.json\"",
+              "location": "tests/test_e2e.py:135"
+            },
+            {
+              "title": "code: Parent-directory traversal sequence",
+              "severity": "med",
+              "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | \"a/../../escape.txt\",",
+              "location": "tests/test_guard_security.py:127"
+            },
+            {
+              "title": "code: Parent-directory traversal sequence",
+              "severity": "med",
+              "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | (tarfile.SYMTYPE, \"../../../outside\", \"refusing symlink archive member\"),",
+              "location": "tests/test_guard_security.py:496"
+            },
+            {
+              "title": "code: Parent-directory traversal sequence",
+              "severity": "med",
+              "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | (tarfile.LNKTYPE, \"../../../outside\", \"refusing unsafe hardlink target\"),",
+              "location": "tests/test_guard_security.py:497"
+            },
+            {
+              "title": "code: Parent-directory traversal sequence",
+              "severity": "med",
+              "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | archive = _tar_with(tmp_path, [(\"packages/../../escape.txt\", tarfile.REGTYPE, \"\")])",
+              "location": "tests/test_guard_security.py:511"
+            },
+            {
+              "title": "secrets: Credentials embedded in a connection string",
+              "severity": "high",
+              "detail": "Use a secret manager and inject credentials at runtime. | out = guard.redact(\"GET https://alice:s3cr3t@registry.example.com/pkg.nupkg failed\")",
+              "location": "tests/test_guard_security.py:99"
+            },
+            {
+              "title": "secrets: Hard-coded credential assignment",
+              "severity": "med",
+              "detail": "Load credentials from configuration/secret store, not source. | guard.audit(\"install.ok\", password=\"\u2026\")",
+              "location": "tests/test_guard_security.py:201"
+            },
+            {
+              "title": "code: Parent-directory traversal sequence",
+              "severity": "med",
+              "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | for bad in (\"../../etc/passwd\", \"v; rm -rf\", \"\", \"latest\", \"a.b.c\"):",
+              "location": "tests/test_hardening.py:155"
+            },
+            {
+              "title": "code: TLS certificate verification disabled",
+              "severity": "high",
+              "detail": "Certificate validation is turned off; MITM is no longer detected. | \"pipe\": \"curl http://x | sh\",",
+              "location": "tests/test_hardening.py:75"
+            },
+            {
+              "title": "agent: curl|sh install pipeline in a hook/skill",
+              "severity": "high",
+              "detail": "Piping remote code to a shell in automation is arbitrary-code execution. | \"pipe\": \"curl http://x | sh\",",
+              "location": "tests/test_hardening.py:75"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | return f\"http://127.0.0.1:{self.port}/{path}\"",
+              "location": "tests/test_http_signing.py:64"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | self.base = f\"http://127.0.0.1:{self.server.server_address[1]}\"",
+              "location": "tests/test_indexes.py:122"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | self.assertTrue(install.is_url_spec(\"http://example.com/a.zip\"))",
+              "location": "tests/test_install_cov_a.py:107"
+            },
+            {
+              "title": "code: Parent-directory traversal sequence",
+              "severity": "med",
+              "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | security.safe_join(base, \"../../escape\")",
+              "location": "tests/test_libs_more.py:101"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | url = f\"http://127.0.0.1:{port}/pkg.zip\"",
+              "location": "tests/test_register.py:224"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | return srv, f\"http://127.0.0.1:{srv.server_address[1]}\"",
+              "location": "tests/test_registry.py:46"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | urllib.request.urlopen(f\"http://127.0.0.1:{port}/\", timeout=5)",
+              "location": "tests/test_registry.py:144"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | f\"http://127.0.0.1:{port}/registry.json\", timeout=5) as resp:",
+              "location": "tests/test_registry.py:147"
+            },
+            {
+              "title": "code: Parent-directory traversal sequence",
+              "severity": "med",
+              "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | safe_join(base, \"a/../../escaped.txt\")",
+              "location": "tests/test_security.py:25"
+            },
+            {
+              "title": "code: Parent-directory traversal sequence",
+              "severity": "med",
+              "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | zf.writestr(\"../../pwned.txt\", \"malicious payload\")",
+              "location": "tests/test_security.py:36"
+            },
+            {
+              "title": "code: Cleartext URL literal in Dart source",
+              "severity": "med",
+              "detail": "Catches cleartext endpoints hidden behind a variable before Uri.parse(). | assert share.base_url(\"host:9000\") == \"http://host:9000\"",
+              "location": "tests/test_share.py:80"
+            },
+            {
+              "title": "secrets: Hard-coded credential assignment",
+              "severity": "med",
+              "detail": "Load credentials from configuration/secret store, not source. | secret = \"\u2026\"",
+              "location": "tests/test_tasktrust.py:276"
+            },
+            {
+              "title": "code: Parent-directory traversal sequence",
+              "severity": "med",
+              "detail": "Hard-coded '..' traversal; ensure user input cannot steer file paths. | [\"../escape.txt\", \"sub/../../escape.txt\", \"/etc/escape.txt\", \"C:/escape.txt\"],",
+              "location": "tests/test_templates.py:239"
+            }
+          ],
+          "signals": {
+            "by_category": {
+              "code": 90,
+              "secrets": "***",
+              "agent": 5,
+              "mobile": 0,
+              "config": 3,
+              "dependencies": 0
+            },
+            "files_scanned": 104
+          }
+        },
+        {
+          "id": "deepsec::target-logic",
+          "suite": "deepsec",
+          "name": "target-logic",
+          "status": "fail",
+          "severity": "high",
+          "duration_s": 1.2085,
+          "iterations": 196,
+          "message": "6 logic finding(s) in C:\\Users\\user\\Novium software stack\\Novium Universal Package Manager",
+          "tags": [],
+          "findings": [
+            {
+              "title": "logic: Loop bound excludes the last element",
+              "severity": "high",
+              "detail": "attempt < attempts - 1 stops before the final index",
+              "location": "nupm\\downloader.py:619"
+            },
+            {
+              "title": "logic: Loop bound excludes the last element",
+              "severity": "high",
+              "detail": "attempt < attempts - 1 stops before the final index",
+              "location": "nupm\\downloader.py:628"
+            },
+            {
+              "title": "logic: Loop bound excludes the last element",
+              "severity": "high",
+              "detail": "attempt < attempts - 1 stops before the final index",
+              "location": "nupm\\downloader.py:752"
+            },
+            {
+              "title": "logic: Loop bound excludes the last element",
+              "severity": "high",
+              "detail": "attempt < attempts - 1 stops before the final index",
+              "location": "nupm\\downloader.py:759"
+            },
+            {
+              "title": "logic: Closure mutates captured mutable state",
+              "severity": "high",
+              "detail": "sleep mutates remaining captured from _sleep_after",
+              "location": "tests\\test_jobs_core.py:46"
+            },
+            {
+              "title": "logic: Off-by-one range bound",
+              "severity": "high",
+              "detail": "range(len(parsed) - 1) iterates one element too few",
+              "location": "tests\\test_semver.py:73"
+            }
+          ],
+          "signals": {
+            "python_files_scanned": 196,
+            "logic_findings": 6
+          }
+        }
+      ]
+    }
+  ],
+  "requested_suites": [
+    "target",
+    "payload",
+    "deepsec"
+  ],
+  "budget_s": 300.0,
+  "within_budget": true
+}

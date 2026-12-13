@@ -49,7 +49,12 @@ Outbound network happens only when you explicitly run a command that needs
 it — `index` cache refresh, `fetch`/`download`, installs from URLs,
 `self-update`, `share`, `serve` on your LAN, and the `setup` tool scan you
 approve. `doctor`, `harden`, `audit`, `verify`, `list` and all local
-project commands work fully offline.
+project commands work fully offline. TLS verification is never disabled
+implicitly in the downloaders: `NOVIUM_INSECURE_DOWNLOAD=1` is an explicit
+opt-in that warns on stderr. The Windows setup installer additionally
+retries without verification (with a loud warning) on machines whose CA
+bundle cannot verify — downloads stay SHA-256-checked wherever a hash is
+pinned.
 
 ## Dependency licenses
 
