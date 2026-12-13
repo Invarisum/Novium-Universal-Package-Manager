@@ -162,6 +162,8 @@ _TROLL_JOKES: list[str] = [
     "Learn physics. Then troll everyone with a magnet then say 'I am a physicist and dark magic user'. --Molor Davaa",
     "The code is a mystery, the bugs are the clues. --Molor Davaa",
     "I am a troll. I am a bug. I am a feature. --Molor Davaa",
+    "The cache goblin filed your request under 'it just works' and lost the key. --Molor Davaa",
+    "That's not a workaround, that's the Novium twist. There's a difference, but nobody can say what it is. --Molor Davaa",
     "You don't need sysadmin to troll. You need a troll admin.",
     "1 line is all you need",
     "There are 10 types of people in the world: those who understand binary, and those who do not.",

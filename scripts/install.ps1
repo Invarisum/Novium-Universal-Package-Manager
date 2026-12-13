@@ -167,7 +167,8 @@ $script:InstallJokes = @(
     "The resolver considered 10,000 versions and chose chaos.",
     "Your cache has seen things.",
     "This fine package was brought to you by the letter F and the number 404.",
-    "I ran it locally and it worked. Then I woke up."
+    "I ran it locally and it worked. Then I woke up.",
+    "The cache goblin is alphabetizing your download. Again."
 )
 $script:ProgressTick = 0
 

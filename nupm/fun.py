@@ -97,6 +97,7 @@ EIGHT_BALL: tuple[str, ...] = (
     "My reply is no.", "Outlook not so good.", "Very doubtful.",
     "Signs point to yes.", "Yes.", "No.", "It is decidedly so.",
     "As I see it, yes.", "My sources say no.",
+    "By the authority vested in me by the Cache Goblin: yes.",
 )
 ASCII_ART: dict[str, str] = {
     "logo": r"""

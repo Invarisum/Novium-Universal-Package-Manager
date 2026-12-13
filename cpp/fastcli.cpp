@@ -74,7 +74,7 @@ static const char* FAST_HELP =
 static const char* JOKES[] = {
     "Why did the function get promoted? It had excellent scope.",
     "A SQL query walks into a bar, approaches two tables and asks: 'Mind if I JOIN you?'",
-    "It's not a bug, it's an undocumented feature.",
+    "The cache goblin filed your request under 'it just works' and lost the key.",
     "The network is reliable. The network is reliable. (citation needed)",
     "I would tell you a UDP joke, but you might not get it.",
 };
