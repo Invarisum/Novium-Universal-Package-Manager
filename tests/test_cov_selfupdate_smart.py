@@ -664,9 +664,11 @@ def test_needs_sync_fingerprint_mismatch_and_bad_lock(tmp_path):
     assert "dependencies changed" in reason
 
     lock.write_text("{}", encoding="utf-8")
+    os.utime(lock, (now + 60, now + 60))
     assert smart.needs_sync(tmp_path) == (False, "up to date")
 
     lock.write_text("{nope", encoding="utf-8")
+    os.utime(lock, (now + 60, now + 60))
     assert smart.needs_sync(tmp_path) == (False, "up to date")
 
 
