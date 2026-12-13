@@ -97,9 +97,11 @@ class TestRunnerSelection(unittest.TestCase):
         self.assertNotIn("macos-latest", text)
         self.assertNotIn("ubuntu-latest", text)
 
-    def test_release_workflow_uses_self_hosted_runner(self):
+    def test_release_workflow_uses_github_hosted_runners(self):
         text = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-        self.assertIn("runs-on: self-hosted", text)
+        self.assertIn("runs-on: windows-latest", text)
+        self.assertIn("runs-on: ubuntu-latest", text)
+        self.assertNotIn("self-hosted", text)
         self.assertNotIn("macos-latest", text)
 
 
@@ -154,28 +156,29 @@ class TestReleaseWorkflow(unittest.TestCase):
         data = yaml.safe_load((root / "release.yml").read_text(encoding="utf-8"))
         # Independent build jobs run in parallel; one publisher job fans them in.
         assert set(data["jobs"]) == {"windows", "assets", "unix", "release"}
-        for name in ("windows", "assets", "unix"):
-            assert data["jobs"][name]["timeout-minutes"] <= 7
+        assert data["jobs"]["windows"]["timeout-minutes"] <= 20
+        for name in ("assets", "unix"):
+            assert data["jobs"][name]["timeout-minutes"] <= 10
         assert data["jobs"]["release"]["needs"] == ["windows", "assets", "unix"]
         assert data["jobs"]["release"]["permissions"]["contents"] == "write"
         assert "generate_release_notes: true" not in (root / "release.yml").read_text(encoding="utf-8")
         total_budget = sum(
             data["jobs"][name]["timeout-minutes"] for name in ("windows", "release")
         )
-        assert total_budget <= 10  # 10-minute end-to-end release budget
+        assert total_budget <= 30  # GitHub-hosted cold builds take longer than the warm local runner
         cache = [s for s in data["jobs"]["windows"]["steps"]
                  if "actions/cache@" in str(s.get("uses", ""))]
         assert cache and "dist/windows" in cache[0]["with"]["path"]
-        # Build jobs hand off through a local staging folder on the self-hosted
-        # machine; a 75 MB artifact download made the release job time out.
+        # Build jobs hand off through GitHub artifacts (GitHub-hosted
+        # runners have separate filesystems; no shared staging folder).
         for job in ("windows", "assets", "unix"):
-            staged = [s for s in data["jobs"][job]["steps"]
-                      if "Stage " in str(s.get("name", ""))]
-            assert staged and "release-staging" in staged[0]["run"]
-        assembled = [s for s in data["jobs"]["release"]["steps"]
-                     if "Assemble release workspace" in str(s.get("name", ""))]
-        assert assembled and "release-staging" in assembled[0]["run"]
-        assert "actions/download-artifact@" not in (root / "release.yml").read_text(
+            uploaded = [s for s in data["jobs"][job]["steps"]
+                        if "upload-artifact@" in str(s.get("uses", ""))]
+            assert uploaded, f"{job} job must upload artifacts"
+        downloaded = [s for s in data["jobs"]["release"]["steps"]
+                      if "download-artifact@" in str(s.get("uses", ""))]
+        assert len(downloaded) == 3
+        assert "release-staging" not in (root / "release.yml").read_text(
             encoding="utf-8")
 
     def test_release_job_timeout_allows_slow_artifacts(self):
