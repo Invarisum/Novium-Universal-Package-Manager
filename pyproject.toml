@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "novium-upm"
 version = "1.4.0b2"
-description = "One command sets up a fresh PC for development and local AI — one cache for every package, runtime, model, and tool, on Windows and Linux."
+description = "Turn a fresh Windows or Linux PC into a ready-to-code, local-AI development machine — and reuse one cache across projects."
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "Invarisum-Novium systems division", email = "core@novium.org" }]

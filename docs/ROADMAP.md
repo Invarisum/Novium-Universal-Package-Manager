@@ -1,9 +1,15 @@
 # NUPM Roadmap
 
-Direction: NUPM becomes a **terminal command suite** — one consistent command
-language (`setup`, `i`, `b`, `r`, `t`, `doctor`, …) with a shared cache, trust
-model, and speed contract — instead of a standalone package manager. It
-orchestrates real tools (cargo, cmake, pip, git…); it does not reimplement them.
+## Scope
+
+**Turn a fresh Windows or Linux PC into a ready-to-code, local-AI development
+machine — and reuse one cache across projects.**
+
+Everything below serves that one promise: if it doesn't make a fresh machine
+code-ready faster, or make the shared cache more reusable, it's out of scope.
+NUPM is a **terminal command suite** (`setup`, `i`, `b`, `r`, `t`, `doctor`, …)
+with a shared cache, trust model, and speed contract — it orchestrates real
+tools (cargo, cmake, pip, git…); it does not reimplement them.
 
 Status tags: **Now** (in progress) · **Next** · **Later** · **Exploring**.
 

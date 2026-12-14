@@ -78,9 +78,10 @@ def make_social_preview(logo_png: bytes) -> Path:
     draw.text((x, 88), "NOVIUM UNIVERSAL PACKAGE MANAGER", font=mono(24), fill=(45, 212, 191))
     draw.text((x, 122), "NUPM", font=bold(104), fill=(240, 246, 252))
     for i, line in enumerate([
-        "One command turns a blank PC",
-        "into a working dev + local-AI",
-        "machine. Windows & Linux.",
+        "Turn a fresh Windows or Linux PC",
+        "into a ready-to-code, local-AI",
+        "development machine — and reuse",
+        "one cache across projects.",
     ]):
         draw.text((x, 262 + i * 46), line, font=mono(32), fill=(201, 209, 217))
     draw.text((x, 520), "// it works on my machine", font=mono(24), fill=(125, 133, 144))

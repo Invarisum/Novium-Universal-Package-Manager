@@ -9,9 +9,8 @@
 [![App release](https://img.shields.io/badge/App%20release-X-black.svg?logo=x&logoColor=white)](https://x.com/Invarisum/status/2132014693254611197)
 [![Project](https://img.shields.io/badge/Project-%40Invarisum%20on%20X-black.svg?logo=x&logoColor=white)](https://x.com/Invarisum)
 
-**One command turns a blank PC into a working development + local-AI machine.
-One shared cache then manages every package, runtime, model, and tool across
-all your projects — on Windows and Linux.**
+**Turn a fresh Windows or Linux PC into a ready-to-code, local-AI development
+machine — and reuse one cache across projects.**
 
 > **v1.4-b2 is beta.** APIs, manifest/lockfile formats, and output may still
 > change before 1.4.0 stable. Back up `novium.json` / `novium.lock.json` and
