@@ -12,15 +12,14 @@ on:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
-# Independent build jobs run in parallel on the self-hosted runner pool; the
+# Independent build jobs run in parallel on GitHub-hosted runners; the
 # final release job waits for all of them and publishes one GitHub release.
-# Each job has its own workspace, so parallel builds cannot overwrite each
-# other. On a host with several runner processes they execute simultaneously;
-# with a single runner process GitHub queues them, but the graph is parallel.
+# Each job has its own workspace and hands artifacts to the release job
+# via actions/upload-artifact + download-artifact.
 jobs:
   windows:
-    runs-on: self-hosted
-    timeout-minutes: 7
+    runs-on: windows-latest
+    timeout-minutes: 20
     permissions:
       contents: read
     # Optional code signing: set these two repository secrets to remove the
@@ -148,6 +147,16 @@ jobs:
         env:
           NOVIUM_BUILD_CACHE: "1"
 
+      # The portable runtime tarball is platform-tagged by its build host;
+      # the Windows one must be built here (the unix job runs on Ubuntu).
+      - name: Build Windows runtime tarball
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        shell: powershell
+        run: |
+          python scripts/build_linux_packages.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          exit 0
+
       - name: Sign Windows executables (when a certificate is configured)
         if: env.NOVIUM_SIGN_PFX != ''
         shell: powershell
@@ -159,18 +168,16 @@ jobs:
                      'dist\windows\nupm-setup.exe','dist\windows\nupm-fast.exe')
           exit 0
 
-      - name: Stage Windows artifacts on this host
-        shell: powershell
-        run: |
-          $stage = Join-Path $env:LOCALAPPDATA "Novium\release-staging\${{ github.run_id }}\windows"
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item -Path dist\windows\* -Destination $stage -Force
-          Get-ChildItem $stage | Select-Object Name,Length
-          exit 0
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: dist/windows/*
+          if-no-files-found: error
 
   assets:
-    runs-on: self-hosted
-    timeout-minutes: 3
+    runs-on: windows-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -185,44 +192,39 @@ jobs:
           else { & python scripts/build_source_bundle.py }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           exit 0
-      - name: Stage source bundle and install scripts
-        shell: powershell
-        run: |
-          $stage = Join-Path $env:LOCALAPPDATA "Novium\release-staging\${{ github.run_id }}\assets"
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item -LiteralPath dist\nupm-source.zip, scripts\install.ps1, scripts\install.sh, scripts\install.bat `
-            -Destination $stage -Force
-          Get-ChildItem $stage | Select-Object Name,Length
-          exit 0
+      - name: Upload source bundle and install scripts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: |
+            dist/nupm-source.zip
+            scripts/install.ps1
+            scripts/install.sh
+            scripts/install.bat
+          if-no-files-found: error
 
   unix:
-    runs-on: self-hosted
-    timeout-minutes: 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v5
       - name: Build portable Unix packages
-        shell: powershell
         run: |
-          $py = Get-Command py -ErrorAction SilentlyContinue
-          if ($py) { & $py.Source -3 scripts/build_linux_packages.py }
-          else { & python scripts/build_linux_packages.py }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          exit 0
-      - name: Stage Unix artifacts on this host
-        shell: powershell
-        run: |
-          $stage = Join-Path $env:LOCALAPPDATA "Novium\release-staging\${{ github.run_id }}\unix"
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item -Path dist\unix\* -Destination $stage -Force
-          Get-ChildItem $stage | Select-Object Name,Length
-          exit 0
+          python3 scripts/build_linux_packages.py
+          ls -la dist/unix
+      - name: Upload Unix artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: unix-artifacts
+          path: dist/unix/*
+          if-no-files-found: error
 
   release:
     needs: [windows, assets, unix]
-    runs-on: self-hosted
-    timeout-minutes: 3
+    runs-on: windows-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -279,22 +281,29 @@ jobs:
           $pyVersion = (python -c "import tomllib, pathlib; print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version'])").Trim()
           python scripts/check_release_version.py ${{ github.ref_name }} $pyVersion
 
-      # All jobs run as the same user on this self-hosted machine, so copying
-      # from the local staging folder is much faster than a 75 MB artifact
-      # round-trip through GitHub (which timed out the release job).
-      - name: Assemble release workspace from local staging
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-artifacts
+          path: dist/windows
+
+      - name: Download Unix artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: unix-artifacts
+          path: dist/unix
+
+      - name: Download source bundle and install scripts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: .
+
+      # The bundle uploads from dist/; downstream steps expect it at the root.
+      - name: Flatten source bundle to workspace root
         shell: powershell
         run: |
-          $stage = Join-Path $env:LOCALAPPDATA "Novium\release-staging\${{ github.run_id }}"
-          foreach ($part in @('windows','unix','assets')) {
-            if (-not (Test-Path -LiteralPath (Join-Path $stage $part))) {
-              throw "missing staged artifacts: $part"
-            }
-          }
-          New-Item -ItemType Directory -Force -Path dist\windows, dist\unix | Out-Null
-          Copy-Item -Path (Join-Path $stage 'windows\*') -Destination dist\windows -Force
-          Copy-Item -Path (Join-Path $stage 'unix\*') -Destination dist\unix -Force
-          Copy-Item -Path (Join-Path $stage 'assets\*') -Destination . -Force
+          Copy-Item -LiteralPath dist\nupm-source.zip -Destination . -Force
           exit 0
 
       - name: Publish checksums for the installer
@@ -353,10 +362,3 @@ jobs:
             dist/windows/nupm-*.msi
             dist/unix/*
 
-      - name: Clean up local staging
-        if: always()
-        shell: powershell
-        run: |
-          $stage = Join-Path $env:LOCALAPPDATA "Novium\release-staging\${{ github.run_id }}"
-          Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
-          exit 0

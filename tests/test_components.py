@@ -47,3 +47,198 @@ def test_cmd_devtools_uses_component_installer():
     assert "info: profile set to default" in text
     assert "info: verifying registry and filling internal mirrors" in text
     assert install.call_args.kwargs["jobs"] == 2
+
+
+def test_rust_target_platforms(monkeypatch):
+    monkeypatch.setattr(components.sys, "platform", "darwin")
+    assert components._rust_target() == "aarch64-apple-darwin"
+    monkeypatch.setattr(components.sys, "platform", "linux")
+    assert components._rust_target() == "x86_64-unknown-linux-gnu"
+    monkeypatch.setattr(components.sys, "platform", "win32")
+    monkeypatch.setenv("PROCESSOR_ARCHITECTURE", "AMD64")
+    assert components._rust_target() == "x86_64-pc-windows-msvc"
+    monkeypatch.setenv("PROCESSOR_ARCHITECTURE", "ARM64")
+    assert components._rust_target() == "aarch64-pc-windows-msvc"
+
+
+class _FakeResponse:
+    def __init__(self, payload: bytes):
+        self._payload = payload
+
+    def read(self):
+        return self._payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _llama_payload(assets):
+    import json as _json
+
+    return _FakeResponse(_json.dumps(
+        {"tag_name": "b7777", "assets": assets}).encode())
+
+
+def test_llama_release_env_override(monkeypatch):
+    monkeypatch.setenv("NOVIUM_LLAMA_URL", "https://example.test/custom.zip")
+    monkeypatch.setenv("NOVIUM_LLAMA_VERSION", "v9")
+    assert components._llama_release() == ("https://example.test/custom.zip", "v9")
+    monkeypatch.delenv("NOVIUM_LLAMA_VERSION")
+    assert components._llama_release() == ("https://example.test/custom.zip", "custom")
+
+
+def test_llama_release_from_api(monkeypatch):
+    monkeypatch.delenv("NOVIUM_LLAMA_URL", raising=False)
+    monkeypatch.setattr(components.sys, "platform", "win32")
+    payload = _llama_payload([
+        {"name": "llama-b7777-bin-win-cpu-x64.zip",
+         "browser_download_url": "https://example.test/win.zip"},
+        {"name": "llama-b7777-bin-linux-x64.zip",
+         "browser_download_url": "https://example.test/linux.zip"},
+    ])
+    with mock.patch("urllib.request.urlopen", return_value=payload):
+        assert components._llama_release() == ("https://example.test/win.zip", "b7777")
+
+
+def test_llama_release_no_matching_asset(monkeypatch):
+    monkeypatch.delenv("NOVIUM_LLAMA_URL", raising=False)
+    monkeypatch.setattr(components.sys, "platform", "linux")
+    payload = _llama_payload([
+        {"name": "readme.txt", "browser_download_url": "https://example.test/r"},
+    ])
+    with mock.patch("urllib.request.urlopen", return_value=payload):
+        assert components._llama_release() is None
+
+
+def test_llama_release_network_failure(monkeypatch):
+    monkeypatch.delenv("NOVIUM_LLAMA_URL", raising=False)
+    with mock.patch("urllib.request.urlopen", side_effect=OSError("offline")):
+        assert components._llama_release() is None
+
+
+def test_devtools_without_llama_warns(monkeypatch, capsys):
+    monkeypatch.setattr(components, "_llama_release", lambda: None)
+    items = components.components_for_devtools()
+    assert all(i.name != "llama.cpp" for i in items)
+    assert "could not resolve" in capsys.readouterr().err
+
+
+class _FakeStderr:
+    def __init__(self, tty=True):
+        self._tty = tty
+        self.writes = []
+
+    def isatty(self):
+        return self._tty
+
+    def write(self, text):
+        self.writes.append(text)
+
+    def flush(self):
+        pass
+
+
+def test_reporter_terminal_paths(monkeypatch):
+    import time as _time
+
+    comp = components.Component("cargo", "https://x")
+    comp.started = _time.monotonic() - 2.0
+    fake = _FakeStderr(tty=True)
+    monkeypatch.setattr(components.sys, "stderr", fake)
+    report = components._reporter(comp)
+    report(5 << 20, 10 << 20)   # MiB/s path with total + ETA + bar
+    report(2048, None)          # KiB/s path without total
+    assert comp.downloaded == 2048
+    text = "".join(fake.writes)
+    assert "MiB/s" in text and "ETA" in text
+    assert "KiB/s" in text
+
+
+def test_reporter_quiet_when_not_tty(monkeypatch):
+    comp = components.Component("cargo", "https://x")
+    fake = _FakeStderr(tty=False)
+    monkeypatch.setattr(components.sys, "stderr", fake)
+    components._reporter(comp)(1234, 9999)
+    assert comp.downloaded == 1234
+    assert fake.writes == []
+
+
+def _fake_download(url, dest, **kwargs):
+    from pathlib import Path as _P
+
+    _P(dest).write_bytes(b"payload-bytes")
+    if kwargs.get("progress"):
+        kwargs["progress"](len(b"payload-bytes"), len(b"payload-bytes"))
+
+
+def _install_env(tmp_path, monkeypatch, *, download_side_effect=None,
+                 exes=("cargo.exe",), precreate_target=False):
+    from nupm import downloader, engine
+
+    monkeypatch.setattr(engine, "tools_root", lambda: tmp_path)
+    monkeypatch.setattr(engine, "load_manifest", dict)
+    saved = {}
+    monkeypatch.setattr(engine, "save_manifest",
+                        lambda m: saved.update(m))
+    monkeypatch.setattr(engine, "extract",
+                        lambda src, dst, kind="zip": _extract_touch(dst))
+    monkeypatch.setattr(engine, "find_executables",
+                        lambda target, names: [target / e for e in exes])
+    monkeypatch.setattr(engine, "write_shims",
+                        lambda name, xs, scope: [tmp_path / f"{name}.cmd"])
+    dl = _fake_download
+    if download_side_effect is not None:
+        dl = mock.Mock(side_effect=download_side_effect)
+    monkeypatch.setattr(downloader, "download", dl)
+    monkeypatch.setattr(downloader, "max_bytes_default", lambda: 10 << 30)
+    if precreate_target:
+        (tmp_path / "cargo" / "1.0").mkdir(parents=True)
+        (tmp_path / "cargo" / "1.0" / "stale.txt").write_text("old")
+    return saved
+
+
+def _extract_touch(dst):
+    from pathlib import Path as _P
+
+    _P(dst).mkdir(parents=True, exist_ok=True)
+    (_P(dst) / "cargo.exe").write_bytes(b"exe")
+
+
+def test_install_components_empty(tmp_path, capsys):
+    assert components.install_components([]) == 1
+    assert "nothing to install" in capsys.readouterr().err
+
+
+def test_install_components_happy_path(tmp_path, monkeypatch, capsys):
+    saved = _install_env(tmp_path, monkeypatch, precreate_target=True)
+    comp = components.Component("cargo", "https://example.test/cargo.zip",
+                                version="1.0")
+    rc = components.install_components([comp], jobs=1)
+    assert rc == 0
+    assert "installed" in capsys.readouterr().out
+    entry = saved["cargo"]
+    assert entry["version"] == "1.0"
+    assert entry["exes"] and entry["shims"]
+    assert comp.destination is not None and comp.destination.is_file()
+
+
+def test_install_components_download_failure(tmp_path, monkeypatch, capsys):
+    _install_env(tmp_path, monkeypatch,
+                 download_side_effect=OSError("network down"))
+    comp = components.Component("cargo", "https://example.test/cargo.zip",
+                                version="1.0")
+    rc = components.install_components([comp], jobs=1)
+    assert rc == 1
+    assert "network down" in capsys.readouterr().err
+
+
+def test_install_components_no_executable(tmp_path, monkeypatch, capsys):
+    _install_env(tmp_path, monkeypatch, exes=())
+    comp = components.Component("cargo", "https://example.test/cargo.zip",
+                                version="1.0")
+    rc = components.install_components([comp], jobs=1)
+    assert rc == 1
+    assert "no executable found" in capsys.readouterr().err
