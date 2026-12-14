@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist" / "windows"
 WORK = ROOT / "build" / "windows-pyinstaller"
 SPECS = ROOT / "build" / "windows-specs"
+ICON = ROOT / "docs" / "assets" / "logo-nupm.ico"
 _USE_CACHE = False
 
 
@@ -62,9 +63,10 @@ def main(argv: list[str] | None = None) -> int:
     # Bundle pyproject.toml at the archive root so frozen builds report the
     # shipped version via _source_version() instead of falling back to
     # whatever (possibly stale) dist metadata the build environment has.
+    icon_args = ["--icon", str(ICON)] if ICON.is_file() else []
     common = ["--collect-submodules", "nupm", "--collect-data", "nupm",
               "--copy-metadata", "novium-upm",
-              "--add-data", f"{ROOT / 'pyproject.toml'};."]
+              "--add-data", f"{ROOT / 'pyproject.toml'};.", *icon_args]
 
     _pyinstaller(*common, "--name", "nupm", "novium-upm.py")
     _pyinstaller(*common, "--name", "novium", "novium.py")
@@ -113,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
     if python_dir and Path(python_dir).is_dir():
         payload += ["--add-data", f"{python_dir};payload/python"]
         print(f"Embedding Python runtime from {python_dir}", flush=True)
-    _pyinstaller(*payload, "--name", "nupm-setup", "scripts/windows_installer.py")
+    _pyinstaller(*payload, *icon_args, "--name", "nupm-setup", "scripts/windows_installer.py")
 
     print("\nBuilt:")
     for exe in sorted(DIST.glob("*.exe")):

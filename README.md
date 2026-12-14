@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/assets/logo-nupm-512.png" width="170" alt="NUPM logo — a package hexagon whose progress bar turns into a snake reaching a success button"></p>
+<p align="center"><img src="docs/assets/logo-nupm.gif" width="190" alt="NUPM logo — a package hexagon whose progress bar turns into a snake reaching a success button"></p>
 
 # Novium Universal Package Manager (NUPM)
 

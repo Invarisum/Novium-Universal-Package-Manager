@@ -79,10 +79,10 @@
 
   <!-- progress track (sketchy) -->
   <rect x="150" y="770" width="700" height="26" rx="13" fill="#1C2532" stroke="#2A3646" stroke-width="2" filter="url(#rough2)"/>
-  <rect x="150" y="770" width="370" height="26" rx="13" fill="url(#prog)" filter="url(#rough2)"/>
+  <rect id="progFill" x="150" y="770" width="370" height="26" rx="13" fill="url(#prog)" filter="url(#rough2)"/>
 
   <!-- snake, seen from above: tapering S-curve body slithering along the bar -->
-  <g filter="url(#rough2)">
+  <g id="snakeG" filter="url(#rough2)">
     <path d="M444,771
              Q466,760 486,762 Q504,767 520,779 Q536,753 556,749
              Q578,764 597,773 Q616,750 636,749 Q652,754 662,760
@@ -103,12 +103,12 @@
     <circle cx="710" cy="799" r="6.5" fill="#0B0F14"/>
     <circle cx="712" cy="769" r="2.2" fill="#FFFFFF"/>
     <circle cx="712" cy="797" r="2.2" fill="#FFFFFF"/>
-    <path d="M740,785 q18,-1 27,-10 M767,775 l12,-9 M767,775 l14,-1"
+    <path id="tongue" d="M740,785 q18,-1 27,-10 M767,775 l12,-9 M767,775 l14,-1"
           fill="none" stroke="#F87171" stroke-width="6" stroke-linecap="round"/>
   </g>
 
   <!-- success button at the end of the bar -->
-  <g filter="url(#rough2)">
+  <g id="btnG" filter="url(#rough2)">
     <circle cx="852" cy="783" r="73" fill="none" stroke="#22C55E" stroke-width="6" opacity="0.35"/>
     <circle cx="852" cy="783" r="58" fill="#22C55E" stroke="#14532D" stroke-width="4"/>
     <path d="M823,786 Q834,798 844,806 Q862,784 880,762" fill="none" stroke="#FFFFFF" stroke-width="15"
