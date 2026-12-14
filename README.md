@@ -11,28 +11,6 @@
 > `nupm doctor` output when reporting problems. See
 > [Known issues](docs/KNOWN-ISSUES.md) for what is incomplete.
 
-```
-                                  ┌───────────────────────────────┐
-                                  │  Novium Universal Package     │
-                                  │        Manager (nupm)         │
-                                  └───────────────┬───────────────┘
-                                                  │
-        ┌───────────────────────┬───────────────┼───────────────┬───────────────────────┐
-        ▼                       ▼               ▼               ▼                       ▼
-  ┌───────────────┐       ┌───────────────┐ ┌───────────┐ ┌───────────────┐       ┌───────────────┐
-  │  Novium Lang  │       │  Native C ABI │ │ AI Models │ │ RAG Datasets  │       │ Agent Skills  │
-  │ .nom/.nom/.nom│       │  Runtime/Emu  │ │ GGUF/LLM  │ │ Embeddings/FAISS │    │ MCP / Hermes  │
-  └───────────────┘       └───────────────┘ └───────────┘ └───────────────┘       └───────────────┘
-        │                       │               │               │                       │
-        └───────────────────────┴───────────────┼───────────────┴───────────────────────┘
-                                                ▼
-                                   ┌─────────────────────────────────┐
-                                   │      Single Package Cache       │
-                                   │   %APPDATA%/novium/pkg (Win)    │
-                                   │      ~/.novium/pkg (POSIX)      │
-                                   └─────────────────────────────────┘
-```
-
 ---
 
 ## 1. Quickstart
