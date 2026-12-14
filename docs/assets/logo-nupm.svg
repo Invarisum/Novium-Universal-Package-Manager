@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="NUPM logo">
+  <title>NUPM — Novium Universal Package Manager</title>
+  <defs>
+    <linearGradient id="pkg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2DD4BF"/>
+      <stop offset="0.55" stop-color="#818CF8"/>
+      <stop offset="1" stop-color="#C084FC"/>
+    </linearGradient>
+    <linearGradient id="prog" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4ADE80"/>
+      <stop offset="1" stop-color="#22C55E"/>
+    </linearGradient>
+    <!-- hand-drawn wobble -->
+    <filter id="rough" x="-8%" y="-8%" width="116%" height="116%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.015" numOctaves="4" seed="7" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="20"/>
+    </filter>
+    <filter id="rough2" x="-8%" y="-8%" width="116%" height="116%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.025" numOctaves="4" seed="11" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="11"/>
+    </filter>
+    <filter id="grain">
+      <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" stitchTiles="stitch"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.7 0"/>
+    </filter>
+  </defs>
+
+  <!-- terminal backdrop -->
+  <rect x="8" y="8" width="1008" height="1008" rx="180" fill="#0B0F14"/>
+  <rect x="30" y="30" width="964" height="964" rx="160" fill="none" stroke="#26303F" stroke-width="3" filter="url(#rough2)"/>
+
+  <!-- faint terminal dots, scribbled -->
+  <g fill="#2DD4BF" opacity="0.45" filter="url(#rough2)">
+    <circle cx="190" cy="178" r="7"/>
+    <circle cx="850" cy="152" r="5"/>
+    <circle cx="864" cy="468" r="6"/>
+    <circle cx="166" cy="450" r="5"/>
+  </g>
+
+  <!-- construction scribble: a faint dashed circle the hexagon was drawn inside -->
+  <circle cx="512" cy="402" r="292" fill="none" stroke="#334155" stroke-width="3" stroke-dasharray="14 18" opacity="0.5" filter="url(#rough2)"/>
+
+  <!-- the package loop: hexagon = package, endless circuit = one cache reused
+       by every project, centre vertex = all projects converge on that cache.
+       Drawn twice, slightly off, like a sketch gone over twice. -->
+  <g filter="url(#rough)">
+    <path d="M515,146 Q620,205 727,270 Q735,395 731,522 Q620,590 510,654 Q400,592 297,526 Q290,400 294,278 Q402,208 515,146 Z"
+          fill="#111827" fill-opacity="0.55" stroke="url(#pkg)" stroke-width="27" stroke-linejoin="round"/>
+    <path d="M522,172 Q618,226 704,282 Q712,400 708,508 Q612,568 514,624 Q416,570 320,512 Q314,400 318,288 Q418,228 522,172 Z"
+          fill="none" stroke="url(#pkg)" stroke-width="7" stroke-linejoin="round" opacity="0.35"/>
+  </g>
+  <g stroke="#46586F" stroke-width="13" stroke-linecap="round" opacity="0.8" filter="url(#rough2)">
+    <line x1="514" y1="402" x2="516" y2="176"/>
+    <line x1="514" y1="402" x2="316" y2="510"/>
+    <line x1="514" y1="402" x2="710" y2="514"/>
+  </g>
+
+  <!-- pencil hatching along the lower edges -->
+  <g stroke-linecap="round" stroke-width="5" opacity="0.4" filter="url(#rough2)">
+    <path d="M330,520 l26,14 M340,550 l26,14 M356,580 l24,13" stroke="#818CF8" fill="none"/>
+    <path d="M700,540 l-26,14 M692,570 l-26,14 M678,598 l-24,13" stroke="#C084FC" fill="none"/>
+    <path d="M352,300 l14,26 M330,320 l14,26" stroke="#2DD4BF" fill="none"/>
+  </g>
+
+  <!-- released package escaping the top-right edge -->
+  <g filter="url(#rough2)">
+    <polygon points="672,166 702,198 670,230 640,196" fill="#2DD4BF"/>
+    <circle cx="671" cy="198" r="6" fill="#0B0F14"/>
+  </g>
+
+  <!-- N, hand-stroked -->
+  <path d="M436,502 Q438,400 443,304 L584,494 Q588,400 591,302"
+        fill="none" stroke="#F0F6FC" stroke-width="45" stroke-linecap="round" stroke-linejoin="round" filter="url(#rough2)"/>
+
+  <!-- wordmark, slightly crooked -->
+  <text x="521" y="716" text-anchor="middle" transform="rotate(-1.2 512 700)"
+        font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace"
+        font-size="62" font-weight="700" letter-spacing="16" fill="#E6EDF3" filter="url(#rough2)">NUPM</text>
+
+  <!-- progress track (sketchy) -->
+  <rect x="150" y="770" width="700" height="26" rx="13" fill="#1C2532" stroke="#2A3646" stroke-width="2" filter="url(#rough2)"/>
+  <rect x="150" y="770" width="370" height="26" rx="13" fill="url(#prog)" filter="url(#rough2)"/>
+
+  <!-- snake, seen from above: tapering S-curve body slithering along the bar -->
+  <g filter="url(#rough2)">
+    <path d="M444,771
+             Q466,760 486,762 Q504,767 520,779 Q536,753 556,749
+             Q578,764 597,773 Q616,750 636,749 Q652,754 662,760
+             L662,806 Q648,818 634,798 Q614,818 594,817
+             Q574,788 554,787 Q534,812 514,811 Q494,782 474,780
+             Q458,793 444,795 Z"
+          fill="#3ED97B" stroke="#14532D" stroke-width="4" stroke-linejoin="round"/>
+    <!-- segment arcs across the back -->
+    <g fill="none" stroke="#14532D" stroke-width="4" stroke-linecap="round" opacity="0.55">
+      <path d="M490,764 q7,14 1,30"/>
+      <path d="M532,760 q8,16 2,32"/>
+      <path d="M574,762 q8,16 2,30"/>
+      <path d="M614,758 q7,15 1,29"/>
+    </g>
+    <!-- head from above: wide oval, two eyes, forked tongue -->
+    <ellipse cx="692" cy="785" rx="52" ry="32" fill="#4ADE80" stroke="#14532D" stroke-width="4" transform="rotate(-4 692 785)"/>
+    <circle cx="710" cy="771" r="6.5" fill="#0B0F14"/>
+    <circle cx="710" cy="799" r="6.5" fill="#0B0F14"/>
+    <circle cx="712" cy="769" r="2.2" fill="#FFFFFF"/>
+    <circle cx="712" cy="797" r="2.2" fill="#FFFFFF"/>
+    <path d="M740,785 q18,-1 27,-10 M767,775 l12,-9 M767,775 l14,-1"
+          fill="none" stroke="#F87171" stroke-width="6" stroke-linecap="round"/>
+  </g>
+
+  <!-- success button at the end of the bar -->
+  <g filter="url(#rough2)">
+    <circle cx="852" cy="783" r="73" fill="none" stroke="#22C55E" stroke-width="6" opacity="0.35"/>
+    <circle cx="852" cy="783" r="58" fill="#22C55E" stroke="#14532D" stroke-width="4"/>
+    <path d="M823,786 Q834,798 844,806 Q862,784 880,762" fill="none" stroke="#FFFFFF" stroke-width="15"
+          stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- the joke, scrawled -->
+  <text x="512" y="948" text-anchor="middle" transform="rotate(-0.8 512 940)"
+        font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace"
+        font-size="29" fill="#7D8590" filter="url(#rough2)">// it works on my machine</text>
+
+  <!-- paper grain over everything -->
+  <rect x="8" y="8" width="1008" height="1008" rx="180" fill="#FFFFFF" opacity="0.05" filter="url(#grain)"/>
+</svg>
