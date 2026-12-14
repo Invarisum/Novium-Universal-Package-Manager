@@ -1,0 +1,91 @@
+# NUPM Roadmap
+
+Direction: NUPM becomes a **terminal command suite** — one consistent command
+language (`setup`, `i`, `b`, `r`, `t`, `doctor`, …) with a shared cache, trust
+model, and speed contract — instead of a standalone package manager. It
+orchestrates real tools (cargo, cmake, pip, git…); it does not reimplement them.
+
+Status tags: **Now** (in progress) · **Next** · **Later** · **Exploring**.
+
+---
+
+## v1.5 — Command suite *(Now)*
+
+The freeze/consolidation release. No new subsystems; make the existing ~70
+commands behave like one suite.
+
+- [ ] **Tier the command surface** — Tier 0 daily loop (`setup`, `i/add`, `b`,
+  `r`, `t`, `lint`, `up`, `h`, `doctor`; `novium` = Tier 0), then project,
+  deps/cache, system/toolchain, trust, extras. `nupm help` shows Tier 0;
+  `help all` shows everything.
+- [ ] **Normalize family verbs** — one lifecycle vocabulary (`list`, `show`,
+  `use`, `remove`, `clean`) across `runtime`/`toolchain`/`cache`/`workspace`;
+  old spellings become aliases.
+- [ ] **Alias policy** — Tier 0 aliases (`i/b/r/t/h/up`) permanent; synonym
+  pile (`onboard`, `bootstrap`, `up-self`, `download`, `dev`/`llama`, `check`)
+  deprecated with warnings in 1.5, removed in 2.0.
+- [ ] **Output contract enforced** — human output by default, `--json` /
+  `NOVIUM_AGENT=1` everywhere, one `Try: <command>` line on failure,
+  documented exit codes; contract tests run Tier 0/1 commands in JSON mode.
+- [ ] **Speed contract** — every command declares daemon-safe (fast path via
+  `nupm-fast`) or heavy; `nupm benchmark` budgets enforced in CI.
+- [ ] **Shell init = suite entry point** — shims, completion, env helpers,
+  prompt indicator; raw tools keep working underneath via toolchain shims.
+- [ ] **Plugin API stabilized** — the suite extends without core bloat.
+- [ ] `COMMANDS.md` reorganized by tier.
+
+## v1.6 — Installer & distribution *(Next)*
+
+- [ ] **Better installer experience** — component picker, honest progress,
+  resumable downloads, clear before/after summary, quiet/JSON modes for
+  automation kept throughout.
+- [ ] **Optional toolchain components** — git, gpg, cargo, cmake, msys2,
+  ninja, clang, golang become opt-in choices in the installer (winget IDs or
+  engine recipes), instead of all-or-nothing provisioning.
+- [ ] **Winget: get NUPM into the index** — publish `Invarisum.NUPM` manifests
+  to `winget-pkgs`; `doctor`/`self-update` recognize winget installs.
+  (Winget is already used internally by `setup`/installers for dependencies.)
+- [ ] **macOS support completed** — currently "in progress"; parity with
+  Windows/Linux install + shell paths.
+
+## v1.7 — Crypto & trust *(Later)*
+
+- [ ] **AES support** — AES-GCM encryption for bundles, LAN shares, and
+  optionally the cache at rest, with key management in the trust store.
+  (SHA-256 verification is already the baseline for every download.)
+- [ ] **Native GPG support** — verify GPG-signed upstream sources; optional
+  GPG signing alongside the existing Ed25519 flow; key import + TOFU trust.
+
+## v1.8 — Networking, API & device sync *(Later)*
+
+- [ ] **Better networking** — mirror/registry failover, bandwidth limits,
+  resumable parallel fetch tuning, LAN registry discovery.
+- [ ] **Novium API** — a service API over registry/cache/sync for other
+  Novium tools and third parties.
+- [ ] **NFTP + device sync** — Novium File Transfer Protocol (succeeding the
+  stdlib-HTTP `share`), device pairing, cache/manifest/bundle sync with an
+  explicit conflict policy.
+
+## v1.9 — Public package suite *(Later)*
+
+- [ ] **200+ public packages** — curated, signed, searchable packages in the
+  public registry, with a community contribution + review path.
+  Sequenced after networking/trust/API so packages are worth trusting.
+
+## v2.0 — Microsoft Store *(Later)*
+
+- [ ] **Microsoft Store release** — MSIX packaging + Store submission.
+  Store signing is a bonus: it removes the SmartScreen problem entirely.
+  Sequenced after installer maturity (winget/MSIX share the manifests).
+
+## Exploring (no version committed)
+
+- Interactive TUI picker over the suite (`nupm` with no args in a TTY)
+- Per-project wrapper activation (enter dir → wrapped env, leave → raw shell)
+- Documentation site generated from `COMMANDS.md`
+
+## Feedback round *(TBD)*
+
+Reserved for post-release feedback items — to be added after v1.4/v1.5
+public feedback comes in (GitHub issues, X). Triage rule when adding:
+user-visible pain first, then suite consistency, then new surface.

@@ -119,4 +119,4 @@ python -m ruff check . && python -m mypy nupm
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
-and the [changelog](CHANGELOG.md).
+the [roadmap](docs/ROADMAP.md), and the [changelog](CHANGELOG.md).
