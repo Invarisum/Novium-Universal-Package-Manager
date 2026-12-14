@@ -15,6 +15,8 @@ keywords = ["package-manager", "cli", "python", "llm", "local-ai", "developer-to
 [project.urls]
 Homepage = "https://github.com/Invarisum/Novium-Universal-Package-Manager"
 Repository = "https://github.com/Invarisum/Novium-Universal-Package-Manager"
+"App release" = "https://x.com/Invarisum/status/2132014693254611197"
+"Project updates" = "https://x.com/Invarisum"
 
 [project.scripts]
 nupm = "nupm.cli:main"
