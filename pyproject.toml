@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "novium-upm"
 version = "1.4.0b2"
-description = "Novium Universal Package Manager v1.4 (wip.1) for the entire Novium software stack"
+description = "One command sets up a fresh PC for development and local AI — one cache for every package, runtime, model, and tool, on Windows and Linux."
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "Invarisum-Novium systems division", email = "core@novium.org" }]
 license = { text = "Apache-2.0" }
-keywords = ["novium", "package-manager", "ai-compiler", "runtime", "emulator", "rag", "agents"]
+keywords = ["package-manager", "cli", "python", "llm", "local-ai", "developer-tools", "cross-platform", "novium"]
 
 [project.urls]
 Homepage = "https://github.com/Invarisum/Novium-Universal-Package-Manager"

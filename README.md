@@ -1,55 +1,52 @@
-# Novium Universal Package Manager (NUPM) v1.4
+# Novium Universal Package Manager (NUPM)
 
-> **The unified package, dependency, and asset manager engineered for everything in the Novium Software Stack.**
->
-> **Release:** NUPM **v1.4-b2** (`novium_upm` 1.4.0b2 / edition 2024) — beta
-> **Install once, use everywhere:** one-line installers on GitHub releases, then `nupm --version` works on any machine.
+[![CI](https://github.com/Invarisum/Novium-Universal-Package-Manager/actions/workflows/ci.yml/badge.svg)](https://github.com/Invarisum/Novium-Universal-Package-Manager/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](pyproject.toml)
+[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux-lightgrey.svg)](#11-platform-support-privacy--license)
 
-> **Beta software:** v1.4 is in beta. APIs, manifest/lockfile formats, and
-> command output may still change before 1.4.0 stable. Keep backups of your
-> `novium.json` / `novium.lock.json`, expect rough edges, and include
-> `nupm doctor` output when reporting problems. See
-> [Known issues](docs/KNOWN-ISSUES.md) for what is incomplete.
+**One command turns a blank PC into a working development + local-AI machine.
+One shared cache then manages every package, runtime, model, and tool across
+all your projects — on Windows and Linux.**
+
+> **v1.4-b2 is beta.** APIs, manifest/lockfile formats, and output may still
+> change before 1.4.0 stable. Back up `novium.json` / `novium.lock.json` and
+> see [Known issues](docs/KNOWN-ISSUES.md).
 
 ![NUPM terminal demo](docs/assets/nupm-demo.gif)
 
+## Start here: the 30-second win
+
+```bash
+nupm setup              # fresh PC → finds what's missing, asks, installs it, fixes PATH
+nupm dev-tools --yes    # llama.cpp + Rust toolchain, parallel downloads with progress + ETA
+nupm i uv               # done — one cache for every package, runtime, model, and tool after this
 ```
-                                  ┌───────────────────────────────┐
-                                  │  Novium Universal Package     │
-                                  │        Manager (nupm)         │
-                                  └───────────────┬───────────────┘
-                                                  │
-        ┌───────────────────────┬───────────────┼───────────────┬───────────────────────┐
-        ▼                       ▼               ▼               ▼                       ▼
-  ┌───────────────┐       ┌───────────────┐ ┌───────────┐ ┌───────────────┐       ┌───────────────┐
-  │  Novium Lang  │       │  Native C ABI │ │ AI Models │ │ RAG Datasets  │       │ Agent Skills  │
-  │ .nom/.nom/.nom│       │  Runtime/Emu  │ │ GGUF/LLM  │ │ Embeddings/FAISS │    │ MCP / Hermes  │
-  └───────────────┘       └───────────────┘ └───────────┘ └───────────────┘       └───────────────┘
-        │                       │               │               │                       │
-        └───────────────────────┴───────────────┼───────────────┴───────────────────────┘
-                                                ▼
-                                   ┌─────────────────────────────────┐
-                                   │      Single Package Cache       │
-                                   │   %APPDATA%/novium/pkg (Win)    │
-                                   │      ~/.novium/pkg (POSIX)      │
-                                   └─────────────────────────────────┘
-```
+
+*Installs in one command per OS — see [§1](#1-quickstart) below.*
+
+- **`nupm setup`** probes Python, git, curl, pip, CMake, Node, Go, uv, and
+  Cargo — shows the exact fix for each gap and installs **only with your
+  approval** (`--dry-run` prints the plan first). Nothing silent.
+- **`nupm dev-tools`** is the local-AI starter kit: the latest llama.cpp
+  release plus Rust (cargo, clippy, rust-std, rust-docs) — each download with
+  a progress bar, transfer rate, ETA, and final size.
+- **After that, everything lands in one content-addressed cache**
+  (`~/.novium/pkg`, shared across projects) — packages, runtimes, GGUF
+  models, datasets, and agent skills, installed once and reused everywhere.
+
+No Python installed yet? `nupm setup --simulate-fresh` shows the exact plan a
+blank machine would get, without changing anything.
 
 ---
 
 ## 1. Quickstart
 
-### Install once (from GitHub releases)
+### Install — one command per OS
 
-Repo: `Invarisum/Novium-Universal-Package-Manager`. Every release attaches
-`install.sh`, `install.ps1`, `install.bat`, `nupm-source.zip`, and Windows executables.
-
-> **⚠️ Windows Defender SmartScreen will flag `nupm-setup.exe` on first run.**
-> NUPM is self-published and its Windows EXE is not code-signed with an EV
-> certificate, so SmartScreen shows **"unknown publisher"** / **"Windows protected
-> your PC"**. This is expected for unsigned software from an individual publisher.
-> Click **More info → Run anyway**, or right-click the file → **Properties** →
-> **Unblock** → **OK**. For details, see [docs/WINDOWS.md](docs/WINDOWS.md).
+Repo: `Invarisum/Novium-Universal-Package-Manager` — every GitHub release
+attaches `install.sh`, `install.ps1`, `install.bat`, `nupm-source.zip`, and
+the Windows executables.
 
 **Linux / macOS:**
 ```bash
@@ -57,41 +54,48 @@ curl -fsSL https://github.com/Invarisum/Novium-Universal-Package-Manager/release
 # add --yes to auto-approve the final dependency scan, or --global for a system install
 ```
 
-**Windows — recommended: download and run `nupm-setup.exe` from the latest release.**
-It installs NUPM into `%LOCALAPPDATA%\Novium\NUPM`, places `nupm.exe` and
-`novium.exe` in `%LOCALAPPDATA%\Novium\bin`, adds that directory to your user
-PATH, and verifies the install. No PowerShell execution-policy changes needed.
-Double-clicking `nupm-setup.exe` works — it's a real executable, not a script.
-
-**Windows — `install.bat` (double-clickable alternative to the EXE):**
-```powershell
-# Download install.bat from the latest release, then double-click it.
-# Or run directly:
-powershell -ExecutionPolicy Bypass -NoProfile -Command "iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b2/install.bat | iex"
-```
-
-**Windows (PowerShell one-liner — no file to download):**
+**Windows (PowerShell):**
 ```powershell
 iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b2/install.ps1 | iex
 # the installer asks once to scan/install missing tools; add -Yes to approve, -Global for all users
 ```
 
-If you downloaded `install.ps1` instead of piping it, **do not double-click it** —
-Windows opens `.ps1` files in Notepad. Either:
-- Right-click `install.ps1` → **Run with PowerShell**, or
-- Open PowerShell and run: `powershell -ExecutionPolicy Bypass -File install.ps1`, or
-- Just use the one-liner above and skip downloading the file entirely.
+Script installers locate Python 3.10+ automatically; the Windows
+`nupm-setup.exe` (below) bundles its own Python. Then take the 30-second
+win above: `nupm setup` → `nupm dev-tools --yes`.
 
-> If PowerShell's execution policy blocks the script, run this first:
+<details>
+<summary>Windows alternatives &amp; troubleshooting — setup EXE, install.bat, execution policy, SmartScreen</summary>
+
+**`nupm-setup.exe` (download from the latest release, double-click):**
+installs into `%LOCALAPPDATA%\Novium\NUPM`, puts `nupm.exe` / `novium.exe`
+in `%LOCALAPPDATA%\Novium\bin`, adds it to your user PATH, and verifies the
+install. No PowerShell execution-policy changes needed — it's a real
+executable, not a script.
+
+> **⚠️ SmartScreen:** the EXE is unsigned (no EV certificate), so Windows
+> shows **"unknown publisher"** / **"Windows protected your PC"**. Click
+> **More info → Run anyway**, or right-click → **Properties → Unblock → OK**.
+> The one-liner above avoids the EXE (and SmartScreen) entirely.
+
+**`install.bat` (double-clickable alternative to the EXE):**
+```powershell
+# Download install.bat from the latest release, then double-click it.
+powershell -ExecutionPolicy Bypass -NoProfile -Command "iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b2/install.bat | iex"
+```
+
+**If you downloaded `install.ps1`, do not double-click it** — Windows opens
+`.ps1` files in Notepad. Right-click → **Run with PowerShell**, or run
+`powershell -ExecutionPolicy Bypass -File install.ps1`.
+
+> If PowerShell's execution policy blocks the script:
 > ```powershell
 > Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 > ```
 
-> **Windows SmartScreen:** Because the Windows installer is an unsigned PyInstaller
-> executable, Microsoft Defender SmartScreen may show "unknown publisher" on first
-> run. Click **More info → Run anyway**, or right-click the file → **Properties** →
-> **Unblock**. For details on distribution, signing, and avoiding SmartScreen, see
-> [docs/WINDOWS.md](docs/WINDOWS.md).
+Full Windows distribution notes: [docs/WINDOWS.md](docs/WINDOWS.md).
+
+</details>
 
 ### Install from a trusted source URL (no GitHub download)
 
@@ -112,11 +116,10 @@ and never written to disk. This works on Windows, Linux, and macOS.
 ---
 
 
-It installs NUPM under `~/.novium/nupm` (POSIX) or
-`%LOCALAPPDATA%\.novium\nupm` (Windows), and drops `nupm`/`novium` shims on
-`~/.local/bin` (POSIX) or `%LOCALAPPDATA%\novium\bin` (Windows). The console
-stays open when finished (pass `-NoPause` for automation) and prints the
-essential next commands. Then:
+Installers put `nupm` / `novium` launchers on your PATH (`~/.local/bin` on
+POSIX, `%LOCALAPPDATA%\Novium\bin` on Windows) — reopen your terminal so PATH
+refreshes (Windows script installers keep the console open; pass `-NoPause`
+for automation). Then verify and take the wedge:
 
 ```bash
 nupm --version
@@ -234,9 +237,6 @@ fallback when the helper is unavailable.
   sample, then extrapolates the measured throughput to `--size` MB. It is a
   local-disk proxy for the install step, not a network download estimate;
   downloads report their own real ETA during transfer.
-
-**Prerequisite:** Python 3.10+ for the script installers (located automatically).
-The Windows `nupm-setup.exe` bundles its own Python — no prerequisite.
 
 ### From source checkout
 
