@@ -2628,6 +2628,195 @@ def test_engine_more_branches(tmp_path, monkeypatch):
         engine.extract(archive, tmp_path / "outlink")
 
 
+def test_cmd_serve_upnp_branches(tmp_path, monkeypatch, capsys):
+    served = []
+    removed = []
+
+    class FakeRegistry:
+        @staticmethod
+        def serve(reg_dir, host="", port=0):
+            served.append((host, port))
+
+    with mock.patch.object(commands, "PackageRegistry", FakeRegistry, create=True), \
+            mock.patch("nupm.share.upnp_map_port",
+                       return_value={"ok": True, "external_ip": "203.0.113.7",
+                                     "service_url": "http://gw/"}), \
+            mock.patch("nupm.share.upnp_remove_mapping",
+                       lambda url, port: removed.append((url, port))):
+        rc = commands.cmd_serve(argparse.Namespace(
+            dir=str(tmp_path), host="127.0.0.1", port=8900, upnp=True))
+    assert rc == 0 and served and removed == [("http://gw/", 8900)]
+    assert "UPnP mapping active" in capsys.readouterr().out
+
+    with mock.patch.object(commands, "PackageRegistry", FakeRegistry, create=True), \
+            mock.patch("nupm.share.upnp_map_port",
+                       return_value={"ok": True, "external_ip": "",
+                                     "service_url": "http://gw/"}), \
+            mock.patch("nupm.share.upnp_remove_mapping", lambda u, p: True):
+        rc = commands.cmd_serve(argparse.Namespace(
+            dir=str(tmp_path), host="127.0.0.1", port=8900, upnp=True))
+    assert rc == 0
+    assert "<router public IP>" in capsys.readouterr().out
+
+    with mock.patch.object(commands, "PackageRegistry", FakeRegistry, create=True), \
+            mock.patch("nupm.share.upnp_map_port",
+                       return_value={"ok": False, "error": "no gateway",
+                                     "service_url": ""}):
+        rc = commands.cmd_serve(argparse.Namespace(
+            dir=str(tmp_path), host="127.0.0.1", port=8900, upnp=True))
+    assert rc == 0
+    assert "UPnP unavailable" in capsys.readouterr().err
+
+
+def test_cmd_new_error_and_json_paths(tmp_path, monkeypatch, capsys):
+    from nupm.templates import TemplateError
+
+    with mock.patch("nupm.templates.create_project",
+                    side_effect=TemplateError("bad template")):
+        rc = commands.cmd_new(argparse.Namespace(
+            template="bogus", name="x", path=str(tmp_path), force=False, json=False))
+    assert rc == 2
+
+    with mock.patch("nupm.templates.create_project",
+                    side_effect=OSError("disk full")):
+        rc = commands.cmd_new(argparse.Namespace(
+            template="lang", name="x", path=str(tmp_path), force=False, json=False))
+    assert rc == 1
+    assert "disk full" in capsys.readouterr().err
+
+    written = [tmp_path / "x" / "novium.json"]
+    with mock.patch("nupm.templates.create_project", return_value=written):
+        rc = commands.cmd_new(argparse.Namespace(
+            template="lang", name="x", path=str(tmp_path), force=False, json=True))
+    assert rc == 0
+    assert json.loads(capsys.readouterr().out)["template"] == "lang"
+
+
+def test_cmd_plugin_list_prints(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    with mock.patch("nupm.plugins.discover_plugins", return_value={}), \
+            mock.patch("nupm.plugins.load_settings", return_value={}), \
+            mock.patch("nupm.plugins.format_plugin_list", return_value="LIST!"):
+        rc = commands.cmd_plugin(argparse.Namespace(action="list", target="",
+                                                   json=False))
+    assert rc == 0
+    assert "LIST!" in capsys.readouterr().out
+
+
+def test_cmd_clean_dry_run_lists_would_clean(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".novium" / "packages" / "curl").mkdir(parents=True)
+    rc = commands.cmd_clean(argparse.Namespace(
+        software=None, dry_run=True, all=False))
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "Would clean" in out and "packages" in out
+
+
+def test_lock_create_file_not_found_branch(tmp_path, monkeypatch, capsys):
+    from nupm.manifest import NoviumManifest
+
+    args = argparse.Namespace(registry_url="http://x/reg.json")
+    with mock.patch.object(NoviumManifest, "load",
+                           side_effect=FileNotFoundError("missing")):
+        rc = commands._cmd_lock_create(args, tmp_path)
+    assert rc == 1
+    assert "not found" in capsys.readouterr().err
+
+
+def test_cli_numeric_doctor_and_correction_accept(tmp_path, monkeypatch, capsys):
+    import nupm.daemon as daemon_mod
+    from nupm import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.delenv("NOVIUM_IN_DAEMON", raising=False)
+    monkeypatch.setattr(daemon_mod, "status", lambda: {"running": False})
+    with mock.patch("nupm.onboard.detect",
+                    return_value={"ok": True, "installed": True,
+                                  "version": "3.13.0", "path": "/usr/bin/python3"}), \
+            mock.patch("nupm.onboard.powershell_execution_policy",
+                       return_value="n/a"), \
+            mock.patch("nupm.onboard.bin_dir",
+                       lambda scope="user": tmp_path / "bin"), \
+            mock.patch("nupm.onboard.is_on_path", lambda p: True):
+        assert cli.main(["4"]) == 0
+    capsys.readouterr()
+
+    real_build = cli.build_parser
+    builds = {"n": 0}
+
+    def fake_build(show_all=True):
+        builds["n"] += 1
+        if builds["n"] > 1:
+            return real_build(show_all=show_all)
+        parser = real_build(show_all=show_all)
+
+        def raiser(argv=None):
+            cli._PARSER_ERROR_HANDLED = True
+            cli._PARSER_CORRECTION = ("help", [])
+            cli._PARSER_JOKE = ""
+            raise SystemExit(2)
+
+        parser.parse_args = raiser  # type: ignore[method-assign]
+        return parser
+
+    monkeypatch.setattr(cli, "build_parser", fake_build)
+    monkeypatch.setattr(cli, "_interactive", lambda: True)
+    fake_stdin = SimpleNamespace(readline=lambda: "\n", isatty=lambda: False)
+    monkeypatch.setattr(cli.sys, "stdin", fake_stdin)
+    assert cli.main(["doctor"]) == 0
+    assert "add" in capsys.readouterr().out
+
+
+def test_onboard_winreg_open_failure(monkeypatch):
+    from nupm import onboard
+
+    def boom_open(root, sub, *a, **k):
+        raise OSError("access denied")
+
+    fake = SimpleNamespace(HKEY_LOCAL_MACHINE=1, HKEY_CURRENT_USER=2,
+                           OpenKey=boom_open)
+    monkeypatch.setattr(onboard.sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "winreg", fake)
+    assert onboard._winreg_installed(("git",)) is False
+
+
+def test_onboard_apply_rc_failure_progress(monkeypatch):
+    from nupm import onboard
+
+    step = onboard.InstallStep(("git", "install"))
+    ticks = []
+    monkeypatch.setattr(onboard, "_prepare", lambda s, scope: (s.command, False))
+    with mock.patch.object(onboard.subprocess, "run",
+                           return_value=SimpleNamespace(returncode=4)):
+        result = onboard.apply_plan(
+            [_action(steps=[step])], yes=True,
+            progress=lambda d, t: ticks.append((d, t)))
+    assert result["failed"] == [{"key": "git", "code": 4}]
+    assert ticks[-1] == (1, 1)
+
+
+def test_install_workspace_member_injection_dry_run(tmp_path, monkeypatch, capsys):
+    from nupm import install as install_mod
+
+    member = tmp_path / "app"
+    member.mkdir()
+    (member / "novium.json").write_text(json.dumps(
+        {"name": "appmember", "version": "1.2.3", "edition": "2024",
+         "kind": "python", "dependencies": {}}), encoding="utf-8")
+    (tmp_path / "novium.workspace.json").write_text(json.dumps(
+        {"members": {"app": {"path": "app"}}}), encoding="utf-8")
+    (tmp_path / "novium.json").write_text(json.dumps(
+        {"name": "root", "version": "1.0.0", "edition": "2024", "kind": "lang",
+         "dependencies": {"appmember": "*"}}), encoding="utf-8")
+    monkeypatch.setattr(install_mod, "_load_registry_index", lambda reg: {})
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    rc = install_mod.execute_install(tmp_path, registry_url="http://x/reg.json",
+                                     dry_run=True)
+    assert rc == 0
+
+
 def test_engine_install_existing_and_reporter(tmp_path, monkeypatch, capsys):
     from nupm import engine
 
