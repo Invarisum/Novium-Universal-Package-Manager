@@ -1415,6 +1415,208 @@ def test_engine_uninstall_paths(tmp_path, monkeypatch):
     assert engine.load_manifest() == {}
 
 
+def test_onboard_display_run_and_elevate_which_failure(monkeypatch):
+    import ctypes as _ctypes
+
+    from nupm import onboard
+
+    step = onboard.InstallStep((), engine_key="uv", version="0.5.0")
+    assert step.display == "nupm engine install uv@0.5.0"
+
+    with mock.patch.object(onboard.subprocess, "run",
+                           return_value=SimpleNamespace(returncode=2, stdout="x",
+                                                        stderr="")):
+        assert onboard._run(("definitely-missing-tool-xyz", "--version")) == ""
+
+    monkeypatch.setattr(onboard.sys, "platform", "win32")
+    monkeypatch.setattr(onboard.shutil, "which",
+                        mock.Mock(side_effect=RuntimeError("which boom")))
+    fake = SimpleNamespace(
+        user32=SimpleNamespace(GetForegroundWindow=lambda: 0),
+        shell32=SimpleNamespace(ShellExecuteW=lambda *a: 33))
+    monkeypatch.setattr(_ctypes, "windll", fake, raising=False)
+    assert onboard.elevate_and_run(("winget", "install"), label="t") == 0
+
+
+def test_onboard_apply_progress_in_engine_and_failure_paths(monkeypatch):
+    from nupm import onboard
+
+    ticks = []
+    progress = lambda d, t: ticks.append((d, t))  # noqa: E731
+    engine_step = onboard.InstallStep((), engine_key="uv")
+    with mock.patch("nupm.engine.install",
+                    return_value={"version": "1", "root": "/x"}), \
+            mock.patch("nupm.engine.bin_dir", lambda scope="user": "/opt/uv/bin"):
+        result = onboard.apply_plan([_action(key="uv", steps=[engine_step])],
+                                    yes=True, progress=progress)
+    assert result["applied"] == ["uv"] and ticks[-1] == (1, 1)
+
+    ticks.clear()
+    step = onboard.InstallStep(("git", "install"))
+    monkeypatch.setattr(onboard, "_prepare", lambda s, scope: (s.command, False))
+    with mock.patch.object(onboard.subprocess, "run",
+                           return_value=SimpleNamespace(returncode=4)):
+        result = onboard.apply_plan([_action(steps=[step])], yes=True,
+                                    progress=progress)
+    assert result["failed"] == [{"key": "git", "code": 4}]
+    assert ticks[-1] == (1, 1)
+
+
+def test_engine_arch_uname_and_retry_sleep(tmp_path, monkeypatch):
+    import io
+    import urllib.error
+
+    from nupm import engine
+
+    monkeypatch.setattr(engine.os, "uname",
+                        lambda: SimpleNamespace(machine="aarch64"), raising=False)
+    assert engine._arch() == "arm64"
+
+    payload = b"retry-ok"
+
+    class Resp(io.BytesIO):
+        headers = {}
+
+    sleeps = []
+    monkeypatch.setattr(engine.time, "sleep", lambda s: sleeps.append(s))
+    monkeypatch.setattr(
+        engine.urllib.request, "urlopen",
+        mock.Mock(side_effect=[urllib.error.URLError("flaky"), Resp(payload)]))
+    out = engine.download("https://x/f.bin", tmp_path / "f.bin", retries=1)
+    assert out.read_bytes() == payload
+    assert sleeps == [1]
+
+    with pytest.raises(ValueError, match="tool name is required"):
+        engine.install_custom("", "https://x/tool.zip")
+    with pytest.raises(ValueError, match="must be an http"):
+        engine.install_custom("tool", "ftp://x/tool.zip")
+
+
+def test_cli_picker_and_numeric_shortcuts(monkeypatch, tmp_path, capsys):
+    from nupm import cli
+
+    monkeypatch.setattr(cli, "_interactive_picker", lambda: 42)
+    assert cli.main([]) == 42
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["6"]) == 0
+    assert "doctor" in capsys.readouterr().out
+
+
+def test_cli_stdin_console_win32_exception(monkeypatch):
+    import ctypes as _ctypes
+
+    from nupm import cli
+
+    monkeypatch.setattr(cli.sys, "stdin",
+                        SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr(cli.sys, "platform", "win32")
+
+    def boom(*a, **k):
+        raise OSError("no console")
+
+    fake = SimpleNamespace(kernel32=SimpleNamespace(GetConsoleMode=boom))
+    monkeypatch.setattr(_ctypes, "windll", SimpleNamespace(kernel32=fake.kernel32),
+                        raising=False)
+    assert cli._stdin_is_console() is False
+
+
+def test_cli_highlight_parser_fallback_json(monkeypatch, capsys):
+    from nupm import cli
+
+    parser = cli.build_parser()
+    monkeypatch.setattr(cli, "_PARSER_ARGV", ["--json", "doctor"])
+    monkeypatch.setenv("NOVIUM_TROLL", "1")
+    with pytest.raises(SystemExit) as exc:
+        parser.error("some totally unexpected parse failure")
+    assert exc.value.code == 2
+    payload = json.loads(capsys.readouterr().err.strip().splitlines()[-1])
+    assert payload["error"] == "some totally unexpected parse failure"
+    assert "try" in payload
+
+    # Non-JSON fallback: notes empty, suggestion + joke lines printed.
+    monkeypatch.setattr(cli, "_PARSER_ARGV", ["doctor"])
+    with pytest.raises(SystemExit):
+        parser.error("some totally unexpected parse failure")
+    err = capsys.readouterr().err
+    assert "nupm help all" in err
+
+
+def test_cli_classify_empty_allowed_values(monkeypatch):
+    import argparse as _ap
+
+    from nupm import cli
+
+    monkeypatch.setattr(cli, "_joke_for", lambda *a, **k: "")
+    title, bad, notes, _try, _j = cli._classify_error(
+        _ap.ArgumentParser(prog="other-tool"),
+        "argument --x: invalid choice: 'v' (choose from )", ["--x", "v"])
+    assert title == "invalid value 'v' for --x"
+    assert notes == []
+
+
+def test_cli_main_suggestion_and_correction_eof(monkeypatch, tmp_path, capsys):
+    import nupm.daemon as daemon_mod
+    from nupm import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("NOVIUM_IN_DAEMON", raising=False)
+    monkeypatch.setattr(daemon_mod, "status", lambda: {"running": False})
+    real_build = cli.build_parser
+
+    def fake_build(show_all=True):
+        parser = real_build(show_all=show_all)
+
+        def raiser(argv=None):
+            cli._PARSER_ERROR_HANDLED = False
+            raise SystemExit(2)
+
+        parser.parse_args = raiser  # type: ignore[method-assign]
+        return parser
+
+    monkeypatch.setattr(cli, "build_parser", fake_build)
+    with pytest.raises(SystemExit):
+        cli.main(["doctor"])
+    err = capsys.readouterr().err
+    assert "unknown command 'doctor'" in err and "Did you mean 'doctor'" in err
+
+    def fake_build2(show_all=True):
+        parser = real_build(show_all=show_all)
+
+        def raiser2(argv=None):
+            cli._PARSER_ERROR_HANDLED = True
+            cli._PARSER_CORRECTION = ("help", [])
+            cli._PARSER_JOKE = "correction-joke"
+            raise SystemExit(2)
+
+        parser.parse_args = raiser2  # type: ignore[method-assign]
+        return parser
+
+    monkeypatch.setattr(cli, "build_parser", fake_build2)
+    monkeypatch.setattr(cli, "_interactive", lambda: True)
+    monkeypatch.setenv("NOVIUM_TROLL", "1")
+
+    class EOFStdin:
+        def readline(self):
+            raise EOFError
+
+        def isatty(self):
+            return False
+
+    monkeypatch.setattr(cli.sys, "stdin", EOFStdin())
+    with pytest.raises(SystemExit):
+        cli.main(["doctor"])
+    assert "correction-joke" in capsys.readouterr().err
+
+
+def test_cli_main_registry_flag_skip_value(tmp_path, monkeypatch, capsys):
+    from nupm import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("NOVIUM_IN_DAEMON", raising=False)
+    assert cli.main(["--registry", "somewhere", "help"]) == 0
+    assert "add" in capsys.readouterr().out
+
+
 def _fake_winreg(*, path_value="C:\\existing", path_error=None, open_error=False):
     import contextlib as _ctx
 
