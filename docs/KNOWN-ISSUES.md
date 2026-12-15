@@ -2,7 +2,9 @@
 
 Everything known to be failing, partial, or not yet verified, collected for
 the 1.4.0b2 beta. Platform baseline: **Windows 11 fully tested; Ubuntu and
-macOS CI-tested (see below) but exercised less than Windows 11.**
+macOS CI-tested (see below) but exercised less than Windows 11.** macOS
+evidence: run `49489499025` green on all of 3.10–3.13 (unit + e2e + lint +
+mypy + coverage + lock + harden), 2026-12-15, via PR #8.
 
 ## Fixed in the known-issues pass
 
