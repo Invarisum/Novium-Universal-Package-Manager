@@ -1699,6 +1699,155 @@ def test_onboard_broadcast_and_refresh_path(monkeypatch, tmp_path):
     # prepended after ~/.local/bin.
     assert str(fake_home / ".local" / "bin") in _os.environ["PATH"].split(_os.pathsep)
 
+
+def test_cmd_bundle_list_overflow_and_unreadable(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    bdir = commands._bundle_dir(tmp_path)
+    bdir.mkdir(parents=True)
+    (bdir / "big.json").write_text(json.dumps(
+        {"name": "big", "packages": [f"pkg{i}" for i in range(7)]}),
+        encoding="utf-8")
+    (bdir / "broken.json").write_text("{not json", encoding="utf-8")
+    rc = commands.cmd_bundle(argparse.Namespace(
+        action="list", path=str(tmp_path), name="", specs=[], force=False))
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "... and 2 more" in out
+    assert "(unreadable)" in out
+
+
+def _fix_args(proj, **kw):
+    base = {"path": str(proj), "yes": True, "no_verify": False, "check": False,
+            "registry": "", "json": False, "offline": False, "dry_run": False,
+            "interactive": False, "missing_only": False, "to": "",
+            "target": "", "reinstall": False, "no_source": False, "jobs": 8,
+            "frozen": False, "require_signature": False, "publisher_key": "",
+            "from_file": ""}
+    base.update(kw)
+    return argparse.Namespace(**base)
+
+
+def _env_present(proj):
+    env_dir = proj / ".novium" / "env"
+    env_dir.mkdir(parents=True, exist_ok=True)
+    (env_dir / "env.json").write_text("{}", encoding="utf-8")
+
+
+def test_cmd_fix_empty_lockfile_and_env_failure(tmp_path, monkeypatch, capsys):
+    from nupm.lockfile import Lockfile
+
+    monkeypatch.chdir(tmp_path)
+    _manifest(tmp_path)
+    _env_present(tmp_path)
+    Lockfile().save(tmp_path)  # empty lockfile -> drift branch
+    with mock.patch.object(commands, "execute_install", return_value=0):
+        rc = commands.cmd_fix(_fix_args(tmp_path))
+    assert rc == 0
+    assert "lockfile refreshed" in capsys.readouterr().out
+
+    # Missing env + materialize failure -> rc 1 with failure line.
+    import shutil as _shutil
+    _shutil.rmtree(tmp_path / ".novium" / "env")
+    with mock.patch.object(commands, "_materialize_environment",
+                           side_effect=RuntimeError("no env"), create=True):
+        rc = commands.cmd_fix(_fix_args(tmp_path))
+    assert rc == 1
+    assert "environment creation failed" in capsys.readouterr().err
+
+
+def test_cmd_fix_profile_package_present_ishealthy(tmp_path, monkeypatch, capsys):
+    from nupm.lockfile import LockEntry, Lockfile
+    from nupm.manifest import SemVer
+
+    monkeypatch.chdir(tmp_path)
+    _manifest(tmp_path)
+    _env_present(tmp_path)
+    m = __import__("nupm.manifest", fromlist=["NoviumManifest"]).NoviumManifest.load(tmp_path)
+    m.profile_dependencies["curl"] = "dev"
+    m.save(tmp_path)
+    lock = Lockfile()
+    lock.packages["lang:curl"] = LockEntry(
+        name="curl", version=SemVer(1, 0, 0), kind="lang", source="",
+        checksum="a" * 64)
+    lock.save(tmp_path)
+    from nupm.smart import stamp_lockfile
+    stamp_lockfile(tmp_path)
+    rc = commands.cmd_fix(_fix_args(tmp_path))
+    assert rc == 0
+    assert "no issues found" in capsys.readouterr().out
+
+
+def test_cmd_fix_stale_cache_clear_failure(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    _manifest(tmp_path)
+    _env_present(tmp_path)
+    cache_dir = tmp_path / ".novium" / "resolution-cache"
+    cache_dir.mkdir(parents=True)
+    (cache_dir / "x.bin").write_bytes(b"x")
+    with mock.patch.object(commands.shutil, "rmtree",
+                            side_effect=OSError("cannot clear")):
+        rc = commands.cmd_fix(_fix_args(tmp_path))
+    assert rc == 1
+    assert "cache clear failed" in capsys.readouterr().err
+
+
+def test_cmd_rollback_confirm_declined(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    snap_dir = tmp_path / ".novium"
+    snap_dir.mkdir(parents=True)
+    (snap_dir / "lockfile.prev.json").write_text("{}", encoding="utf-8")
+    fake_stdin = SimpleNamespace(isatty=lambda: True)
+    monkeypatch.setattr(commands.sys, "stdin", fake_stdin)
+    with mock.patch("nupm.ux.confirm", return_value=False):
+        rc = commands.cmd_rollback(argparse.Namespace(
+            path=str(tmp_path), yes=False, registry="", dry_run=False,
+            offline=False, frozen=False, no_source=False, jobs=8,
+            require_signature=False, publisher_key="", json=False,
+            interactive=False, missing_only=False, to="", target="",
+            reinstall=False, from_file=""))
+    assert rc == 1
+    assert "aborted" in capsys.readouterr().out
+
+
+def test_pin_requirement_paths(tmp_path, monkeypatch):
+    from nupm.lockfile import LockEntry, Lockfile
+    from nupm.manifest import SemVer
+
+    # Already-exact requirements pass through untouched.
+    assert commands._pin_requirement("curl", ">=1.0", "", tmp_path) == ">=1.0"
+    assert commands._pin_requirement("curl", "*", "", tmp_path) == "*"
+
+    lock = Lockfile()
+    lock.packages["lang:curl"] = LockEntry(
+        name="curl", version=SemVer(1, 5, 0), kind="lang", source="",
+        checksum="a" * 64)
+    lock.save(tmp_path)
+    assert commands._pin_requirement("curl", "^8", "", tmp_path) == "1.5.0"
+
+    # Lock load blowing up falls through to the registry lookup, which
+    # skips unparseable versions and returns the max parseable one.
+    class FakeRegistry:
+        def __init__(self, url=""):
+            pass
+
+        def get_package_versions(self, name):
+            return ["1.2.0", "bogus-ver", "1.10.0"]
+
+    with mock.patch.object(Lockfile, "load",
+                           side_effect=RuntimeError("lock boom")), \
+            mock.patch("nupm.registry.PackageRegistry", FakeRegistry):
+        assert commands._pin_requirement("curl", "^8", "http://x", tmp_path) == "1.10.0"
+
+    class BoomRegistry:
+        def __init__(self, url=""):
+            pass
+
+        def get_package_versions(self, name):
+            raise RuntimeError("registry down")
+
+    with mock.patch("nupm.registry.PackageRegistry", BoomRegistry):
+        assert commands._pin_requirement("wget", "^8", "http://x", tmp_path) == "^8"
+
     # Windows refresh merges registry PATH parts not already present.
     monkeypatch.setattr(onboard.sys, "platform", "win32")
     monkeypatch.setattr(onboard, "is_admin", lambda: False)
