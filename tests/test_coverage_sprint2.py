@@ -1482,15 +1482,20 @@ def test_onboard_broadcast_and_refresh_path(monkeypatch, tmp_path):
                         SimpleNamespace(user32=SimpleNamespace()), raising=False)
     onboard._broadcast_setting_change()  # SendMessageTimeoutW missing -> swallowed
 
-    # POSIX refresh prepends ~/.local/bin when present.
+    # POSIX refresh prepends ~/.local/bin when present. Drive Path.home()
+    # through the environment (HOME on POSIX, USERPROFILE on Windows)
+    # instead of patching Path.home, which PosixPath bypasses.
     fake_home = tmp_path / "home"
     (fake_home / ".local" / "bin").mkdir(parents=True)
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("USERPROFILE", str(fake_home))
     monkeypatch.setattr(onboard.sys, "platform", "linux")
     monkeypatch.setenv("PATH", "/usr/bin")
     onboard.refresh_path()
     import os as _os
-    assert _os.environ["PATH"].startswith(str(fake_home / ".local" / "bin"))
+    # Membership, not prefix: on POSIX /usr/local/bin also exists and is
+    # prepended after ~/.local/bin.
+    assert str(fake_home / ".local" / "bin") in _os.environ["PATH"].split(_os.pathsep)
 
     # Windows refresh merges registry PATH parts not already present.
     monkeypatch.setattr(onboard.sys, "platform", "win32")
