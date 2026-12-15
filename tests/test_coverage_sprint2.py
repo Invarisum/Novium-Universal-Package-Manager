@@ -1643,6 +1643,101 @@ def test_engine_install_python_fallback_and_no_exe(tmp_path, monkeypatch, capsys
         engine.install("uv", "0.5.0")
 
 
+def test_cmd_fetch_checksum_then_dest_manifest(tmp_path, monkeypatch, capsys):
+    checksum = "ab" * 32
+    manifest = tmp_path / "urls.txt"
+    manifest.write_text(f"https://x/tool.zip {checksum} sub/tool.bin\n",
+                        encoding="utf-8")
+    out_dir = tmp_path / "out"
+    seen = {}
+
+    def fake_download(url, dest, **kw):
+        seen["dest"] = dest
+        seen["expected_hash"] = kw.get("expected_hash")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"data")
+        return SimpleNamespace(size=4, resumed_from=0, algorithm="sha256",
+                               digest="ab" * 32, path=dest)
+
+    monkeypatch.setattr("nupm.downloader.download", fake_download)
+    rc = commands.cmd_fetch(argparse.Namespace(
+        urls=[], from_file=str(manifest), stdout=False, background=False,
+        algo="sha256", sha256="", checksum="", out=str(out_dir), timeout=30,
+        max_bytes=0, no_resume=False, json=False, jobs=1))
+    assert rc == 0
+    assert seen["dest"] == out_dir / "sub" / "tool.bin"
+    assert seen["expected_hash"] == checksum
+
+
+def test_cmd_harden_quiet_branch(monkeypatch, capsys):
+    rep = SimpleNamespace(failed=False)
+    with mock.patch("nupm.harden.harden_project", return_value=rep), \
+            mock.patch("nupm.harden.render_report", return_value="REPORT"), \
+            mock.patch("nupm.ux.flag", lambda name: name == "quiet"):
+        rc = commands.cmd_harden(argparse.Namespace(
+            path=".", registry="", no_workspace=False))
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "REPORT" in out and "All checks look good" not in out
+
+
+def test_cmd_lock_create_dispatch(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("NOVIUM_REGISTRY", raising=False)
+    rc = commands.cmd_lock(argparse.Namespace(
+        action="create", path=str(tmp_path), registry_url=""))
+    assert rc == 1
+    assert "registry-url is required" in capsys.readouterr().err
+
+
+def test_resolve_workspace_member_oserror_branches(tmp_path, monkeypatch):
+    real_resolve = Path.resolve
+
+    def flaky_resolve(self, *a, **k):
+        if self.name == "somepath":
+            raise OSError("cannot resolve")
+        return real_resolve(self, *a, **k)
+
+    monkeypatch.setattr(Path, "resolve", flaky_resolve)
+    assert commands._resolve_workspace_member("somepath") is None
+
+    class FakePath:
+        name = "app"
+
+        def resolve(self, *a, **k):
+            raise OSError("member path unresolvable")
+
+    fake_ws = SimpleNamespace(members={
+        "app": SimpleNamespace(key="app", path=FakePath())})
+    monkeypatch.setattr("nupm.workspace.WorkspaceManager",
+                        lambda *a, **k: fake_ws)
+    target = str(tmp_path / "app")
+    assert commands._resolve_workspace_member(target) is None
+
+
+def test_cmd_toolchain_detect_not_found_listing(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    with mock.patch("nupm.software.detect_tools",
+                    return_value={"git": {"version": "2.0", "kind": "tool",
+                                          "path": "/usr/bin/git"}}):
+        rc = commands.cmd_toolchain(argparse.Namespace(
+            action="detect", tool="", extra=[], path=".", json=False))
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "git" in out and "Not found:" in out
+
+
+def test_cmd_r_json_success_payload(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    with mock.patch("nupm.actions.do_run", return_value=0), \
+            mock.patch("nupm.selfupdate.maybe_self_update", lambda *a, **k: None):
+        rc = commands.cmd_r(argparse.Namespace(
+            software=None, json=True, extra=[], registry="",
+            no_sync=False, no_env=False))
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert payload["ok"] is True and payload["rc"] == 0
+
+
 def test_engine_load_manifest_non_dict(tmp_path, monkeypatch):
     from nupm import engine
 
