@@ -654,7 +654,13 @@ def elevate_and_run(argv: tuple[str, ...], *, label: str = "",
         # (Previously sys.executable was launched with argv quoted after it,
         # so an elevated `winget install ...` asked Python to open a file
         # named "winget".) Resolve bare names (winget, choco) to real paths.
-        exe = shutil.which(argv[0]) or argv[0]
+        try:
+            exe = shutil.which(argv[0]) or argv[0]
+        except Exception:
+            # shutil.which can itself fail in odd embeddings (e.g. a POSIX
+            # interpreter reporting win32); the bare name still resolves
+            # through ShellExecute's own search path.
+            exe = argv[0]
         params = subprocess.list2cmdline(list(argv[1:]))
         hwnd = ctypes.windll.user32.GetForegroundWindow()
         ret = ctypes.windll.shell32.ShellExecuteW(

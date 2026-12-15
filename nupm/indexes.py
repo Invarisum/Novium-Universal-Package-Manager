@@ -564,7 +564,9 @@ def _crate_target_matches(target: Any) -> bool:
         os_ok = True
     if not os_ok:
         return False
-    arch_tokens = ("aarch64", "arm64") if arch == "arm64" else (arch,) if arch else ()
+    if arch in ("", "unknown"):
+        return True  # arch undetectable: never filter on arch alone
+    arch_tokens = ("aarch64", "arm64") if arch == "arm64" else (arch,)
     if any(tok in text for tok in arch_tokens):
         return True
     return not any(tok in text for tok in _KNOWN_CRATE_ARCHES)
