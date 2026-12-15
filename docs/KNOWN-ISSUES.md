@@ -85,12 +85,15 @@ mypy + coverage + lock + harden), 2026-12-15, via PR #8.
   hosting/operations outside this repo; local/embedded registries plus
   upstream index translation (`nupm index`) remain available regardless.
 - **Native-hardware breadth:** macOS (`macos-latest`), Ubuntu (22.04 +
-  latest), and **Windows ARM64 (`windows-11-arm`, native execution)**
-  are CI-tested on hosted runners — the ARM64 job runs the full unit
-  suite natively (2333 passed, run `49498459480`, PR #9) in addition to
-  simulated-environment unit tests. What remains less exercised is
-  physical-device variance beyond hosted runners (pre-11 Windows,
-  non-WSL interactive shells, exotic distros).
+  latest), **Windows ARM64 (`windows-11-arm`, native)**, **Windows
+  Server 2022 (`windows-2022`, pre-11 generation)**, Fedora 44 ARM64
+  (QEMU, 25 passed), and Arch Linux ARM (QEMU, 25 passed) are all
+  executed. **Decision (2026-12-15): macOS under QEMU is not pursued** —
+  there is no legitimate downloadable macOS installer image for QEMU
+  (Apple restricts macOS virtualization to Apple hardware); native
+  `macos-latest` CI is the accepted macOS coverage. What remains less
+  exercised is physical-device variance beyond hosted runners/QEMU
+  (literal pre-11 client Windows hardware, non-WSL interactive shells).
 - **Interactive elevation:** real UAC/`sudo` prompts are inherently
   interactive and cannot run in CI; the paths are unit-tested with fake
   elevation APIs.
