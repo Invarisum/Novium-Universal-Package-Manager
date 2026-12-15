@@ -144,13 +144,19 @@ def _windows_tags(arch: str) -> set[str]:
 
 def _macos_tags(arch: str) -> set[str]:
     if arch == "arm64":
-        versioned: tuple[str, ...] = ("11_0", "12_0", "13_0", "14_0", "15_0")
+        versioned: tuple[str, ...] = ("11_0", "12_0", "13_0", "14_0", "15_0", "26_0")
     else:
-        versioned = ("10_9", "10_12", "10_15", "11_0", "12_0", "13_0", "14_0", "15_0")
+        versioned = ("10_9", "10_12", "10_15", "11_0", "12_0", "13_0", "14_0",
+                     "15_0", "26_0")
     tags = {f"macosx_{v}_{arch}" for v in versioned}
+    # Universal wheels (``macosx_11_0_universal2`` etc.) run on both Apple
+    # Silicon and Intel Macs; without these tags a universal2 wheel would
+    # never be selected on macOS even though it is the common case.
+    tags.update(f"macosx_{v}_universal2" for v in versioned)
     major, minor = macos_version()
     if major:
         tags.add(f"macosx_{major}_{minor}_{arch}")
+        tags.add(f"macosx_{major}_{minor}_universal2")
     return tags
 
 

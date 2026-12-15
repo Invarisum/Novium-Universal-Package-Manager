@@ -51,13 +51,23 @@ def test_cmd_devtools_uses_component_installer():
 
 def test_rust_target_platforms(monkeypatch):
     monkeypatch.setattr(components.sys, "platform", "darwin")
+    monkeypatch.setattr(components.platform, "machine", lambda: "arm64")
     assert components._rust_target() == "aarch64-apple-darwin"
+    monkeypatch.setattr(components.platform, "machine", lambda: "x86_64")
+    assert components._rust_target() == "x86_64-apple-darwin"
     monkeypatch.setattr(components.sys, "platform", "linux")
     assert components._rust_target() == "x86_64-unknown-linux-gnu"
+    monkeypatch.setattr(components.platform, "machine", lambda: "aarch64")
+    assert components._rust_target() == "aarch64-unknown-linux-gnu"
     monkeypatch.setattr(components.sys, "platform", "win32")
+    monkeypatch.delenv("PROCESSOR_ARCHITEW6432", raising=False)
     monkeypatch.setenv("PROCESSOR_ARCHITECTURE", "AMD64")
     assert components._rust_target() == "x86_64-pc-windows-msvc"
     monkeypatch.setenv("PROCESSOR_ARCHITECTURE", "ARM64")
+    assert components._rust_target() == "aarch64-pc-windows-msvc"
+    # Emulated x86 Python on ARM64 Windows: native arch wins via W6432.
+    monkeypatch.setenv("PROCESSOR_ARCHITECTURE", "x86")
+    monkeypatch.setenv("PROCESSOR_ARCHITEW6432", "ARM64")
     assert components._rust_target() == "aarch64-pc-windows-msvc"
 
 
@@ -93,6 +103,12 @@ def test_llama_release_env_override(monkeypatch):
 def test_llama_release_from_api(monkeypatch):
     monkeypatch.delenv("NOVIUM_LLAMA_URL", raising=False)
     monkeypatch.setattr(components.sys, "platform", "win32")
+    # Simulate an x86_64 Windows host regardless of where the test runs:
+    # without these, _machine_arch falls back to the host's real arch
+    # (arm64 on macOS runners) and picks ARM assets.
+    monkeypatch.delenv("PROCESSOR_ARCHITEW6432", raising=False)
+    monkeypatch.setenv("PROCESSOR_ARCHITECTURE", "AMD64")
+    monkeypatch.setattr(components.platform, "machine", lambda: "AMD64")
     payload = _llama_payload([
         {"name": "llama-b7777-bin-win-cpu-x64.zip",
          "browser_download_url": "https://example.test/win.zip"},

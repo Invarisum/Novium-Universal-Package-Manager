@@ -29,16 +29,32 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
       run: |
         set -euo pipefail
-        if [ -n "${NUPM_VERSION}" ]; then
-          URL="https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/${NUPM_VERSION}/install.sh"
-        else
-          URL="https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.sh"
+        REPO="Invarisum/Novium-Universal-Package-Manager"
+        # No bash arrays: macOS runners ship bash 3.2, where expanding an
+        # empty array under `set -u` is fatal.
+        api_get() {
+          if [ -n "${GH_TOKEN}" ]; then
+            curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" "$@"
+          else
+            curl -fsSL "$@"
+          fi
+        }
+        TAG="${NUPM_VERSION}"
+        if [ -z "${TAG}" ]; then
+          # /releases/latest has no target while only prereleases exist, and
+          # would silently pick an old stable during a prerelease train.
+          # Resolve the newest release overall (list is newest-first),
+          # exactly like install.sh/install.ps1 do.
+          TAG=$(api_get "https://api.github.com/repos/${REPO}/releases?per_page=1" 2>/dev/null \
+                | grep -o '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4) || TAG=""
         fi
-        if [ -n "${GH_TOKEN}" ]; then
-          curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" "$URL" -o nupm-install.sh
+        if [ -n "${TAG}" ]; then
+          URL="https://github.com/${REPO}/releases/download/${TAG}/install.sh"
         else
-          curl -fsSL "$URL" -o nupm-install.sh
+          URL="https://github.com/${REPO}/releases/latest/download/install.sh"
         fi
+        echo "nupm: installing ${TAG:-latest} from ${URL}"
+        api_get "${URL}" -o nupm-install.sh
         bash nupm-install.sh
         echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
 

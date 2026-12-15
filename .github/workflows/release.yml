@@ -221,8 +221,33 @@ jobs:
           path: dist/unix/*
           if-no-files-found: error
 
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      # The tarball is platform-tagged by its build host (darwin-<arch>);
+      # building this on Ubuntu produced a Linux tarball that macOS users
+      # were told was theirs. The builder is stdlib-only and host-portable.
+      - name: Build macOS runtime tarball
+        run: |
+          python3 scripts/build_linux_packages.py
+          ls -la dist/unix
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-artifacts
+          path: dist/unix/*darwin*.tar.gz
+          if-no-files-found: error
+
   release:
-    needs: [windows, assets, unix]
+    needs: [windows, assets, unix, macos]
     runs-on: windows-latest
     timeout-minutes: 10
     permissions:
@@ -291,6 +316,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: unix-artifacts
+          path: dist/unix
+
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-artifacts
           path: dist/unix
 
       - name: Download source bundle and install scripts

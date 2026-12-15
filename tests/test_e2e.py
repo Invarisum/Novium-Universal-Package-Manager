@@ -40,6 +40,28 @@ def _run(argv, cwd: Path) -> tuple[int, str]:
     return rc, buf.getvalue()
 
 
+def _run_split(argv, cwd: Path) -> tuple[int, str, str]:
+    """Like _run but capture stdout and stderr separately.
+
+    The `--json` contract is that *stdout* is a single JSON document;
+    diagnostics may still go to stderr. Merging the streams (as _run does)
+    makes json.loads fragile against any stray log/warning line.
+    """
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    try:
+        old = os.getcwd()
+    except OSError:
+        old = tempfile.gettempdir()
+    os.chdir(cwd)
+    try:
+        with contextlib.redirect_stdout(out_buf), \
+                contextlib.redirect_stderr(err_buf):
+            rc = main(argv)
+    finally:
+        os.chdir(old)
+    return rc, out_buf.getvalue(), err_buf.getvalue()
+
+
 class _RegistryHandler(BaseHTTPRequestHandler):
     """Serves a static registry.json and package archives over HTTP."""
 
@@ -345,10 +367,10 @@ class TestE2ECIGate(unittest.TestCase):
         # CI gate with --no-workspace since this is a standalone project,
         # not part of the full Novium stack (which expects workspace.json,
         # C ABI headers, etc.)
-        rc, out = _run(["ci", "--json", "--no-workspace"], self.proj)
-        self.assertEqual(rc, 0, out)
+        rc, out, err = _run_split(["ci", "--json", "--no-workspace"], self.proj)
+        self.assertEqual(rc, 0, out + err)
         data = json.loads(out)
-        self.assertTrue(data["ok"], out)
+        self.assertTrue(data["ok"], out + err)
 
 
 if __name__ == "__main__":

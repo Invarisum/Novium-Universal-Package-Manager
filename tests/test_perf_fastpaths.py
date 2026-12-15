@@ -207,7 +207,13 @@ class TestHeartbeat:
         stream = io.StringIO()
         live = progress.LiveProgress("slow", 1, interval=0.01, stream=stream)
         with live:
-            time.sleep(0.07)
+            # Poll with a generous deadline instead of one fixed sleep: on
+            # loaded CI runners the heartbeat thread may not get scheduled
+            # within a few hundredths of a second of wall time.
+            deadline = time.monotonic() + 2.0
+            while progress.joke_at(1) not in stream.getvalue() \
+                    and time.monotonic() < deadline:
+                time.sleep(0.01)
         text = stream.getvalue()
         assert text.count(progress.joke_at(0)) >= 1
         assert progress.joke_at(1) in text

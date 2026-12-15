@@ -1,0 +1,60 @@
+name: Pages (static registry)
+
+# Publishes registry/registry.json + package archives to GitHub Pages so the
+# bundled registry is consumable over HTTPS with no server to run:
+#   nupm --registry https://invarisum.github.io/Novium-Universal-Package-Manager/registry.json search
+# One-time repo setup: Settings -> Pages -> Build and deployment ->
+# Source: GitHub Actions (the configure step below requests this too).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "registry/**"
+      - "scripts/publish_pages_registry.py"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Build static registry site
+        run: python scripts/publish_pages_registry.py --out site
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

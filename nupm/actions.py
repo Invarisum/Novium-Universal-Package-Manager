@@ -68,13 +68,41 @@ def do_build(project_dir: Path, profile: str = "release", registry_url: str = ""
     print(f"nupm b: FAILED [{res.system}] rc={res.returncode}", file=sys.stderr)
     return res.returncode or 1
 
-def _python_entry(project_dir: Path, extra: list[str]):
+def _python_entry(project_dir: Path, extra: list[str]) -> list[str] | None:
+    """Resolve a runnable Python entry point inside ``project_dir``.
+
+    Preference order: a manifest-declared ``entry``/``main``/``module`` file,
+    conventional script names, a file named after the project (``<name>.py``
+    with ``-``/``_`` variants, e.g. ``novium_upm`` -> ``novium-upm.py``), then
+    a package directory named after the project with a ``__main__.py``.
+    Returns ``None`` when nothing runnable exists — callers must report that
+    instead of inventing ``python -m <manifest-name>``, which fails with a
+    confusing "No module named ..." (or "unknown command") for manifests
+    whose name is not an importable module in the checkout.
+    """
     from .smart import _load_manifest_dict
     m = _load_manifest_dict(project_dir)
-    for key in ("app.py", "main.py", "cli.py", "server.py"):
+    for key in ("entry", "main", "module"):
+        declared = m.get(key)
+        if isinstance(declared, str) and declared.strip():
+            cand = declared.strip()
+            if (project_dir / cand).is_file():
+                return [sys.executable, cand, *extra]
+    for key in ("app.py", "main.py", "cli.py", "server.py", "__main__.py"):
         if (project_dir / key).is_file():
             return [sys.executable, key, *extra]
-    return [sys.executable, "-m", m.get("name", "app"), *extra]
+    name = str(m.get("name", "") or "")
+    variants: list[str] = []
+    for cand in (name, name.replace("_", "-"), name.replace("-", "_")):
+        if cand and cand not in variants:
+            variants.append(cand)
+    for cand in variants:
+        if (project_dir / f"{cand}.py").is_file():
+            return [sys.executable, f"{cand}.py", *extra]
+    for cand in variants:
+        if (project_dir / cand / "__main__.py").is_file():
+            return [sys.executable, "-m", cand, *extra]
+    return None
 
 def do_run(project_dir: Path, extra_args: list[str] | None = None,
            registry_url: str = "", no_sync: bool = False, use_env: bool = True) -> int:
@@ -102,6 +130,12 @@ def do_run(project_dir: Path, extra_args: list[str] | None = None,
     try:
         if system == "python":
             cmd = _python_entry(project_dir, extra_args)
+            if cmd is None:
+                print("nupm r: no runnable Python entry point found (looked for a "
+                      "declared entry/main/module, app.py/main.py/cli.py/server.py, "
+                      "<project-name>.py, or a package __main__.py) - add one or set "
+                      "ecosystem.nupm.run in novium.json", file=sys.stderr)
+                return 1
             print(f"$ {' '.join(cmd)}")
             return subprocess.run(cmd, cwd=project_dir, env=child_env).returncode
         if system == "go":

@@ -177,8 +177,8 @@ _TROLL_JOKES: list[str] = [
     "'I am a programmer.' 'Oh cool, what language?' 'HTML.'",
     "If it is written in Python, it is probably machine learning; if it is written in PowerPoint, it is probably AI.",
     "rd /s /q C:\\Windows\\System32\nplease do not install me plssssssssssssssssssssssssssss.. im begiing you.\n'-novium: if you delete it, its ur problem not mine'",
-    "mogur==Molor Davaa"
-    "mogur== someone who is really smart, stupid and mogging at the same time"
+    "mogur==Molor Davaa",
+    "mogur== someone who is really smart, stupid and mogging at the same time",
 ]
 
 

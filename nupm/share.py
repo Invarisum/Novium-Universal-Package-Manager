@@ -22,6 +22,8 @@ import hashlib
 import hmac
 import json
 import os
+import re
+import socket
 import tempfile
 import threading
 import urllib.parse
@@ -330,6 +332,124 @@ class _ShareHandler(BaseHTTPRequestHandler):
         self._send_json(200, {"ok": True, "name": name, "size": length})
 
 
+# ---------------------------------------------------------------------------
+# UPnP IGD port mapping (best-effort NAT traversal for home routers)
+# ---------------------------------------------------------------------------
+
+_SSDP_ADDR = ("239.255.255.250", 1900)
+_SSDP_REQUEST = (
+    "M-SEARCH * HTTP/1.1\r\n"
+    "HOST: 239.255.255.250:1900\r\n"
+    'MAN: "ssdp:discover"\r\n'
+    'MX: 2\r\n'
+    "ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n"
+    "\r\n"
+).encode("ascii")
+
+
+def _local_ip_for(peer_host: str) -> str:
+    """This host's LAN address on the route to ``peer_host`` (no packets sent
+    beyond a UDP connect, which transmits nothing)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect((peer_host, 9))
+            return sock.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+
+
+def upnp_discover_gateway(timeout: float = 2.0) -> str:
+    """Return the IGD service URL via SSDP discovery, or ``""`` when absent."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(timeout)
+            sock.sendto(_SSDP_REQUEST, _SSDP_ADDR)
+            data, _addr = sock.recvfrom(65535)
+    except OSError:
+        return ""
+    match = re.search(r"(?im)^Location:\s*(\S+)", data.decode("utf-8", "replace"))
+    return match.group(1).strip() if match else ""
+
+
+def _soap_call(service_url: str, action: str, body: str, timeout: float) -> str:
+    envelope = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+        's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+        f"<s:Body><u:{action} "
+        'xmlns:u="urn:schemas-upnp-org:service:WANIPConnection:1">'
+        f"{body}</u:{action}></s:Body></s:Envelope>"
+    )
+    request = urllib.request.Request(
+        service_url, data=envelope.encode("utf-8"), method="POST",
+        headers={"Content-Type": 'text/xml; charset="utf-8"',
+                 "SOAPAction": f'"urn:schemas-upnp-org:service:WANIPConnection:1#{action}"'})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read().decode("utf-8", "replace")
+
+
+def _xml_field(xml: str, tag: str) -> str:
+    match = re.search(rf"<{tag}>([^<]*)</{tag}>", xml)
+    return match.group(1).strip() if match else ""
+
+
+def upnp_external_ip(service_url: str, *, timeout: float = 3.0) -> str:
+    """Router's public IPv4 via ``GetExternalIPAddress`` (``""`` on failure)."""
+    try:
+        return _xml_field(_soap_call(service_url, "GetExternalIPAddress", "", timeout),
+                          "NewExternalIPAddress")
+    except Exception:
+        return ""
+
+
+def upnp_add_mapping(service_url: str, port: int, *, protocol: str = "TCP",
+                     lease: int = 3600, timeout: float = 3.0,
+                     internal_ip: str = "") -> bool:
+    gateway_host = urllib.parse.urlparse(service_url).hostname or "127.0.0.1"
+    local_ip = internal_ip or _local_ip_for(gateway_host)
+    body = (f"<NewRemoteHost></NewRemoteHost><NewExternalPort>{int(port)}</NewExternalPort>"
+            f"<NewProtocol>{protocol}</NewProtocol><NewInternalPort>{int(port)}</NewInternalPort>"
+            f"<NewInternalClient>{local_ip}</NewInternalClient>"
+            f"<NewEnabled>1</NewEnabled><NewPortMappingDescription>nupm</NewPortMappingDescription>"
+            f"<NewLeaseDuration>{int(lease)}</NewLeaseDuration>")
+    try:
+        _soap_call(service_url, "AddPortMapping", body, timeout)
+    except Exception:
+        return False
+    return True
+
+
+def upnp_remove_mapping(service_url: str, port: int, *, protocol: str = "TCP",
+                        timeout: float = 3.0) -> bool:
+    body = (f"<NewRemoteHost></NewRemoteHost><NewExternalPort>{int(port)}</NewExternalPort>"
+            f"<NewProtocol>{protocol}</NewProtocol>")
+    try:
+        _soap_call(service_url, "DeletePortMapping", body, timeout)
+    except Exception:
+        return False
+    return True
+
+
+def upnp_map_port(port: int, *, timeout: float = 3.0, service_url: str = "") -> dict:
+    """Discover the gateway and map ``port`` to it. Never raises.
+
+    Returns ``{"ok": bool, "external_ip": str, "port": int, "error": str,
+    "service_url": str}``. On routers without UPnP (or with UPnP disabled)
+    ``ok`` is False and the caller should tell the user to port-forward
+    manually or stay on the LAN / a tunnel.
+    """
+    url = service_url or upnp_discover_gateway(timeout=timeout)
+    if not url:
+        return {"ok": False, "external_ip": "", "port": int(port),
+                "error": "no UPnP Internet gateway found on this network",
+                "service_url": ""}
+    if not upnp_add_mapping(url, int(port), timeout=timeout):
+        return {"ok": False, "external_ip": "", "port": int(port),
+                "error": "router refused the UPnP port mapping", "service_url": url}
+    return {"ok": True, "external_ip": upnp_external_ip(url, timeout=timeout),
+            "port": int(port), "error": "", "service_url": url}
+
+
 def _make_server(
     root: Path | str,
     *,
@@ -361,12 +481,15 @@ def start_server(
     token: str = "",
     allow_upload: bool = False,
     max_upload_bytes: int = DEFAULT_MAX_UPLOAD_BYTES,
+    upnp: bool = False,
 ) -> None:
     """Serve ``root`` over HTTP on ``host:port`` until interrupted.
 
     Only regular files directly under ``root`` are exposed. Pass ``token`` to
     require ``X-Nupm-Token`` on every request and ``allow_upload=True`` to
-    enable ``POST /upload``.
+    enable ``POST /upload``. With ``upnp=True`` a best-effort UPnP port
+    mapping is created so peers outside the LAN can reach the server
+    (routers without UPnP simply fall back to LAN-only serving).
     """
     server = _make_server(
         root, host=host, port=port, token=token,
@@ -378,11 +501,26 @@ def start_server(
         f"(upload={'on' if allow_upload else 'off'}, auth={'on' if token else 'off'})",
         flush=True,
     )
+    mapping: dict | None = None
+    if upnp:
+        mapping = upnp_map_port(server.server_port)
+        if mapping["ok"]:
+            where = mapping["external_ip"] or "<router public IP>"
+            print(f"nupm share: UPnP mapping active - reachable at "
+                  f"http://{where}:{server.server_port} (lease 1h)", flush=True)
+        else:
+            print(f"nupm share: UPnP unavailable ({mapping['error']}); "
+                  f"LAN-only unless you port-forward {server.server_port}",
+                  flush=True)
+            mapping = None
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        if mapping is not None:
+            upnp_remove_mapping(str(mapping.get("service_url", "")),
+                                server.server_port)
         server.shutdown()
         server.server_close()
 
@@ -531,4 +669,9 @@ __all__ = [
     "pull_file",
     "push_file",
     "start_server",
+    "upnp_add_mapping",
+    "upnp_discover_gateway",
+    "upnp_external_ip",
+    "upnp_map_port",
+    "upnp_remove_mapping",
 ]

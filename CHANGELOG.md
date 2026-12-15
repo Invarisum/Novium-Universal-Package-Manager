@@ -16,6 +16,17 @@ All notable changes to the Novium Universal Package Manager are documented here.
 - Docs: beta warning, platform support matrix (Windows 11 fully tested,
   Ubuntu tested-not-complete, macOS unsupported/in-progress), telemetry
   statement (none), known-issues list.
+- Known-issues pass (see `docs/KNOWN-ISSUES.md`): `nupm r` entry-point
+  resolution (no more invented `python -m <manifest-name>`), macOS CI +
+  darwin release tarball + universal2 wheel tags, ARM64 arch fixes
+  (engine/components/installers), Ubuntu 22.04 CI leg + urllib fallback in
+  `install.sh`, hardened winget Python install in `install.ps1`, Windows
+  elevation launching the real target command, newest-release resolution
+  in installers/`setup-nupm` (no `/latest` dependency), offline-capable
+  `nupm dev-tools` (`--offline`, cache reuse), UPnP `--upnp` for
+  `serve`/`share`, hardened `nupm index` translators, daemon idle-exit +
+  stale `_MEI` sweep, VERSIONINFO embedded in Windows EXEs, and targeted
+  coverage suites for `cli`/`daemon`/`troll`.
 
 ### Python cleanup and py fallback
 

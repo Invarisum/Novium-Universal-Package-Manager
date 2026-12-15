@@ -642,7 +642,13 @@ def test_do_build_summary_exception_is_swallowed(tmp_path, monkeypatch):
 
 def test_python_entry_variants(tmp_path):
     _write_manifest(tmp_path, name="declared_name")
-    assert actions._python_entry(tmp_path, [])[-3:] == [sys.executable, "-m", "declared_name"]
+    # No runnable file/package exists: must not invent `python -m declared_name`.
+    assert actions._python_entry(tmp_path, []) is None
+
+    pkg = tmp_path / "declared_name"
+    pkg.mkdir()
+    (pkg / "__main__.py").write_text("", encoding="utf-8")
+    assert actions._python_entry(tmp_path, []) == [sys.executable, "-m", "declared_name"]
 
     (tmp_path / "app.py").write_text("", encoding="utf-8")
     assert actions._python_entry(tmp_path, ["x"]) == [sys.executable, "app.py", "x"]
@@ -650,6 +656,12 @@ def test_python_entry_variants(tmp_path):
 
     (tmp_path / "cli.py").write_text("", encoding="utf-8")
     assert actions._python_entry(tmp_path, []) == [sys.executable, "cli.py"]
+    (tmp_path / "cli.py").unlink()
+
+    # Manifest name with '_' resolves the hyphenated entry script on disk
+    # (the repo's own novium_upm -> novium-upm.py case).
+    (tmp_path / "declared-name.py").write_text("", encoding="utf-8")
+    assert actions._python_entry(tmp_path, []) == [sys.executable, "declared-name.py", ]
 
 
 def test_do_run_sync_failure(tmp_path, capsys, monkeypatch):
@@ -732,6 +744,7 @@ def test_do_run_system_dispatch(tmp_path, monkeypatch):
     monkeypatch.setattr(actions.subprocess, "run", fake_run)
 
     _write_manifest(tmp_path, build={"system": "python"})
+    (tmp_path / "app.py").write_text("", encoding="utf-8")
     assert actions.do_run(tmp_path, extra_args=["x"], no_sync=True) == 0
     assert runs[-1][0][0] == sys.executable
     assert runs[-1][0][-1] == "x"
@@ -750,6 +763,7 @@ def test_do_run_system_dispatch(tmp_path, monkeypatch):
 
 def test_do_run_subprocess_exception(tmp_path, capsys, monkeypatch):
     _write_manifest(tmp_path, build={"system": "python"})
+    (tmp_path / "app.py").write_text("", encoding="utf-8")
 
     def boom(*a, **k):
         raise OSError("cannot start")

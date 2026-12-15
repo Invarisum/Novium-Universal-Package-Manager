@@ -121,8 +121,11 @@ class Nupm < Formula
 
   def install
     libexec.install Dir["*"]
-    %w[nupm novium novium-upm].each do |name|
-      (bin / name).write_env_script(libexec / "#{name}.py", :PYTHONPATH => libexec)
+    # Map each command to its real entry script (nupm -> novium-upm.py);
+    # assuming "<command>.py" would point novium-upm at a missing file.
+    {"nupm" => "novium-upm.py", "novium" => "novium.py",
+     "novium-upm" => "novium-upm.py"}.each do |name, script|
+      (bin / name).write_env_script(libexec / script, :PYTHONPATH => libexec)
     end
   end
 
