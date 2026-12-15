@@ -24,7 +24,7 @@ if errorlevel 1 (
 
 :: Run the PowerShell installer from GitHub releases
 echo Downloading and running NUPM installer from GitHub...
-powershell -ExecutionPolicy Bypass -NoProfile -Command "iwr -useb 'https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b2/install.ps1' | iex"
+powershell -ExecutionPolicy Bypass -NoProfile -Command "iwr -useb 'https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b3/install.ps1' | iex"
 
 if errorlevel 1 (
     echo.

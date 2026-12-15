@@ -18,7 +18,7 @@ NUPM for Windows without spending money on code-signing certificates.
 **One-liner (recommended)** — paste into PowerShell:
 
 ```powershell
-iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b2/install.ps1 | iex
+iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b3/install.ps1 | iex
 ```
 
 This downloads the lean source bundle, provisions a private Python only if
@@ -44,12 +44,15 @@ The self-contained setup EXE is unsigned, so SmartScreen will usually warn:
 
 There's no way to eliminate this warning without a paid EV code-signing
 certificate. The one-liner above avoids the EXE entirely.
+(**Decision, 2026-12-15:** accept the warning for the beta; signing can be
+enabled later by setting the `NOVIUM_CODESIGN_PFX`/`NOVIUM_CODESIGN_PASSWORD`
+secrets — the release workflow then signs automatically.)
 
 Other methods, in order of preference:
 
 | Method | Command / Action |
 |--------|-----------------|
-| **One-liner (best)** | `iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b2/install.ps1 \| iex` |
+| **One-liner (best)** | `iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b3/install.ps1 \| iex` |
 | **Run downloaded .ps1** | Right-click `install.ps1` → **Run with PowerShell** |
 | **PowerShell terminal** | `powershell -ExecutionPolicy Bypass -File install.ps1` |
 | **Double-click EXE (advanced)** | Download `nupm-setup.exe` and double-click it (SmartScreen steps above) |
@@ -266,6 +269,7 @@ script installers, and the EXE as an optional convenience download.**
 - [ ] `nupm-setup.exe` attached (optional, signed if possible)
 - [ ] `SHA256SUMS` attached
 - [ ] `install.ps1` and `install.sh` committed to `scripts/`
-- [ ] `version.rc` embedded in PyInstaller build
+- [x] `VERSIONINFO` embedded in every PyInstaller build (generated per-exe
+      by `scripts/build_windows_installer.py` in PyInstaller's text format)
 - [ ] Installer writes to `%LOCALAPPDATA%\Novium`, not `%TEMP%`
 - [ ] Users instructed to click "More info → Run anyway" if blocked

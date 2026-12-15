@@ -5,14 +5,14 @@
 [![CI](https://github.com/Invarisum/Novium-Universal-Package-Manager/actions/workflows/ci.yml/badge.svg)](https://github.com/Invarisum/Novium-Universal-Package-Manager/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](pyproject.toml)
-[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux-lightgrey.svg)](#platform-privacy--license)
+[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#platform-privacy--license)
 [![App release](https://img.shields.io/badge/App%20release-X-black.svg?logo=x&logoColor=white)](https://x.com/Invarisum/status/2132014693254611197)
 [![Project](https://img.shields.io/badge/Project-%40Invarisum%20on%20X-black.svg?logo=x&logoColor=white)](https://x.com/Invarisum)
 
 **Turn a fresh Windows or Linux PC into a ready-to-code, local-AI development
 machine — and reuse one cache across projects.**
 
-> **v1.4-b2 is beta.** APIs, manifest/lockfile formats, and output may still
+> **v1.4-b3 is beta.** APIs, manifest/lockfile formats, and output may still
 > change before 1.4.0 stable. Back up `novium.json` / `novium.lock.json` and
 > see [Known issues](docs/KNOWN-ISSUES.md).
 
@@ -30,19 +30,22 @@ nupm i uv               # done — one cache for every package, runtime, model, 
 shows the exact fix for each gap, and installs **only with your approval**
 (`--dry-run` prints the plan; `--simulate-fresh` previews a blank machine).
 `nupm dev-tools` adds the latest llama.cpp plus Rust (cargo, clippy, rust-std,
-rust-docs). Everything after that lands in one content-addressed cache
-(`~/.novium/pkg`, shared across projects).
+rust-docs); `--offline` reuses the local component cache with no network.
+Everything after that lands in one content-addressed cache
+(`~/.novium/pkg`, shared across projects). A hosted static registry is
+published via GitHub Pages — `https://invarisum.github.io/Novium-Universal-Package-Manager/registry.json` —
+usable with `nupm --registry <url> search`.
 
 ## Install — one command per OS
 
 **Linux:**
 ```bash
-curl -fsSL https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b2/install.sh | bash
+curl -fsSL https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b3/install.sh | bash
 ```
 
 **Windows (PowerShell):**
 ```powershell
-iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b2/install.ps1 | iex
+iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b3/install.ps1 | iex
 ```
 
 Script installers locate Python 3.10+ automatically. Reopen your terminal,
@@ -106,8 +109,11 @@ family, flags, config, env vars) is in the **[full command reference](COMMANDS.m
 | Platform | Status |
 |----------|--------|
 | Windows 11 (x86_64) | Fully tested |
-| Ubuntu Linux (x86_64) | Tested (WSL + CI); some paths less exercised |
-| macOS | In progress — not yet supported |
+| Windows ARM64 | CI-tested (native `windows-11-arm` runner, full suite) |
+| Windows Server 2022 | CI-tested (pre-11 generation) |
+| Ubuntu Linux (x86_64) | CI-tested (22.04 + latest, incl. e2e) |
+| Fedora / Arch Linux (ARM64) | QEMU-tested (arch/platform test files) |
+| macOS (ARM64) | CI-tested (`macos-latest`); less exercised than Windows 11 |
 
 **Telemetry: none.** Nothing is ever collected or sent. **License:** Apache-2.0
 — see [LICENSE](LICENSE) / [NOTICE](NOTICE).

@@ -1,10 +1,21 @@
-# CI on the self-hosted runner
+# CI and release workflows
 
-Both workflows use `runs-on: self-hosted`. A **single** runner instance runs
-only one job at a time, so when several runs are triggered (for example by
-force-pushing a tag) jobs sit in `Queued` even though the runner shows Idle.
+All workflows run on **GitHub-hosted** runners (no self-hosted runners):
 
-## Running jobs in parallel
+| Workflow | Jobs |
+|----------|------|
+| `ci.yml` | `test` — `windows-latest` × Python 3.10–3.13; `test-windows-2022` — pre-11 generation (`windows-2022`, Server 2022), Python 3.13; `test-windows-arm64` — native `windows-11-arm`, Python 3.13 |
+| `ci-linux.yml` | `ubuntu-latest` + `ubuntu-22.04` × Python 3.10–3.13, incl. e2e |
+| `ci-macos.yml` | `macos-latest` × Python 3.10–3.13, incl. e2e |
+| `release.yml` | Parallel `windows` / `unix` / `macos` / `assets` build jobs → single `release` publisher job |
+| `pages.yml` | Publishes the static registry site to GitHub Pages |
+
+Every test job runs: unit tests (excluding installers/e2e), ruff, mypy,
+PowerShell-syntax validation (Windows jobs), coverage with a 95% floor,
+deterministic-lockfile verification, the hardening gate, and the bundled
+offline registry check. Linux/macOS jobs additionally run the e2e suite.
+
+## Running jobs in parallel (self-hosted, optional)
 
 Register multiple runner instances on the same machine, all with the same
 `self-hosted` label. GitHub then distributes jobs across the pool:
@@ -42,9 +53,9 @@ group per branch/PR.
 
 ## Shell assumptions
 
-The self-hosted runner is Windows and does **not** require bash. All workflow
-steps use `shell: powershell`; the POSIX installer syntax check is skipped on
-Windows.
+Windows jobs use `shell: powershell` for PowerShell-specific steps and the
+default PowerShell for `run:` steps; POSIX jobs use bash. Workflow tests
+enforce that no unconditional bash steps land on Windows runners.
 
 ## Fast commands
 

@@ -13,9 +13,9 @@ All notable changes to the Novium Universal Package Manager are documented here.
 - Picker prompt fix (no more `[y/N]` at a numeric menu; re-asks on typos,
   `q` quits) and `--json` error envelopes (no jokes in JSON mode);
   `help all --json` emits the full command list.
-- Docs: beta warning, platform support matrix (Windows 11 fully tested,
-  Ubuntu tested-not-complete, macOS unsupported/in-progress), telemetry
-  statement (none), known-issues list.
+- Docs: beta warning, platform support matrix (Windows 11 fully tested;
+  Ubuntu, macOS, Windows ARM64 and Server 2022 CI-tested; Fedora/Arch
+  ARM64 QEMU-tested), telemetry statement (none), known-issues list.
 - Known-issues pass (see `docs/KNOWN-ISSUES.md`): `nupm r` entry-point
   resolution (no more invented `python -m <manifest-name>`), macOS CI +
   darwin release tarball + universal2 wheel tags, ARM64 arch fixes
@@ -27,6 +27,18 @@ All notable changes to the Novium Universal Package Manager are documented here.
   `serve`/`share`, hardened `nupm index` translators, daemon idle-exit +
   stale `_MEI` sweep, VERSIONINFO embedded in Windows EXEs, and targeted
   coverage suites for `cli`/`daemon`/`troll`.
+- Static public registry published via GitHub Pages
+  (`scripts/publish_pages_registry.py` + `pages.yml`):
+  `https://invarisum.github.io/Novium-Universal-Package-Manager/registry.json`.
+- Native CI legs for Windows ARM64 (`windows-11-arm`) and Windows Server
+  2022 (pre-11 generation); Fedora 44 and Arch Linux ARM exercised under
+  QEMU (171 tests each over the platform/engine/components/indexes/
+  known-issues files).
+- Coverage sprints (`tests/test_coverage_sprint.py`,
+  `tests/test_coverage_sprint2.py`): ~90 targeted tests closing defensive
+  branches across `commands`/`onboard`/`engine`/`cli`/`daemon`, plus
+  removal of the lockfile's unreachable kind-conflation check. All of the
+  above is included in the current **v1.4-b3** release assets.
 
 ### Python cleanup and py fallback
 

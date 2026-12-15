@@ -819,11 +819,46 @@ without adding a dependency.
 ### `nupm serve`
 
 ```
-nupm serve [--dir DIR] [--host HOST] [--port PORT]
+nupm serve [--dir DIR] [--host HOST] [--port PORT] [--upnp]
 ```
 
 Run the embedded HTTP registry over `DIR` (default
-`~/.novium/local-registry`), on `127.0.0.1:8900` by default.
+`~/.novium/local-registry`), on `127.0.0.1:8900` by default. `--upnp`
+best-effort maps the port on your router (UPnP IGD, 1 h lease) so clients
+outside the LAN can connect; without UPnP it falls back to LAN-only.
+
+### `nupm dev-tools`
+
+```
+nupm dev-tools [--yes] [--jobs N] [--offline]
+```
+
+Install the llama.cpp + Rust toolchain components with per-component
+progress, in parallel. `--offline` (or `NOVIUM_OFFLINE=1`) reuses the local
+component cache with integrity checks and performs no network access;
+aliases: `dev`, `llama`.
+
+### `nupm share`
+
+```
+nupm share serve|list|pull|push [PEER] [NAME] [--dir DIR] [--host HOST]
+           [--port PORT] [--token TOKEN] [--allow-upload] [--upnp]
+```
+
+LAN file sharing over HTTP. `serve` exposes plain files directly under
+`--dir` (loopback by default); `--upnp` maps the port for off-LAN peers.
+`list`/`pull`/`push` talk to a peer `host[:port]`; `--token` (or
+`NOVIUM_SHARE_TOKEN`) gates every endpoint.
+
+### `nupm daemon`
+
+```
+nupm daemon start|stop|status
+```
+
+Control the persistent background server that keeps the CLI modules loaded
+so warm commands stay fast. The daemon exits after
+`NOVIUM_DAEMON_IDLE_SECONDS` of inactivity (default 900; `0` disables).
 
 ---
 
