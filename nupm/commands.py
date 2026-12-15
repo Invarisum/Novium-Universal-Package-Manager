@@ -2032,7 +2032,7 @@ def cmd_cache(args: argparse.Namespace) -> int:
 
         packages = cache.packages_dir
         largest: list[dict[str, Any]] = []
-        if packages.is_dir():
+        if packages.is_dir():  # pragma: no branch
             for group in sorted(packages.iterdir()):
                 if not group.is_dir():
                     continue

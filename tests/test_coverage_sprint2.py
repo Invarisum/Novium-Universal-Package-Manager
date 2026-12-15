@@ -3606,6 +3606,15 @@ def test_cli_branch_remainders(monkeypatch, capsys):
     capsys.readouterr()
     assert cli._PARSER_CORRECTION == ("doctor", [])
 
+    # False edge: suggestion without the "nupm" prefix is kept as-is.
+    monkeypatch.setattr(cli, "_classify_error",
+                        lambda *a, **k: ("unknown command 'doctor'", "doctor",
+                                         [], "doctor", ""))
+    with pytest.raises(SystemExit):
+        parser.error("boom")
+    capsys.readouterr()
+    assert cli._PARSER_CORRECTION == ("doctor", [])
+
     # 1541->1543: non-unknown-command error without suggestion still jokes.
     monkeypatch.setenv("NOVIUM_TROLL", "1")
     monkeypatch.setattr(cli, "_classify_error",
@@ -3637,6 +3646,7 @@ def test_cli_main_no_suggestion_and_flag_only_scan(monkeypatch, tmp_path, capsys
         return parser
 
     monkeypatch.setattr(cli, "build_parser", fake_build)
+    monkeypatch.setattr(cli, "_suggest_command", lambda *a, **k: None)
     with pytest.raises(SystemExit):
         cli.main(["zzzzqqqq"])
     assert "Did you mean" not in capsys.readouterr().err
@@ -4100,6 +4110,27 @@ def test_estimate_install_branch_remainders(tmp_path, monkeypatch, capsys):
         rc = commands._estimate_install(tmp_path, "http://x/reg.json", False)
     assert rc == 0
     capsys.readouterr()
+
+    # Non-http/file scheme: neither size branch runs (1095->1103).
+    ftp_entry = dict(entry, source="ftp://x/c.zip")
+    monkeypatch.setattr(
+        "nupm.install._load_registry_index",
+        lambda reg: {"curl": {"8.0.0": ftp_entry},
+                     "lang:curl": {"8.0.0": ftp_entry}})
+    rc = commands._estimate_install(tmp_path, "http://x/reg.json", False)
+    assert rc == 0
+    capsys.readouterr()
+
+
+def test_cmd_profile_remove_not_in_global_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    global_file = tmp_path / "profiles.json"
+    global_file.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr("nupm.profiles.GLOBAL_PROFILES_FILE", global_file)
+    rc = commands.cmd_profile(argparse.Namespace(
+        action="remove", name="ghostprof", platform="linux"))
+    assert rc == 1
+    assert "not found" in capsys.readouterr().err
 
 
 def test_install_correction_no_name_and_no_applied_name(tmp_path, monkeypatch):
