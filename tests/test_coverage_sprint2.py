@@ -4144,6 +4144,150 @@ def test_install_correction_no_name_and_no_applied_name(tmp_path, monkeypatch):
                                     jobs=1)
 
 
+def test_actions_python_entry_missing_declared_files(tmp_path):
+    from nupm.actions import _python_entry
+
+    (tmp_path / "novium.json").write_text(json.dumps(
+        {"name": "app", "entry": "nope.py", "main": "gone.py"}),
+        encoding="utf-8")
+    assert _python_entry(tmp_path, []) is None
+
+
+def test_cmd_cache_share_meta_variants(tmp_path, monkeypatch):
+    from nupm.cache import PackageCache
+    from nupm.lockfile import LockEntry, Lockfile
+    from nupm.manifest import SemVer
+
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    cache = PackageCache()
+    lock = Lockfile()
+    for nm in ("pkga", "pkgb", "pkgc"):
+        src = tmp_path / f"src-{nm}"
+        src.mkdir()
+        (src / "f.txt").write_text(nm, encoding="utf-8")
+        cache.store_directory(nm, "1.0.0", src)
+        lock.packages[f"lang:{nm}"] = LockEntry(
+            name=nm, version=SemVer(1, 0, 0), kind="lang", source="",
+            checksum="a" * 64)
+    # pkga: meta with contentHash (digest path); pkgb: no meta file;
+    # pkgc: meta without contentHash (empty digest).
+    (cache.package_path("pkgb", "1.0.0", "lang") / ".novium-package.json").unlink()
+    (cache.package_path("pkgc", "1.0.0", "lang") / ".novium-package.json").write_text(
+        "{}", encoding="utf-8")
+    lock.save(tmp_path)
+    out = tmp_path / "share.tar.gz"
+    rc = commands.cmd_cache(argparse.Namespace(
+        action="share", path=str(tmp_path), out=str(out)))
+    assert rc == 0
+    assert out.is_file() and out.stat().st_size > 0
+
+
+def test_cmd_audit_drift_finding_not_captured(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    _manifest(tmp_path)
+    from nupm.lockfile import Lockfile
+    Lockfile().save(tmp_path)
+    (tmp_path / "novium.workspace.json").write_text(
+        json.dumps({"members": {"runtime": {"version": "2.0"}}}), encoding="utf-8")
+    (tmp_path / "README.md").write_text("`Runtime` 1.0\n", encoding="utf-8")
+    rc = commands.cmd_audit(argparse.Namespace(json=False, no_vuln=True,
+                                                 advisories=""))
+    assert rc == 1
+    assert "Version drift" not in capsys.readouterr().out
+
+
+def test_install_cached_plan_non_dict_bucket(tmp_path, monkeypatch):
+    import hashlib
+    import zipfile
+
+    from nupm import install as install_mod
+    from nupm.smart import manifest_fingerprint
+
+    pkgs = tmp_path / "pkgs"
+    pkgs.mkdir()
+    archive = pkgs / "libcore-0.1.0.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("libcore/__init__.py", "print('libcore')\n")
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    entry = {"name": "libcore", "version": "0.1.0", "kind": "lang",
+             "source": archive.as_uri(), "checksum": digest}
+    tampered = {"libcore": "not-a-dict", "lang:libcore": {"0.1.0": entry}}
+    (tmp_path / "novium.json").write_text(json.dumps(
+        {"name": "app", "version": "1.0.0", "edition": "2024", "kind": "lang",
+         "dependencies": {"libcore": "^0.1.0"}}), encoding="utf-8")
+    monkeypatch.setattr(install_mod, "_load_registry_index", lambda reg: tampered)
+    cache_key = f"{manifest_fingerprint(tmp_path)}_{install_mod.hash_json(tampered)}"
+    cache_dir = tmp_path / ".novium" / "resolution-cache"
+    cache_dir.mkdir(parents=True)
+    (cache_dir / f"{cache_key}.json").write_text(json.dumps({"nodes": [{
+        "name": "libcore", "version": "0.1.0", "kind": "lang",
+        "source": archive.as_uri(), "checksum": digest,
+        "dependencies": {}}]}), encoding="utf-8")
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("NOVIUM_NO_SELF_UPDATE", "1")
+    rc = install_mod.execute_install(tmp_path, registry_url="http://x/reg.json",
+                                     jobs=1)
+    assert rc == 0
+
+
+def test_install_snapshot_without_manifest(tmp_path, monkeypatch):
+    from nupm import install as install_mod
+    from nupm.manifest import NoviumManifest
+
+    reg = _local_libcore_project(tmp_path)
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("NOVIUM_NO_SELF_UPDATE", "1")
+    rc = install_mod.execute_install(tmp_path, registry_url=reg.as_uri(), jobs=1)
+    assert rc == 0
+
+    def save_and_delete(self, project_dir):
+        (Path(project_dir) / "novium.json").unlink(missing_ok=True)
+
+    with mock.patch.object(NoviumManifest, "save", save_and_delete):
+        rc = install_mod.execute_install(tmp_path, registry_url=reg.as_uri(),
+                                         jobs=1, package_spec="libcore@0.1.0")
+    assert rc == 0
+    assert not (tmp_path / "novium.json").exists()
+
+
+def test_daemon_handle_windll_vanishes_before_restore(monkeypatch):
+    import ctypes as _ctypes
+    import socket
+
+    if sys.platform != "win32":
+        pytest.skip("Windows std-handle restore path only")
+    from nupm import daemon
+
+    fake_k32 = SimpleNamespace(GetStdHandle=lambda i: 1,
+                                SetStdHandle=lambda h, v: None)
+    fake_windll = SimpleNamespace(kernel32=fake_k32)
+    monkeypatch.setattr(_ctypes, "windll", fake_windll, raising=False)
+
+    def vanishing_main(argv):
+        del _ctypes.windll
+        return 3
+
+    token = "tok123"
+    payload = b"".join([
+        daemon.MAGIC,
+        len(token).to_bytes(4, "little"), token.encode(),
+        (0).to_bytes(4, "little"),
+        (1).to_bytes(4, "little"),
+        (4).to_bytes(4, "little"), b"help",
+        (0).to_bytes(4, "little"),
+    ])
+    monkeypatch.setattr("nupm.cli.main", vanishing_main)
+    server_sock, client_sock = socket.socketpair()
+    try:
+        client_sock.settimeout(10)
+        client_sock.sendall(payload)
+        daemon.handle(server_sock, token)
+        assert client_sock.recv(1) == b"K"
+    finally:
+        server_sock.close()
+        client_sock.close()
+
+
 def test_engine_install_existing_and_reporter(tmp_path, monkeypatch, capsys):
     from nupm import engine
 

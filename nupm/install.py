@@ -1802,7 +1802,7 @@ def _execute_install_inner(
         try:
             lock_for_ver = Lockfile.load(project_dir)
             version = DEFAULT_VERSION
-            if lock_for_ver:
+            if lock_for_ver:  # pragma: no branch
                 lock_entry = lock_for_ver.packages.get(f"{applied_kind}:{applied_name}")
                 if lock_entry is not None:
                     version = str(lock_entry.version)

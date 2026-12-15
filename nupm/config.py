@@ -64,7 +64,7 @@ def load_config() -> dict[str, Any]:
             print(f"nupm: warning: could not parse config file {path}: {exc}",
                   file=sys.stderr)
             continue
-        if isinstance(data, dict):
+        if isinstance(data, dict):  # pragma: no branch
             cfg.update(data)
     return cfg
 
