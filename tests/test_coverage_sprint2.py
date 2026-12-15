@@ -3368,6 +3368,135 @@ def test_install_workspace_link_failure_is_best_effort(tmp_path, monkeypatch):
     assert isinstance(rc, int)
 
 
+def test_daemon_drain_oserror_and_cleanup_not_removed(tmp_path, monkeypatch):
+    import socket
+
+    from nupm import daemon
+
+    token = "tok123"
+    payload = b"".join([
+        daemon.MAGIC,
+        len(token).to_bytes(4, "little"), token.encode(),
+        (0).to_bytes(4, "little"),
+        (1).to_bytes(4, "little"),
+        (4).to_bytes(4, "little"), b"help",
+        (0).to_bytes(4, "little"),
+    ])
+    monkeypatch.setattr("nupm.cli.main", lambda argv: 3)
+    monkeypatch.setattr(daemon.os, "read",
+                        mock.Mock(side_effect=OSError("read boom")))
+    server_sock, client_sock = socket.socketpair()
+    try:
+        client_sock.settimeout(10)
+        client_sock.sendall(payload)
+        daemon.handle(server_sock, token)
+        assert client_sock.recv(1) == b"K"
+    finally:
+        server_sock.close()
+        client_sock.close()
+
+    mei = tmp_path / "_MEI123"
+    mei.mkdir()
+    (mei / "x").write_text("x", encoding="utf-8")
+    import os as _os
+    _os.utime(mei, (0, 0))
+    with mock.patch.object(daemon.shutil, "rmtree", lambda *a, **k: None):
+        assert daemon.cleanup_stale_mei_dirs(root=tmp_path) == 0
+
+
+def test_indexes_crate_target_unknown_os_token(monkeypatch):
+    from nupm import indexes
+
+    monkeypatch.setattr("nupm.platform_tag.host_arch", lambda: "x86_64")
+    monkeypatch.setattr("nupm.platform_tag.host_os", lambda: "linux")
+    assert indexes._crate_target_matches("x86_64-unknown") is True
+
+
+def test_install_workspace_member_without_manifest_has_dep(tmp_path, monkeypatch):
+    from nupm import install as install_mod
+
+    member = tmp_path / "app"
+    member.mkdir()
+    (tmp_path / "novium.workspace.json").write_text(
+        json.dumps({"members": {"app": {"path": "app"}}}), encoding="utf-8")
+    (tmp_path / "novium.json").write_text(json.dumps(
+        {"name": "root", "version": "1.0.0", "edition": "2024", "kind": "lang",
+         "dependencies": {"appmember": "*"}}), encoding="utf-8")
+    monkeypatch.setattr(install_mod, "_load_registry_index", lambda reg: {})
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    assert install_mod.execute_install(
+        tmp_path, registry_url="http://x/reg.json", dry_run=True) == 1
+
+
+def test_install_workspace_link_failure_with_dep(tmp_path, monkeypatch):
+    from nupm import install as install_mod
+
+    (tmp_path / "novium.json").write_text(json.dumps(
+        {"name": "root", "version": "1.0.0", "edition": "2024", "kind": "lang",
+         "dependencies": {"curl": "*"}}), encoding="utf-8")
+    monkeypatch.setattr(install_mod, "_load_registry_index", lambda reg: {})
+    monkeypatch.setattr(
+        "nupm.workspace.WorkspaceManager",
+        mock.Mock(side_effect=RuntimeError("ws boom")))
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    rc = install_mod.execute_install(
+        tmp_path, registry_url="http://x/reg.json", dry_run=True)
+    assert rc == 1
+
+
+def test_install_tampered_cached_plan_and_progress_bar(tmp_path, monkeypatch):
+    import hashlib
+    import zipfile
+
+    from nupm import install as install_mod
+    from nupm.smart import manifest_fingerprint
+
+    pkgs = tmp_path / "pkgs"
+    pkgs.mkdir()
+    archive = pkgs / "libcore-0.1.0.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("libcore/__init__.py", "print('libcore')\n")
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    reg = tmp_path / "registry.json"
+    reg.write_text(json.dumps({"packages": {"libcore": {"0.1.0": {
+        "name": "libcore", "kind": "lang", "source": archive.as_uri(),
+        "checksum": digest}}}}), encoding="utf-8")
+    (tmp_path / "novium.json").write_text(json.dumps(
+        {"name": "app", "version": "1.0.0", "edition": "2024", "kind": "lang",
+         "dependencies": {"libcore": "^0.1.0"}}), encoding="utf-8")
+
+    from nupm.registry import PackageRegistry
+
+    reg_index = install_mod._load_registry_index(PackageRegistry(reg.as_uri()))
+    cache_key = f"{manifest_fingerprint(tmp_path)}_{install_mod.hash_json(reg_index)}"
+    cache_dir = tmp_path / ".novium" / "resolution-cache"
+    cache_dir.mkdir(parents=True)
+    (cache_dir / f"{cache_key}.json").write_text(json.dumps({"nodes": [{
+        "name": "ghostpkg", "version": "9.9.9", "kind": "lang",
+        "source": "https://evil/x.zip", "checksum": "0" * 64,
+        "dependencies": {}}]}), encoding="utf-8")
+
+    written = []
+
+    class FakeStderr:
+        def isatty(self):
+            return True
+
+        def write(self, text):
+            written.append(text)
+            return len(text)
+
+        def flush(self):
+            pass
+
+    monkeypatch.setattr(install_mod.sys, "stderr", FakeStderr())
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("NOVIUM_NO_SELF_UPDATE", "1")
+    rc = install_mod.execute_install(tmp_path, registry_url=reg.as_uri(), jobs=1)
+    assert rc == 0
+    assert any("100%" in chunk for chunk in written)
+
+
 def test_engine_install_existing_and_reporter(tmp_path, monkeypatch, capsys):
     from nupm import engine
 
