@@ -1093,10 +1093,17 @@ def test_windows_version_file_generation(monkeypatch, tmp_path):
     assert len(quad) == 4 and quad[0] == 1
     path = bwi._write_version_file("nupm")
     text = path.read_text(encoding="utf-8")
-    assert f"FILEVERSION {quad[0]}, {quad[1]}, {quad[2]}, {quad[3]}" in text
-    assert '"InternalName", "nupm\\0"' in text
-    assert '"OriginalFilename", "nupm.exe\\0"' in text
+    assert f"filevers=({quad[0]}, {quad[1]}, {quad[2]}, {quad[3]})" in text
+    assert "StringStruct('InternalName', 'nupm')" in text
+    assert "StringStruct('OriginalFilename', 'nupm.exe')" in text
     assert "CompanyName" in text
+    # The file must be parseable by PyInstaller's own versioninfo loader
+    # (it eval()s the text) — RC syntax fails this (live release failure).
+    pytest.importorskip("PyInstaller")
+    from PyInstaller.utils.win32 import versioninfo
+    info = versioninfo.load_version_info_from_text_file(str(path))
+    assert info.ffi.fileVersionMS == (quad[0] << 16) | quad[1]
+    assert info.ffi.fileVersionLS == (quad[2] << 16) | quad[3]
 
 
 def test_do_run_python_without_entry_point(tmp_path, capsys):

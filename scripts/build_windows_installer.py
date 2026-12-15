@@ -26,7 +26,7 @@ _USE_CACHE = False
 
 
 def _version_tuple() -> tuple[int, int, int, int]:
-    """Numeric FILEVERSION quad from pyproject (``1.4.0b2`` -> ``(1, 4, 0, 2)``)."""
+    """Numeric FILEVERSION quad from pyproject (``1.4.0b3`` -> ``(1, 4, 0, 3)``)."""
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     match = re.search(r'(?m)^version\s*=\s*"([^"]+)"', text)
     nums = [int(n) for n in re.findall(r"\d+", match.group(1))] if match else []
@@ -34,35 +34,37 @@ def _version_tuple() -> tuple[int, int, int, int]:
     return (nums[0], nums[1], nums[2], nums[3])
 
 
+# PyInstaller's --version-file format is Python syntax (eval'd by
+# PyInstaller.utils.win32.versioninfo), NOT raw RC syntax: an RC-style file
+# fails with "Failed to deserialize VSVersionInfo" (verified live in the
+# v1.4-b3 release build, 2026-12-15).
 _VERSION_TEMPLATE = """\
-VS_VERSION_INFO VERSIONINFO
-FILEVERSION {quad}
-PRODUCTVERSION {quad}
-FILEFLAGSMASK 0x3fL
-FILEFLAGS 0x0L
-FILEOS 0x40004L
-FILETYPE 0x1L
-FILESUBTYPE 0x0L
-BEGIN
-    BLOCK "StringFileInfo"
-    BEGIN
-        BLOCK "040904E4"
-        BEGIN
-            VALUE "CompanyName", "Novium\\0"
-            VALUE "FileDescription", "Novium Universal Package Manager\\0"
-            VALUE "FileVersion", "{version}\\0"
-            VALUE "InternalName", "{internal}\\0"
-            VALUE "LegalCopyright", "Copyright © Invarisum-Novium systems division\\0"
-            VALUE "OriginalFilename", "{filename}\\0"
-            VALUE "ProductName", "Novium Universal Package Manager\\0"
-            VALUE "ProductVersion", "{version}\\0"
-        END
-    END
-    BLOCK "VarFileInfo"
-    BEGIN
-        VALUE "Translation", 0x409, 1252
-    END
-END
+# UTF-8
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers={quad},
+    prodvers={quad},
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo(
+      [StringTable('040904B0',
+        [StringStruct('CompanyName', 'Novium'),
+         StringStruct('FileDescription', 'Novium Universal Package Manager'),
+         StringStruct('FileVersion', '{version}'),
+         StringStruct('InternalName', '{internal}'),
+         StringStruct('LegalCopyright', 'Copyright © Invarisum-Novium systems division'),
+         StringStruct('OriginalFilename', '{filename}'),
+         StringStruct('ProductName', 'Novium Universal Package Manager'),
+         StringStruct('ProductVersion', '{version}')])]),
+    VarFileInfo([VarStruct('Translation', [0x409, 1200])])
+  ]
+)
 """
 
 
@@ -74,7 +76,7 @@ def _write_version_file(name: str) -> Path:
     shipped binary but the build never actually passed one.
     """
     quad_nums = _version_tuple()
-    quad = ", ".join(str(n) for n in quad_nums)
+    quad = "(" + ", ".join(str(n) for n in quad_nums) + ")"
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     match = re.search(r'(?m)^version\s*=\s*"([^"]+)"', text)
     version = match.group(1) if match else ".".join(str(n) for n in quad_nums)
