@@ -1,7 +1,7 @@
 # Known issues & incomplete areas (v1.4 beta)
 
 Everything known to be failing, partial, or not yet verified, collected for
-the 1.4.0b2 beta. Platform baseline: **Windows 11 fully tested; Ubuntu and
+the 1.4.0b3 beta. Platform baseline: **Windows 11 fully tested; Ubuntu and
 macOS CI-tested (see below) but exercised less than Windows 11.** macOS
 evidence: run `49489499025` green on all of 3.10–3.13 (unit + e2e + lint +
 mypy + coverage + lock + harden), 2026-12-15, via PR #8.
@@ -69,15 +69,19 @@ mypy + coverage + lock + harden), 2026-12-15, via PR #8.
 - **SmartScreen "unknown publisher":** eliminating it requires a paid
   EV/OV code-signing certificate. The release workflow already signs when
   `NOVIUM_CODESIGN_PFX`/`NOVIUM_CODESIGN_PASSWORD` secrets are set
-  (`scripts/sign_windows_exes.ps1`); until a certificate is configured the
-  source-first one-liner installer remains the hero path (see
-  [WINDOWS.md](WINDOWS.md)).
+  (`scripts/sign_windows_exes.ps1`). **Decision (2026-12-15): accept the
+  warning** — the source-first one-liner installer remains the hero path
+  (see [WINDOWS.md](WINDOWS.md)); signing can be enabled later by setting
+  the secrets, no code change needed.
 - **GitHub `/latest` endpoint:** GitHub only creates it after the first
   stable (non-prerelease) release. Nothing in-repo can conjure it; the
-  installers no longer depend on it (above).
-- **No public package ecosystem/index yet:** a hosted public registry
-  needs hosting/domain/operations outside this repo. Local or embedded
-  registries plus upstream index translation (`nupm index`) are shipped.
+  installers no longer depend on it (above). v1.4-b3 is still a prerelease.
+- **Public registry:** a static registry is now published via GitHub Pages
+  (`.github/workflows/pages.yml` + `scripts/publish_pages_registry.py`):
+  `https://invarisum.github.io/Novium-Universal-Package-Manager/registry.json`.
+  A full hosted ecosystem (accounts, uploads, moderation) still needs
+  hosting/operations outside this repo; local/embedded registries plus
+  upstream index translation (`nupm index`) remain available regardless.
 - **Native-hardware breadth:** macOS and Ubuntu are now CI-tested on
   hosted runners and ARM64 code paths are unit-tested under simulated
   ARM64 environments, but physical-device variance (pre-11 Windows,
