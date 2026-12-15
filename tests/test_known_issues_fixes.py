@@ -834,11 +834,15 @@ def test_crates_unusual_shapes(monkeypatch):
     assert client.dependencies("d", "1.0") == {}
 
     # Target filtering: exactly one of the win/linux deps survives per host.
+    # Triples use the *host* arch token so this holds on x86_64 and ARM64
+    # alike (a hard-coded x86_64 triple is correctly filtered out on ARM64).
+    from nupm.platform_tag import host_arch
+    arch_tok = "aarch64" if host_arch() == "arm64" else "x86_64"
     deps_doc = {"dependencies": [
         {"crate_id": "win-dep", "req": "^1", "kind": "normal",
-         "target": "x86_64-pc-windows-msvc"},
+         "target": f"{arch_tok}-pc-windows-msvc"},
         {"crate_id": "lin-dep", "req": "^1", "kind": None,
-         "target": "x86_64-unknown-linux-gnu"},
+         "target": f"{arch_tok}-unknown-linux-gnu"},
         {"crate_id": "cfg-dep", "req": "^1", "target": 'cfg(unix)'},
     ]}
     monkeypatch.setattr(idx, "_fetch_json", lambda *a, **k: deps_doc)
