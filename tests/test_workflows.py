@@ -107,6 +107,16 @@ class TestRunnerSelection(unittest.TestCase):
         self.assertIn("pytest tests/", steps)
         self.assertIn("PROCESSOR_ARCHITECTURE", steps)
 
+    def test_windows_2022_job_exists(self):
+        import yaml
+        root = Path(__file__).resolve().parent.parent / ".github" / "workflows"
+        data = yaml.safe_load((root / "ci.yml").read_text(encoding="utf-8"))
+        job = data["jobs"]["test-windows-2022"]
+        self.assertEqual(job["runs-on"], "windows-2022")
+        steps = " ".join(str(s.get("run", "")) for s in job["steps"])
+        self.assertIn("pytest tests/", steps)
+        self.assertIn("OSVersion", steps)
+
     def test_macos_and_linux_variance_workflows_exist(self):
         root = Path(__file__).resolve().parent.parent / ".github" / "workflows"
         macos = (root / "ci-macos.yml").read_text(encoding="utf-8")
