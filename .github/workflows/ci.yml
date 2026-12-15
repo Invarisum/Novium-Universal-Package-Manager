@@ -5,6 +5,7 @@ on:
     branches: [main, master, dev6]
   pull_request:
     branches: [main, master, dev6]
+  workflow_dispatch:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -98,5 +99,83 @@ jobs:
 
       # Ensures the bundled registry survives packaging/clone (the .nupkg
       # archives are explicitly un-ignored in .gitignore).
+      - name: Bundled offline registry
+        run: python novium-upm.py --registry registry search
+
+  # Native ARM64 Windows: exercises the arm64 code paths (host-arch
+  # detection, embed downloads, registry/engine arch selection) on real
+  # hardware instead of simulated PROCESSOR_ARCHITECTURE values. One
+  # Python version bounds the cost; the x86_64 matrix above covers breadth.
+  test-windows-arm64:
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure NUPM cache path (Windows ARM64)
+        shell: powershell
+        run: |
+          $dir = Join-Path $env:TEMP 'novium-cache'
+          Add-Content -Path $env:GITHUB_ENV -Value "NOVIUM_CACHE_DIR=$dir"
+
+      - name: Report host architecture
+        shell: powershell
+        run: |
+          Write-Host "PROCESSOR_ARCHITECTURE=$env:PROCESSOR_ARCHITECTURE"
+          Write-Host "PROCESSOR_ARCHITEW6432=$env:PROCESSOR_ARCHITEW6432"
+          python -c "import platform,sys; print('machine=',platform.machine()); print('platform=',sys.platform)"
+
+      - name: Set up Python 3.13 (ARM64)
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,signing,audit]"
+
+      - name: Smoke-test installed launchers
+        run: |
+          nupm --version
+          novium --version
+
+      - name: Run unit tests
+        run: python -m pytest tests/ -q --ignore=tests/test_installers.py --ignore=tests/test_e2e.py
+
+      - name: Lint
+        run: >-
+          python -m ruff check nupm tests novium.py nupm.py novium-upm.py
+          scripts/gen_registry.py
+
+      - name: Type check
+        run: python -m mypy nupm
+
+      - name: Validate PowerShell installer syntax
+        shell: powershell
+        run: |-
+          $tokens = $null
+          $errors = $null
+          $file = (Resolve-Path 'scripts/install.ps1').Path
+          [void][System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+
+      - name: Coverage
+        run: |
+          python -m coverage run -m pytest tests --ignore=tests/test_installers.py --ignore=tests/test_e2e.py
+          python -m coverage report --fail-under=95
+
+      - name: Deterministic lockfile
+        run: python novium-upm.py lock verify
+
+      - name: Hardening gate
+        run: python novium-upm.py h --path . --no-workspace
+
       - name: Bundled offline registry
         run: python novium-upm.py --registry registry search

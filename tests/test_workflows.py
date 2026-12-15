@@ -97,6 +97,16 @@ class TestRunnerSelection(unittest.TestCase):
         self.assertNotIn("macos-latest", text)
         self.assertNotIn("ubuntu-latest", text)
 
+    def test_windows_arm64_job_exists(self):
+        import yaml
+        root = Path(__file__).resolve().parent.parent / ".github" / "workflows"
+        data = yaml.safe_load((root / "ci.yml").read_text(encoding="utf-8"))
+        job = data["jobs"]["test-windows-arm64"]
+        self.assertEqual(job["runs-on"], "windows-11-arm")
+        steps = " ".join(str(s.get("run", "")) for s in job["steps"])
+        self.assertIn("pytest tests/", steps)
+        self.assertIn("PROCESSOR_ARCHITECTURE", steps)
+
     def test_macos_and_linux_variance_workflows_exist(self):
         root = Path(__file__).resolve().parent.parent / ".github" / "workflows"
         macos = (root / "ci-macos.yml").read_text(encoding="utf-8")
