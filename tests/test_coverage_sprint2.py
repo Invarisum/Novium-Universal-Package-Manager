@@ -3001,6 +3001,373 @@ def test_engine_install_python_resolved_same_no_notice(tmp_path, monkeypatch, ca
     assert "is not published" not in capsys.readouterr().err
 
 
+def test_fun_timer_countdown_nonquiet(monkeypatch, capsys):
+    from nupm import fun
+
+    monkeypatch.setattr(fun, "_quiet", lambda: False)
+    monkeypatch.setattr(fun, "_sleep", lambda s: None)
+    times = iter([0.0, 0.5, 99.0])
+    monkeypatch.setattr(fun.time, "monotonic", lambda: next(times))
+    assert fun.timer(10, label="T") == 0
+    assert fun.countdown(2) == 0
+    out = capsys.readouterr().out
+    assert "Go!" in out and "1" in out
+
+
+def test_theme_unicode_ok_env_and_encodings(monkeypatch):
+    from nupm import theme
+
+    monkeypatch.setenv("NOVIUM_UNICODE", "1")
+    assert theme.unicode_ok() is True
+    monkeypatch.delenv("NOVIUM_UNICODE", raising=False)
+    monkeypatch.setenv("NOVIUM_NO_UNICODE", "1")
+    assert theme.unicode_ok() is False
+    monkeypatch.delenv("NOVIUM_NO_UNICODE", raising=False)
+
+    monkeypatch.setattr(theme.sys, "platform", "linux")
+    monkeypatch.setattr(theme.sys, "stdout",
+                        SimpleNamespace(encoding="cp1252"))
+    monkeypatch.delenv("WT_SESSION", raising=False)
+    assert theme.unicode_ok() is False
+
+    monkeypatch.setattr(theme.sys, "platform", "win32")
+    monkeypatch.setattr(theme.sys, "stdout", SimpleNamespace(
+        encoding="cp1252", isatty=lambda: True, reconfigure=None))
+    monkeypatch.setattr(theme.sys, "stderr",
+                        SimpleNamespace(reconfigure=None))
+    assert theme.unicode_ok() is False
+
+
+def test_plugins_local_oserror_specnone_and_pluginerror_passthrough(
+        tmp_path, monkeypatch):
+    from nupm import plugins
+
+    monkeypatch.setattr(plugins, "local_plugin_dir", lambda: tmp_path)
+    (tmp_path / "tool.py").write_text('"""Tool plugin."""\n', encoding="utf-8")
+    with mock.patch.object(Path, "is_file", side_effect=OSError("stat boom")):
+        assert plugins._local_plugins() == {}
+
+    (tmp_path / "tool.py").write_text('"""Tool plugin."""\n', encoding="utf-8")
+    info = plugins.PluginInfo(name="tool", source="local",
+                              location=str(tmp_path / "tool.py"),
+                              module_name="tool", description="")
+    with mock.patch.object(plugins.importlib.util,
+                           "spec_from_file_location", return_value=None), \
+            pytest.raises(ImportError, match="cannot create an import spec"):
+        plugins._import_from_location(info)
+
+    with mock.patch.object(plugins, "discover_plugins",
+                           return_value={"tool": info}), \
+            mock.patch.object(plugins, "_import_from_location",
+                              side_effect=plugins.PluginError("raw plugin error")), \
+            pytest.raises(plugins.PluginError, match="raw plugin error"):
+        plugins.load_plugin("tool")
+
+
+def test_daemon_cleanup_stat_and_glob_errors(tmp_path, monkeypatch):
+    from nupm import daemon
+
+    fake = SimpleNamespace(
+        is_dir=lambda: True,
+        stat=mock.Mock(side_effect=OSError("stat boom")))
+    with mock.patch.object(Path, "glob", return_value=[fake]):
+        assert daemon.cleanup_stale_mei_dirs(root=tmp_path) == 0
+    with mock.patch.object(Path, "glob", side_effect=OSError("glob boom")):
+        assert daemon.cleanup_stale_mei_dirs(root=tmp_path) == 0
+
+
+def test_daemon_handle_restores_env_and_serve_shutdown(tmp_path, monkeypatch):
+    import socket
+    import threading
+
+    from nupm import daemon
+
+    token = "tok123"
+    payload = b"".join([
+        daemon.MAGIC,
+        len(token).to_bytes(4, "little"), token.encode(),
+        (0).to_bytes(4, "little"),          # flags
+        (1).to_bytes(4, "little"),          # argc
+        (4).to_bytes(4, "little"), b"help",  # argv[0]
+        (0).to_bytes(4, "little"),          # cwd len
+    ])
+    monkeypatch.setattr("nupm.cli.main", lambda argv: 3)
+    monkeypatch.setenv("NOVIUM_TROLL", "oldval")
+    server_sock, client_sock = socket.socketpair()
+    try:
+        client_sock.settimeout(10)
+        client_sock.sendall(payload)
+        daemon.handle(server_sock, token)
+        assert client_sock.recv(1) == b"K"
+    finally:
+        server_sock.close()
+        client_sock.close()
+    assert __import__("os").environ.get("NOVIUM_TROLL") == "oldval"
+
+    monkeypatch.setenv("NOVIUM_DAEMON_FILE", str(tmp_path / "daemon.txt"))
+    result = []
+    thread = threading.Thread(
+        target=lambda: result.append(daemon.serve(host="127.0.0.1", port=0)),
+        daemon=True)
+    thread.start()
+    state_file = tmp_path / "daemon.txt"
+    for _ in range(100):
+        if state_file.is_file():
+            break
+        thread.join(timeout=0.1)
+    port = int(state_file.read_text(encoding="ascii").split()[0])
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+        conn.sendall(daemon.SHUTDOWN)
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+    assert result == [0]
+
+
+def test_downloader_native_tls_fallback_paths(tmp_path, monkeypatch):
+    import hashlib
+    import urllib.error
+
+    from nupm import downloader
+
+    url = "https://x/f.bin"
+    dest = tmp_path / "f.bin"
+    monkeypatch.setattr(downloader, "_ssl_failure", lambda exc: True)
+    monkeypatch.setattr(downloader, "_insecure_allowed", lambda: False)
+    monkeypatch.setattr(downloader.time, "sleep", lambda s: None)
+
+    def http_boom(*a, **k):
+        raise urllib.error.URLError("cert verify failed")
+
+    monkeypatch.setattr(downloader, "_download_http", http_boom)
+    monkeypatch.setattr(downloader, "_native_tls_fallback", lambda *a: False)
+    with pytest.raises(urllib.error.URLError):
+        downloader.download(url, dest)
+
+    def native_ok(u, target, timeout):
+        target.write_bytes(b"data")
+        return True
+
+    monkeypatch.setattr(downloader, "_native_tls_fallback", native_ok)
+    with pytest.raises(downloader.ChecksumMismatch):
+        downloader.download(url, dest, expected_hash="0" * 64)
+    good_hash = hashlib.sha256(b"data").hexdigest()
+    with pytest.raises(downloader.DownloadError, match="size"):
+        downloader.download(url, dest, expected_hash=good_hash,
+                            expected_size=99)
+
+    # Cache fast path: size-only match returns without touching network.
+    dest.write_bytes(b"data")
+    result = downloader.download(url, dest, expected_size=4)
+    assert result.resumed_from == 4
+    # Hash mismatch falls through to the local/http dispatch.
+    monkeypatch.setattr(downloader, "_download_local",
+                        mock.Mock(side_effect=downloader.DownloadError("x")))
+    with pytest.raises(downloader.DownloadError, match=r"^x$"):
+        downloader.download("file:///x.bin", dest, expected_hash="0" * 64)
+
+
+def test_indexes_sanitize_crate_target_and_pypi_nonstring(tmp_path, monkeypatch):
+    from nupm import indexes
+    from nupm.platform_tag import host_arch as _real_arch  # noqa: F401
+
+    assert indexes.sanitize_constraint("==1.x.*") in ("*", "==1.x")
+    assert indexes._crate_target_matches(123) is True
+    assert indexes._crate_target_matches("cfg(windows)") is True
+
+    monkeypatch.setattr("nupm.platform_tag.host_arch", lambda: "unknown")
+    monkeypatch.setattr("nupm.platform_tag.host_os", lambda: "linux")
+    assert indexes._crate_target_matches("x86_64-unknown-linux-gnu") is True
+
+    monkeypatch.setattr("nupm.platform_tag.host_arch", lambda: "x86_64")
+    assert indexes._crate_target_matches("aarch64-unknown-linux-gnu") is False
+    assert isinstance(indexes._crate_target_matches("wasm32-unknown"), bool)
+
+    entry = indexes.PyPIIndex.translate({
+        "info": {"name": "demo", "version": "1.0.0",
+                 "requires_dist": [123, "requests>=2", None]},
+        "urls": [],
+    })
+    assert entry["dependencies"] == {"requests": ">=2"}
+
+    idx = indexes.CratesIndex(base_url="relative/path")
+    assert idx._download_url("c", "1.0", {"dl_path": "/x.tgz"}) == "/x.tgz"
+
+
+def test_misc_single_line_branches(tmp_path, monkeypatch):
+    import ctypes as _ctypes
+    import tarfile
+
+    from nupm import cpp, engine, manifest, security, ux
+
+    assert cpp.CLayout(libraries=["z"]).as_cdeps()["libraries"] == ["z"]
+    assert cpp.normalize_library_name("README") == "README"
+
+    monkeypatch.setattr(engine, "safe_join",
+                        lambda root, *p: Path("/outside-member"))
+    with pytest.raises(ValueError, match="unsafe archive member"):
+        engine._validate_members(["tool.exe"], tmp_path)
+
+    (tmp_path / "novium.json").write_text(json.dumps(
+        {"name": "app", "version": "1.0.0", "edition": "2024", "kind": "lang",
+         "authors": "bob"}), encoding="utf-8")
+    with pytest.raises(manifest.ManifestError, match="must be an array"):
+        manifest.NoviumManifest.load(tmp_path)
+
+    archive = tmp_path / "a.tar"
+    with tarfile.open(archive, "w") as tf:
+        info = tarfile.TarInfo("file1.txt")
+        data = b"hello"
+        info.size = len(data)
+        tf.addfile(info, __import__("io").BytesIO(data))
+    with mock.patch.object(tarfile.TarFile, "extractall",
+                           side_effect=TypeError("no filter support")), \
+            mock.patch.object(tarfile.TarFile, "extractfile", return_value=None):
+        assert security.safe_extract_tar(archive, tmp_path / "out") == []
+
+    mode_holder = SimpleNamespace(value=0)
+
+    def get_mode(handle, byref):
+        return 1
+
+    fake_k32 = SimpleNamespace(GetStdHandle=lambda i: 1,
+                               GetConsoleMode=get_mode,
+                               SetConsoleMode=lambda h, m: 1)
+    monkeypatch.setattr(_ctypes, "windll", SimpleNamespace(kernel32=fake_k32),
+                        raising=False)
+    monkeypatch.setattr(ux.sys, "platform", "win32")
+    monkeypatch.setattr(ux, "_vt_ready", None)
+    assert ux._windows_vt_ready(enable=True) is False
+
+
+def test_cache_verify_legacy_archive_hash_differs(tmp_path):
+    from nupm.cache import PackageCache, hash_tree
+
+    cache = PackageCache(custom_root=tmp_path / "cache")
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / "file.txt").write_text("payload", encoding="utf-8")
+    pkg = cache.store_directory("pkg", "1.0.0", source)
+    tree_hash = hash_tree(cache.package_path("pkg", "1.0.0", "lang"))
+    assert tree_hash != "0" * 64
+    (pkg.path / ".novium-package.json").write_text(
+        json.dumps({"checksum": "0" * 64}), encoding="utf-8")
+    result = cache.verify()
+    assert any("archive-hash" in item for item in result["missing_meta"])
+
+
+def test_workspace_audit_non_dict_members(tmp_path):
+    from nupm.workspace import WorkspaceManager
+
+    (tmp_path / "README.md").write_text("`Runtime` 1.0\n", encoding="utf-8")
+    ws = WorkspaceManager(tmp_path)
+    ws.config = {"members": ["not-a-dict"]}
+    findings = ws.audit()
+    assert isinstance(findings, list)
+
+
+def test_onboard_detect_registry_fallback_and_elevated_progress(monkeypatch):
+    import dataclasses
+
+    from nupm import onboard
+
+    base = onboard.requirements()["git"]
+    req = dataclasses.replace(base, winget_id="")
+    monkeypatch.setattr(onboard, "_which", lambda candidate: None)
+    monkeypatch.setattr(onboard, "_RUNNING_UNDER_PYTEST", False)
+    monkeypatch.setattr(onboard.sys, "platform", "win32")
+    monkeypatch.setattr(onboard, "_winget_installed", lambda wid: False)
+    monkeypatch.setattr(onboard, "_winreg_installed", lambda hints: True)
+    result = onboard.detect(req)
+    assert result.get("installed") is True
+
+    step = onboard.InstallStep(("git", "install"))
+    ticks = []
+    monkeypatch.setattr(onboard, "_prepare", lambda s, scope: (s.command, True))
+    monkeypatch.setattr(onboard, "is_admin", lambda: False)
+    monkeypatch.setattr(onboard, "elevate_and_run", lambda *a, **k: 0)
+    monkeypatch.setattr(onboard, "refresh_path", lambda: None)
+    applied = onboard.apply_plan(
+        [_action(steps=[step])], yes=True,
+        progress=lambda d, t: ticks.append((d, t)))
+    assert applied["applied"] == ["git"]
+    assert ticks[-1] == (1, 1)
+
+
+def test_cmd_install_external_tool_approve_tty(monkeypatch):
+    from nupm import onboard
+
+    fake_req = SimpleNamespace(key="git", label="Git", why="needed",
+                               required=True)
+    monkeypatch.setattr(onboard, "requirements", lambda: {"git": fake_req})
+    monkeypatch.setattr(onboard, "detect",
+                        lambda req: {"ok": False, "installed": False,
+                                     "version": ""})
+    monkeypatch.setattr(onboard, "steps_for_version", lambda *a: ())
+    monkeypatch.setattr(onboard, "platform_key", lambda: "linux")
+
+    def fake_apply(actions, yes=False, scope="user", confirm=None):
+        assert confirm("Install Git?") is True
+        return {"applied": ["git"], "skipped": [], "failed": []}
+
+    monkeypatch.setattr(onboard, "apply_plan", fake_apply)
+    monkeypatch.setattr("nupm.ux.confirm", lambda prompt: True)
+    monkeypatch.setattr(commands.sys, "stdin",
+                        SimpleNamespace(isatty=lambda: True))
+    rc = commands._install_external_tool(
+        argparse.Namespace(install_global=False, global_yes=False), "git", "")
+    assert rc == 0
+
+
+def test_cmd_install_from_page_noninteractive_pick(tmp_path, monkeypatch,
+                                                   capsys):
+    monkeypatch.chdir(tmp_path)
+    option = SimpleNamespace(label="tool-linux", url="https://x/tool.zip",
+                             version="1.0", archive="zip")
+    monkeypatch.setattr("nupm.engine.discover_downloads",
+                        lambda url: [option])
+    monkeypatch.setattr("nupm.engine.infer_tool_name",
+                        lambda label, url: "tool")
+    monkeypatch.setattr("nupm.engine.install_custom",
+                        lambda *a, **k: {"version": "1.0", "root": "/x"})
+    monkeypatch.setattr(commands.sys, "stdin",
+                        SimpleNamespace(isatty=lambda: False))
+    args = _add_args(from_page="https://x/page", list=False)
+    assert commands.cmd_install(args) == 0
+    assert "installed tool" in capsys.readouterr().out
+
+
+def test_install_workspace_member_without_manifest(tmp_path, monkeypatch):
+    from nupm import install as install_mod
+
+    member = tmp_path / "app"
+    member.mkdir()
+    (tmp_path / "novium.workspace.json").write_text(
+        json.dumps({"members": {"app": {"path": "app"}}}), encoding="utf-8")
+    (tmp_path / "novium.json").write_text(json.dumps(
+        {"name": "root", "version": "1.0.0", "edition": "2024", "kind": "lang",
+         "dependencies": {}}), encoding="utf-8")
+    monkeypatch.setattr(install_mod, "_load_registry_index", lambda reg: {})
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    assert install_mod.execute_install(
+        tmp_path, registry_url="http://x/reg.json", dry_run=True) == 0
+
+
+def test_install_workspace_link_failure_is_best_effort(tmp_path, monkeypatch):
+    from nupm import install as install_mod
+
+    (tmp_path / "novium.json").write_text(json.dumps(
+        {"name": "root", "version": "1.0.0", "edition": "2024", "kind": "lang",
+         "dependencies": {}}), encoding="utf-8")
+    monkeypatch.setattr(install_mod, "_load_registry_index", lambda reg: {})
+    monkeypatch.setattr(
+        "nupm.workspace.WorkspaceManager",
+        mock.Mock(side_effect=RuntimeError("ws boom")))
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    rc = install_mod.execute_install(
+        tmp_path, registry_url="http://x/reg.json", dry_run=True)
+    assert isinstance(rc, int)
+
+
 def test_engine_install_existing_and_reporter(tmp_path, monkeypatch, capsys):
     from nupm import engine
 
