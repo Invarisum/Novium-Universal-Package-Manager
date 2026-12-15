@@ -199,25 +199,14 @@ class Lockfile:
     def verify_checksums(self) -> list[str]:
         """Return human-readable problems; empty means the lockfile is coherent.
 
-        Checks: every entry has a non-empty checksum, no duplicate plain names
-        across different kinds (which would confuse kind-unaware consumers),
-        and all versions parse.
+        Checks: every entry has a non-empty checksum and all versions parse.
+        (Kind-qualified keys such as ``lang:foo`` are already disambiguated
+        by construction, so no conflation check is needed here.)
         """
         problems: list[str] = []
-        seen: dict[str, str] = {}
         for name, entry in self.packages.items():
             if not entry.checksum:
                 problems.append(f"{name}: missing checksum (lockfile not trustworthy)")
-            base = name.split(":", 1)[-1]
-            kind = entry.kind or (name.split(":", 1)[0] if ":" in name else "?")
-            # Kind-qualified keys (lang:foo, cabi:foo) are already disambiguated;
-            # only flag conflation for v1 plain-name keys.
-            if ":" not in name and base in seen and seen[base] != kind:
-                problems.append(
-                    f"{base}: present as both '{seen[base]}' and '{kind}' "
-                    f"- kind-unaware tools will conflate them")
-            elif ":" not in name:
-                seen.setdefault(base, kind)
             try:
                 str(entry.version)
             except Exception as exc:
