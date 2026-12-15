@@ -1699,6 +1699,23 @@ def test_onboard_broadcast_and_refresh_path(monkeypatch, tmp_path):
     # prepended after ~/.local/bin.
     assert str(fake_home / ".local" / "bin") in _os.environ["PATH"].split(_os.pathsep)
 
+    # Windows refresh merges registry PATH parts not already present.
+    monkeypatch.setattr(onboard.sys, "platform", "win32")
+    monkeypatch.setattr(onboard, "is_admin", lambda: False)
+    fake, _calls = _fake_winreg(path_value="C:\\newtool;C:\\existing")
+    fake.HKEY_CURRENT_USER = 2
+    monkeypatch.setitem(sys.modules, "winreg", fake)
+    monkeypatch.setenv("PATH", "C:\\existing")
+    onboard.refresh_path()
+    assert "C:\\newtool" in _os.environ["PATH"]
+
+    # Registry failure is swallowed.
+    monkeypatch.setenv("PATH", "C:\\keep")
+    fake_bad, _ = _fake_winreg(open_error=True)
+    monkeypatch.setitem(sys.modules, "winreg", fake_bad)
+    onboard.refresh_path()
+    assert _os.environ["PATH"] == "C:\\keep"
+
 
 def test_cmd_bundle_list_overflow_and_unreadable(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
@@ -1847,23 +1864,6 @@ def test_pin_requirement_paths(tmp_path, monkeypatch):
 
     with mock.patch("nupm.registry.PackageRegistry", BoomRegistry):
         assert commands._pin_requirement("wget", "^8", "http://x", tmp_path) == "^8"
-
-    # Windows refresh merges registry PATH parts not already present.
-    monkeypatch.setattr(onboard.sys, "platform", "win32")
-    monkeypatch.setattr(onboard, "is_admin", lambda: False)
-    fake, _calls = _fake_winreg(path_value="C:\\newtool;C:\\existing")
-    fake.HKEY_CURRENT_USER = 2
-    monkeypatch.setitem(sys.modules, "winreg", fake)
-    monkeypatch.setenv("PATH", "C:\\existing")
-    onboard.refresh_path()
-    assert "C:\\newtool" in _os.environ["PATH"]
-
-    # Registry failure is swallowed.
-    monkeypatch.setenv("PATH", "C:\\keep")
-    fake_bad, _ = _fake_winreg(open_error=True)
-    monkeypatch.setitem(sys.modules, "winreg", fake_bad)
-    onboard.refresh_path()
-    assert _os.environ["PATH"] == "C:\\keep"
 
 
 def test_onboard_posix_add_path_variants(tmp_path, monkeypatch):
