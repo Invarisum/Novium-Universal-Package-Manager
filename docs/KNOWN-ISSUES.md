@@ -74,19 +74,23 @@ mypy + coverage + lock + harden), 2026-12-15, via PR #8.
   (see [WINDOWS.md](WINDOWS.md)); signing can be enabled later by setting
   the secrets, no code change needed.
 - **GitHub `/latest` endpoint:** GitHub only creates it after the first
-  stable (non-prerelease) release. Nothing in-repo can conjure it; the
-  installers no longer depend on it (above). v1.4-b3 is still a prerelease.
+  stable (non-prerelease) release. **Decision (2026-12-15): stay on the
+  prerelease train** — v1.4-b3 is a prerelease by design, so `/latest`
+  intentionally remains absent; the installers resolve the newest release
+  from the releases list and published docs use pinned tag URLs.
 - **Public registry:** a static registry is now published via GitHub Pages
   (`.github/workflows/pages.yml` + `scripts/publish_pages_registry.py`):
   `https://invarisum.github.io/Novium-Universal-Package-Manager/registry.json`.
   A full hosted ecosystem (accounts, uploads, moderation) still needs
   hosting/operations outside this repo; local/embedded registries plus
   upstream index translation (`nupm index`) remain available regardless.
-- **Native-hardware breadth:** macOS and Ubuntu are now CI-tested on
-  hosted runners and ARM64 code paths are unit-tested under simulated
-  ARM64 environments, but physical-device variance (pre-11 Windows,
-  ARM64 Windows hardware, non-WSL interactive shells, exotic distros) is
-  still less exercised than Windows 11.
+- **Native-hardware breadth:** macOS (`macos-latest`), Ubuntu (22.04 +
+  latest), and **Windows ARM64 (`windows-11-arm`, native execution)**
+  are CI-tested on hosted runners — the ARM64 job runs the full unit
+  suite natively (2333 passed, run `49498459480`, PR #9) in addition to
+  simulated-environment unit tests. What remains less exercised is
+  physical-device variance beyond hosted runners (pre-11 Windows,
+  non-WSL interactive shells, exotic distros).
 - **Interactive elevation:** real UAC/`sudo` prompts are inherently
   interactive and cannot run in CI; the paths are unit-tested with fake
   elevation APIs.
