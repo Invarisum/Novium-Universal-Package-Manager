@@ -90,6 +90,14 @@ jobs:
           python -m coverage run -m pytest tests --ignore=tests/test_installers.py --ignore=tests/test_e2e.py
           python -m coverage report --fail-under=95
 
+      - name: Upload coverage data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ github.job }}-${{ matrix.python-version || '3.13' }}
+          path: .coverage
+          if-no-files-found: ignore
+
       - name: Deterministic lockfile
         run: python novium-upm.py lock verify
 
@@ -173,6 +181,14 @@ jobs:
           python -m coverage run -m pytest tests --ignore=tests/test_installers.py --ignore=tests/test_e2e.py
           python -m coverage report --fail-under=95
 
+      - name: Upload coverage data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ github.job }}-${{ matrix.python-version || '3.13' }}
+          path: .coverage
+          if-no-files-found: ignore
+
       - name: Deterministic lockfile
         run: python novium-upm.py lock verify
 
@@ -250,6 +266,14 @@ jobs:
         run: |
           python -m coverage run -m pytest tests --ignore=tests/test_installers.py --ignore=tests/test_e2e.py
           python -m coverage report --fail-under=95
+
+      - name: Upload coverage data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ github.job }}-${{ matrix.python-version || '3.13' }}
+          path: .coverage
+          if-no-files-found: ignore
 
       - name: Deterministic lockfile
         run: python novium-upm.py lock verify
