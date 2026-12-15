@@ -2111,6 +2111,209 @@ def test_onboard_apply_plan_engine_step(monkeypatch):
     assert result["failed"] == [{"key": "uv", "error": "bad zip"}]
 
 
+def test_onboard_winreg_import_and_enum_failures(monkeypatch):
+    from nupm import onboard
+
+    monkeypatch.setattr(onboard.sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "winreg", None)
+    assert onboard._winreg_installed(("git",)) is False
+
+    import contextlib as _ctx
+
+    @ _ctx.contextmanager
+    def fake_open(root, sub, *a, **k):
+        yield "key"
+
+    fake = SimpleNamespace(
+        HKEY_LOCAL_MACHINE=1, HKEY_CURRENT_USER=2, OpenKey=fake_open,
+        QueryInfoKey=lambda key: (1, 0, 0),
+        EnumKey=lambda key, i: (_ for _ in ()).throw(OSError("enum boom")),
+    )
+    monkeypatch.setitem(sys.modules, "winreg", fake)
+    assert onboard._winreg_installed(("git",)) is False
+    assert "returned 2" in onboard._elevation_failure_message(2, "", ("x.exe",))
+
+
+def test_onboard_apply_plan_progress_ticks(monkeypatch):
+    from nupm import onboard
+
+    step = onboard.InstallStep(("git", "install"))
+    ticks = []
+    monkeypatch.setattr(onboard, "_prepare", lambda s, scope: (s.command, False))
+    with mock.patch.object(onboard.subprocess, "run",
+                           side_effect=onboard.subprocess.TimeoutExpired("x", 1)):
+        result = onboard.apply_plan([_action(steps=[step])], yes=True,
+                                    progress=lambda d, t: ticks.append((d, t)))
+    assert result["failed"][0]["error"] == "timeout"
+    assert ticks and ticks[0] == (0, 1)
+
+    ticks.clear()
+    with mock.patch.object(onboard.subprocess, "run",
+                           side_effect=OSError("no spawn")):
+        result = onboard.apply_plan([_action(steps=[step])], yes=True,
+                                    progress=lambda d, t: ticks.append((d, t)))
+    assert result["failed"][0]["error"] == "no spawn"
+    assert ticks[-1] == (1, 1)
+
+
+def test_onboard_apply_plan_engine_bin_already_on_path(monkeypatch):
+    from nupm import onboard
+
+    step = onboard.InstallStep((), engine_key="uv")
+    monkeypatch.setenv("PATH", "/opt/uv/bin:/usr/bin")
+    with mock.patch("nupm.engine.install",
+                    return_value={"version": "0.5.0", "root": "/opt/uv"}), \
+            mock.patch("nupm.engine.bin_dir", lambda scope="user": "/opt/uv/bin"):
+        result = onboard.apply_plan([_action(key="uv", steps=[step])], yes=True)
+    assert result["applied"] == ["uv"]
+    import os as _os
+    assert _os.environ["PATH"].count("/opt/uv/bin") == 1
+
+
+def test_onboard_launchers_entrypoint_edge_cases(tmp_path, monkeypatch):
+    from nupm import onboard
+
+    assert onboard._entrypoints()[0].name == "novium-upm.py"
+    assert onboard._entrypoints()[1].name == "novium.py"
+
+    # Windows exe already at the target location: copy is skipped.
+    monkeypatch.setattr(onboard.sys, "platform", "win32")
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    existing = bindir / "nupm.exe"
+    existing.write_bytes(b"orig")
+    with mock.patch.object(onboard, "_entrypoints",
+                           return_value=(existing, None)):
+        written = onboard.write_launchers(bindir, "user")
+    assert existing in written and existing.read_bytes() == b"orig"
+
+    # POSIX with no nupm entry: only the novium shim is written.
+    monkeypatch.setattr(onboard.sys, "platform", "linux")
+    novium_py = tmp_path / "novium.py"
+    novium_py.write_text("", encoding="utf-8")
+    with mock.patch.object(onboard, "_entrypoints",
+                           return_value=(None, novium_py)), \
+            mock.patch.object(onboard, "_python_command",
+                              return_value=("/opt/python/bin/python3", ())):
+        written = onboard.write_launchers(tmp_path / "posixbin", "user")
+    assert [p.name for p in written] == ["novium"]
+
+
+def test_onboard_register_launcher_missing(tmp_path, monkeypatch):
+    from nupm import onboard
+
+    monkeypatch.setattr(onboard, "bin_dir", lambda scope="user": tmp_path / "bin")
+    with mock.patch.object(onboard, "write_launchers", return_value=[]), \
+            mock.patch.object(onboard, "add_to_path", return_value=True), \
+            mock.patch.object(onboard, "powershell_execution_policy",
+                              return_value="n/a"), \
+            mock.patch.object(onboard, "install_shell_profiles", return_value=[]):
+        info = onboard.register(yes=True, shells=[])
+    assert info["verified"] is False and info["launchers"] == []
+
+
+def test_engine_more_branches(tmp_path, monkeypatch):
+    import hashlib
+    import io
+    import urllib.error
+    import zipfile
+
+    from nupm import engine
+
+    # Node recipe on ARM64 keeps the arm64 arch token.
+    monkeypatch.setattr(engine, "_arch", lambda: "arm64")
+    url = engine.archive_url(engine.RECIPES["node"], "22.0.0")
+    assert "-arm64." in url
+
+    # infer_tool_name skips one-letter parts.
+    assert engine.infer_tool_name("a bb tool", "https://x/") == "bb"
+
+    # PowerShell fallback unavailable -> False.
+    monkeypatch.setattr(engine, "WINDOWS", True)
+    monkeypatch.setattr(engine.shutil, "which", lambda name: None)
+    assert engine._powershell_download("https://x/f", tmp_path / "f", 5) is False
+
+    # Direct checksum mismatch on the urllib path -> RuntimeError after retries.
+    payload = b"actual"
+    wrong_sha = hashlib.sha256(b"other").hexdigest()
+
+    class Resp(io.BytesIO):
+        headers = {}
+
+    monkeypatch.setattr(engine.urllib.request, "urlopen",
+                        lambda req, timeout=None: Resp(payload))
+    monkeypatch.setattr(engine.time, "sleep", lambda s: None)
+    with pytest.raises(RuntimeError, match="download failed"):
+        engine.download("https://x/f.bin", tmp_path / "f.bin",
+                        sha256=wrong_sha, retries=0)
+
+    # Native (curl) fallback succeeds when its bytes match the checksum.
+    ssl_error = urllib.error.URLError("certificate verify failed")
+    good_sha = hashlib.sha256(payload).hexdigest()
+
+    def good_curl(url, target, timeout):
+        target.write_bytes(payload)
+        return True
+
+    monkeypatch.setattr(engine, "_curl_download", good_curl)
+    monkeypatch.setattr(engine.urllib.request, "urlopen",
+                        mock.Mock(side_effect=ssl_error))
+    out = engine.download("https://x/f.bin", tmp_path / "g.bin",
+                          sha256=good_sha, retries=0)
+    assert out.read_bytes() == payload
+
+    # Symlink zip member is rejected before extraction.
+    archive = tmp_path / "link.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        info = zipfile.ZipInfo("link")
+        info.external_attr = 0o120777 << 16
+        zf.writestr(info, "target")
+    with pytest.raises(ValueError, match="symlink archive member"):
+        engine.extract(archive, tmp_path / "outlink")
+
+
+def test_engine_install_existing_and_reporter(tmp_path, monkeypatch, capsys):
+    from nupm import engine
+
+    monkeypatch.setattr(engine, "tools_root", lambda: tmp_path / "tools")
+    monkeypatch.setattr(engine, "installed", lambda *a, **k: None)
+    monkeypatch.setattr(engine, "resolve_python_version", lambda v: v)
+    target = tmp_path / "tools" / "uv" / "0.5.0"
+    target.mkdir(parents=True)
+    (target / "stale.txt").write_text("stale", encoding="utf-8")
+
+    def fake_download(url, dest, **kw):
+        dest.write_bytes(b"zip")
+        return dest
+
+    def fake_extract(archive, dest, kind="zip"):
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "uv").write_bytes(b"exe")
+        return dest
+
+    finished = []
+
+    class FakeProgress:
+        def __init__(self, *a, **k):
+            pass
+
+        def finish(self):
+            finished.append(True)
+
+    fake_stderr = SimpleNamespace(isatty=lambda: True, write=lambda s: None,
+                                  flush=lambda: None)
+    monkeypatch.setattr(engine.sys, "stderr", fake_stderr)
+    with mock.patch.object(engine, "download", side_effect=fake_download), \
+            mock.patch.object(engine, "extract", side_effect=fake_extract), \
+            mock.patch.object(engine, "write_shims", return_value=[]), \
+            mock.patch("nupm.ux.Progress", FakeProgress):
+        entry = engine.install("uv", "0.5.0")
+    assert entry["version"] == "0.5.0"
+    assert not (target / "stale.txt").exists()  # pre-existing target replaced
+    assert finished == [True]
+    assert "is not published" not in capsys.readouterr().err
+
+
 def _doctor_args(**kw):
     base = {"registry": "", "json": False, "fix": False, "repair": False,
             "path": ".", "jobs": 8, "dry_run": False, "offline": False,
