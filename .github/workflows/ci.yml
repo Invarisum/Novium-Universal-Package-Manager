@@ -97,6 +97,7 @@ jobs:
           name: coverage-${{ github.job }}-${{ matrix.python-version || '3.13' }}
           path: .coverage
           if-no-files-found: ignore
+          include-hidden-files: true
 
       - name: Deterministic lockfile
         run: python novium-upm.py lock verify
@@ -188,6 +189,7 @@ jobs:
           name: coverage-${{ github.job }}-${{ matrix.python-version || '3.13' }}
           path: .coverage
           if-no-files-found: ignore
+          include-hidden-files: true
 
       - name: Deterministic lockfile
         run: python novium-upm.py lock verify
@@ -274,6 +276,7 @@ jobs:
           name: coverage-${{ github.job }}-${{ matrix.python-version || '3.13' }}
           path: .coverage
           if-no-files-found: ignore
+          include-hidden-files: true
 
       - name: Deterministic lockfile
         run: python novium-upm.py lock verify

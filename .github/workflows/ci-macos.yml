@@ -79,6 +79,7 @@ jobs:
           name: coverage-macos-${{ matrix.python-version }}
           path: .coverage
           if-no-files-found: ignore
+          include-hidden-files: true
 
       - name: Deterministic lockfile
         run: python novium-upm.py lock verify
