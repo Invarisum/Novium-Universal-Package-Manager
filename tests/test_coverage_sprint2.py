@@ -3497,6 +3497,86 @@ def test_install_tampered_cached_plan_and_progress_bar(tmp_path, monkeypatch):
     assert any("100%" in chunk for chunk in written)
 
 
+def test_branch_remainders_small_modules(tmp_path, monkeypatch):
+    from nupm import components, fastcache, jobs, troll
+
+    # jobs: absolute cache root from env is used as-is.
+    monkeypatch.setattr(jobs, "_jobs_dir", None)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    assert jobs._jobs_dir_path() == tmp_path / "cache" / "jobs"
+
+    # components: Windows with no arch env falls through to platform.machine.
+    monkeypatch.setattr(components.sys, "platform", "win32")
+    monkeypatch.delenv("PROCESSOR_ARCHITEW6432", raising=False)
+    monkeypatch.delenv("PROCESSOR_ARCHITECTURE", raising=False)
+    assert components._machine_arch()
+
+    # fastcache: non-Windows fallback under home.
+    monkeypatch.delenv("NOVIUM_CACHE_DIR", raising=False)
+    monkeypatch.delenv("NOVIUM_PKG_CACHE", raising=False)
+    monkeypatch.setattr(fastcache.os, "name", "posix")
+    monkeypatch.setattr(fastcache.Path, "home",
+                        classmethod(lambda cls: tmp_path))
+    assert fastcache.cache_root() == tmp_path / ".novium" / "pkg"
+
+    # troll: inside an interactive session the argv/env guards are skipped.
+    monkeypatch.delenv("NOVIUM_TROLL", raising=False)
+    monkeypatch.setattr(troll, "troll_enabled", lambda: False)
+    monkeypatch.setattr("nupm.ux.flag", lambda name: False)
+    monkeypatch.setattr("nupm.ux.in_session", lambda: True)
+    monkeypatch.setattr(troll.sys, "stdin",
+                        SimpleNamespace(isatty=lambda: True))
+    assert troll.active() is True
+
+
+def test_config_dict_update_loops_to_next_candidate(tmp_path, monkeypatch):
+    from nupm import config
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "nupm.conf").write_text("[ui]\ntheme = \"dark\"\n",
+                                        encoding="utf-8")
+    monkeypatch.setenv("NOVIUM_CONFIG", str(tmp_path / "missing.toml"))
+    cfg = config.load_config()
+    assert cfg.get("ui") == {"theme": "dark"}
+
+
+def test_theme_spinner_without_thread_paths():
+    from nupm import theme
+
+    spinner = theme.Spinner("work")
+    spinner._active = True
+    spinner._thread = None
+    spinner.__exit__()
+    spinner2 = theme.Spinner("work2")
+    spinner2._active = True
+    spinner2._thread = None
+    spinner2.finish("done")
+
+
+def test_daemon_status_without_version_line(tmp_path, monkeypatch):
+    from nupm import daemon
+
+    state = tmp_path / "daemon.txt"
+    state.write_text("9999\ntok123\n", encoding="ascii")
+    monkeypatch.setenv("NOVIUM_DAEMON_FILE", str(state))
+    conn = mock.MagicMock()
+    monkeypatch.setattr(daemon.socket, "create_connection",
+                        lambda *a, **k: conn)
+    info = daemon.status()
+    assert info == {"running": True, "port": 9999, "token": "tok123"}
+
+
+def test_fun_timer_quiet_loop_branch(monkeypatch):
+    from nupm import fun
+
+    monkeypatch.setattr(fun, "_quiet", lambda: True)
+    monkeypatch.setattr(fun, "_sleep", lambda s: None)
+    times = iter([0.0, 0.5, 99.0])
+    monkeypatch.setattr(fun.time, "monotonic", lambda: next(times))
+    assert fun.timer(10) == 0
+
+
 def test_engine_install_existing_and_reporter(tmp_path, monkeypatch, capsys):
     from nupm import engine
 
