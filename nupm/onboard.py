@@ -647,11 +647,18 @@ def elevate_and_run(argv: tuple[str, ...], *, label: str = "",
         import ctypes
         from ctypes import wintypes
 
-        # Build a quoted command line for the elevated process.
-        params = " ".join(f'"{a}"' for a in argv)
+        if not argv:
+            ux.error("elevation required but no command was given")
+            return 1
+        # ShellExecuteW launches *argv[0]* with the rest as parameters.
+        # (Previously sys.executable was launched with argv quoted after it,
+        # so an elevated `winget install ...` asked Python to open a file
+        # named "winget".) Resolve bare names (winget, choco) to real paths.
+        exe = shutil.which(argv[0]) or argv[0]
+        params = subprocess.list2cmdline(list(argv[1:]))
         hwnd = ctypes.windll.user32.GetForegroundWindow()
         ret = ctypes.windll.shell32.ShellExecuteW(
-            wintypes.HWND(hwnd), "runas", sys.executable, params, None, 1)
+            wintypes.HWND(hwnd), "runas", exe, params, None, 1)
         if int(ret) <= 32:
             ux.error(_elevation_failure_message(int(ret), label, argv))
             return 1

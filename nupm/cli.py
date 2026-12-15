@@ -538,6 +538,9 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_dev.add_argument("--yes", "-y", dest="yes", action="store_true",
                        help="Install without prompting")
     p_dev.add_argument("--jobs", type=int, default=4, help="Parallel downloads (default: 4)")
+    p_dev.add_argument("--offline", action="store_true",
+                       help="Only install from the local component cache (no network; "
+                            "also via NOVIUM_OFFLINE=1)")
     p_dev.set_defaults(func=cmd_devtools)
 
     # Performance benchmarks: startup, latency and install ETA.
@@ -1062,6 +1065,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_serve.add_argument("--dir", help="Directory holding packages and registry.json")
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8900)
+    p_serve.add_argument("--upnp", action="store_true",
+                         help="Map this port on the router via UPnP for off-LAN clients")
     p_serve.set_defaults(func=cmd_serve)
 
     # export-c-deps
@@ -1224,6 +1229,9 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                          help="Shared token (or NOVIUM_SHARE_TOKEN)")
     p_share.add_argument("--allow-upload", action="store_true",
                          help="Accept uploads in `serve`")
+    p_share.add_argument("--upnp", action="store_true",
+                         help="`serve`: map this port on the router via UPnP so "
+                              "peers outside the LAN can connect")
     p_share.add_argument("--out", default="", help="Destination directory for `pull`")
     p_share.add_argument("--sha256", default="", help="Expected digest for `pull`")
     p_share.add_argument("--json", action="store_true", help="Machine-readable output")

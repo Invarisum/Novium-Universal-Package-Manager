@@ -9,10 +9,12 @@ import contextlib
 import io
 import os
 import secrets
+import shutil
 import socket
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +52,53 @@ class _FdStream(io.TextIOWrapper):
 
     def isatty(self) -> bool:  # type: ignore[override]
         return self._tty_flag
+
+
+def idle_seconds() -> float:
+    """Seconds of inactivity before the daemon exits on its own (0 = never).
+
+    Defaults to 15 minutes: a frozen (PyInstaller onefile) daemon keeps its
+    ``_MEI`` extraction directory alive for as long as it runs, so an
+    unbounded daemon makes that directory linger in ``%TEMP%`` until the
+    next reboot. Bounded idleness caps the linger window while remaining
+    far above normal inter-command gaps.
+    """
+    raw = os.environ.get("NOVIUM_DAEMON_IDLE_SECONDS", "").strip()
+    if not raw:
+        return 900.0
+    try:
+        value = float(raw)
+    except ValueError:
+        return 900.0
+    return value if value > 0 else 0.0
+
+
+def cleanup_stale_mei_dirs(max_age_seconds: float = 86400.0, *,
+                           root: Path | None = None) -> int:
+    """Best-effort removal of stale PyInstaller ``_MEI*`` extraction dirs.
+
+    A ``_MEI`` directory only exists while its frozen process runs (or when
+    that process died without cleanup). Anything older than a day is stale
+    by construction; locked/live ones simply fail to delete and are left
+    alone. Returns how many directories were removed.
+    """
+    base = root if root is not None else Path(tempfile.gettempdir())
+    cutoff = time.time() - max(0.0, max_age_seconds)
+    removed = 0
+    try:
+        candidates = list(base.glob("_MEI*"))
+    except OSError:
+        return 0
+    for cand in candidates:
+        try:
+            if not cand.is_dir() or cand.stat().st_mtime > cutoff:
+                continue
+        except OSError:
+            continue
+        shutil.rmtree(cand, ignore_errors=True)
+        if not cand.exists():
+            removed += 1
+    return removed
 
 
 def state_path() -> Path:
@@ -330,9 +379,18 @@ def serve(*, host: str = "127.0.0.1", port: int = 0) -> int:
         encoding="ascii", newline="\n")
     global _stop_requested
     _stop_requested = False
+    with contextlib.suppress(Exception):
+        cleanup_stale_mei_dirs()
+    idle = idle_seconds()
+    if idle > 0:
+        with contextlib.suppress(AttributeError, OSError):
+            listener.settimeout(idle)
     try:
         while True:
-            conn, _ = listener.accept()
+            try:
+                conn, _ = listener.accept()
+            except TimeoutError:
+                break  # idle: exit so a frozen daemon releases its _MEI dir
             handle(conn, token)
             if _stop_requested:
                 break
@@ -377,9 +435,11 @@ def stop() -> bool:
     try:
         with socket.create_connection(("127.0.0.1", data["port"]), timeout=2) as conn:
             conn.sendall(SHUTDOWN)
-        return True
     except OSError:
         return False
+    with contextlib.suppress(Exception):
+        cleanup_stale_mei_dirs()
+    return True
 
 
 if __name__ == "__main__":

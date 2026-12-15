@@ -44,6 +44,32 @@ INSTALL_DIR="$(cd "$(dirname "${INSTALL_DIR}")" && pwd -P)/$(basename "${INSTALL
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
+# --- HTTP helpers: curl, then wget, then the already-required Python -------
+# Minimal containers (some distro images, fresh macOS) may ship neither curl
+# nor wget; Python 3.10+ is guaranteed by the check below, so fall back to it
+# instead of giving up and demanding git.
+fetch_text() {
+    local url="$1"
+    if have curl; then
+        curl -fsSL "${url}" 2>/dev/null || true
+    elif have wget; then
+        wget -qO- "${url}" 2>/dev/null || true
+    else
+        "${PY}" -c 'import sys, urllib.request; sys.stdout.write(urllib.request.urlopen(sys.argv[1], timeout=30).read().decode("utf-8", "replace"))' "${url}" 2>/dev/null || true
+    fi
+}
+
+fetch_file() {
+    local url="$1" out="$2"
+    if have curl; then
+        curl -fsSL "${url}" -o "${out}"
+    elif have wget; then
+        wget -qO "${out}" "${url}"
+    else
+        "${PY}" -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' "${url}" "${out}"
+    fi
+}
+
 # Always clean up the download directory, even when the script aborts mid-fetch.
 TMP_DIR=""
 cleanup() {
@@ -76,10 +102,6 @@ fi
 # --- Try to fetch the latest release tarball from GitHub releases -----------
 fetch_release() {
     local tag url tmp archive src ok=1
-    if ! have curl && ! have wget; then
-        echo "nupm: neither curl nor wget found; falling back to git clone." >&2
-        return 1
-    fi
 
     # NOVIUM_RELEASE_TAG pins an exact release (e.g. a beta prerelease,
     # which the GitHub "latest" endpoint never returns). Without a pin,
@@ -87,22 +109,14 @@ fetch_release() {
     # an all-prerelease train /latest still points at the last stable,
     # which would silently install an old version.
     tag="${NOVIUM_RELEASE_TAG:-}"
-    if [ -z "${tag}" ] && have curl; then
-        tag=$(curl -fsS "https://api.github.com/repos/${REPO}/releases?per_page=1" 2>/dev/null \
-              | grep -o '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4) || true
-    elif [ -z "${tag}" ] && have wget; then
-        tag=$(wget -qO- "https://api.github.com/repos/${REPO}/releases?per_page=1" 2>/dev/null \
+    if [ -z "${tag}" ]; then
+        tag=$(fetch_text "https://api.github.com/repos/${REPO}/releases?per_page=1" \
               | grep -o '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4) || true
     fi
     if [ -z "${tag:-}" ]; then
         # Fall back to GitHub's latest-stable endpoint.
-        if have curl; then
-            tag=$(curl -fsS "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
-                  | grep -o '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4) || true
-        elif have wget; then
-            tag=$(wget -qO- "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
-                  | grep -o '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4) || true
-        fi
+        tag=$(fetch_text "https://api.github.com/repos/${REPO}/releases/latest" \
+              | grep -o '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4) || true
     fi
     [ -n "${tag:-}" ] || {
         echo "nupm: no release tag found; falling back to git clone." >&2
@@ -119,11 +133,7 @@ fetch_release() {
     src="${tmp}/src"
     mkdir -p "${src}"
     ok=1
-    if have curl; then
-        curl -fsSL "${lean_url}" -o "${archive}" || ok=0
-    else
-        wget -qO "${archive}" "${lean_url}" || ok=0
-    fi
+    fetch_file "${lean_url}" "${archive}" || ok=0
     if [ "${ok}" -eq 1 ]; then
         "${PY}" - "${archive}" "${src}" <<'PYEOF' || ok=0
 import sys, zipfile
@@ -164,11 +174,7 @@ PYEOF
     src="${tmp}/src"
     mkdir -p "${src}"
 
-    if have curl; then
-        curl -fsSL "${url}" -o "${archive}" || ok=0
-    else
-        wget -qO "${archive}" "${url}" || ok=0
-    fi
+    fetch_file "${url}" "${archive}" || ok=0
 
     # Reject archives containing absolute paths or '..' traversal before extracting.
     if [ "${ok}" -eq 1 ] \

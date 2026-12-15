@@ -76,7 +76,7 @@ def sanitize_constraint(raw: str) -> str:
     anything NUPM's :class:`VersionConstraint` rejects degrades to ``*`` rather
     than exploding a whole resolution.
     """
-    expr = (raw or "").strip()
+    expr = (raw if isinstance(raw, str) else str(raw or "")).strip()
     if not expr or expr == "*":
         return "*"
     atoms: list[str] = []
@@ -87,6 +87,17 @@ def sanitize_constraint(raw: str) -> str:
             atom = "~" + atom[2:]
         elif atom.startswith("==="):
             atom = "==" + atom[3:]
+        elif atom.startswith("==") and atom[2:].endswith(".*"):
+            # PEP 440 prefix matching (``==1.2.*``) has no NUPM operator;
+            # expand to the equivalent half-open range.
+            core = atom[2:-2]
+            parts = core.split(".")
+            if core and all(p.isdigit() for p in parts):
+                bumped = ".".join([*parts[:-1], str(int(parts[-1]) + 1)])
+                atoms.append(f">={core}")
+                atoms.append(f"<{bumped}")
+                continue
+            atom = "==" + core
         atoms.append(atom)
     combined = ",".join(atoms) or "*"
     try:
@@ -349,14 +360,20 @@ def _parse_requirement(req: str) -> tuple[str, str] | None:
     rest = re.sub(r"\[[^\]]*\]", "", body[match.end():]).strip()
     if marker.strip() and not _marker_applies(marker):
         return None
+    # Parenthesized constraints (``name (>=1.0,<2)``) are valid PEP 508.
+    if rest.startswith("(") and rest.endswith(")"):
+        rest = rest[1:-1].strip()
     if not rest or rest[0] not in "<>=!~":
+        # Bare names and direct references (``name @ https://...``) carry no
+        # expressible version constraint for the resolver.
         return name, "*"
     return name, sanitize_constraint(rest)
 
 
 def wheel_tags(filename: str) -> dict[str, Any]:
     """Parse a wheel filename into its ``python``/``abi``/``platform`` tags."""
-    stem = filename[:-4] if filename.lower().endswith(".whl") else filename
+    base = str(filename).replace("\\", "/").rsplit("/", 1)[-1]
+    stem = base[:-4] if base.lower().endswith(".whl") else base
     parts = stem.split("-")
     if len(parts) < 5:
         return {}
@@ -444,19 +461,32 @@ class PyPIIndex:
         When ``version`` is given (multi-version listing) the file list is taken
         from ``doc["releases"][version]`` rather than ``doc["urls"]`` (latest).
         """
-        info = doc.get("info") or {}
+        if not isinstance(doc, dict):
+            raise IndexClientError("malformed PyPI document: expected a JSON object")
+        raw_info = doc.get("info")
+        info: dict[str, Any] = raw_info if isinstance(raw_info, dict) else {}
         ver = str(version if version is not None else info.get("version", ""))
         # Never fall back to doc["urls"] (the latest release) when a specific
         # version was requested: malformed metadata must not pair the requested
         # version label with another release's URLs/checksums.
         files: Any = [] if version is not None else (doc.get("urls") or [])
         if version is not None:
-            per_release = (doc.get("releases") or {}).get(str(version))
+            releases = doc.get("releases")
+            per_release = releases.get(str(version)) if isinstance(releases, dict) else None
             if isinstance(per_release, list):
                 files = per_release
+        if not isinstance(files, list):
+            files = []
+        raw_reqs = info.get("requires_dist")
+        if isinstance(raw_reqs, str):
+            raw_reqs = [raw_reqs]
+        if not isinstance(raw_reqs, list):
+            raw_reqs = []
         dependencies: dict[str, str] = {}
-        for req in info.get("requires_dist") or []:
-            parsed = _parse_requirement(str(req))
+        for req in raw_reqs:
+            if not isinstance(req, str):
+                continue
+            parsed = _parse_requirement(req)
             if parsed:
                 dependencies[parsed[0]] = parsed[1]
 
@@ -465,7 +495,8 @@ class PyPIIndex:
             if not isinstance(file, dict) or file.get("yanked"):
                 continue
             url = str(file.get("url", ""))
-            sha = str((file.get("digests") or {}).get("sha256", ""))
+            digests = file.get("digests")
+            sha = str(digests.get("sha256", "")) if isinstance(digests, dict) else ""
             filename = str(file.get("filename", ""))
             if not url:
                 continue
@@ -485,10 +516,10 @@ class PyPIIndex:
             "dependencies": dependencies,
             "artifacts": artifacts,
             "options": {
-                "summary": info.get("summary") or "",
-                "license": info.get("license") or "",
-                "requires_python": info.get("requires_python") or "",
-                "home_page": info.get("home_page") or "",
+                "summary": str(info.get("summary") or ""),
+                "license": str(info.get("license") or ""),
+                "requires_python": str(info.get("requires_python") or ""),
+                "home_page": str(info.get("home_page") or ""),
             },
         }
 
@@ -498,6 +529,45 @@ def _crate_version_key(entry: dict[str, Any]) -> tuple[int, SemVer, str]:
     num = str(entry.get("num", ""))
     parsed = SemVer.try_parse(num)
     return (0 if parsed is None else 1, parsed or SemVer(), num)
+
+
+_KNOWN_CRATE_OSES = ("windows", "linux", "darwin", "macos", "android", "ios",
+                     "wasm", "redox", "solaris", "illumos", "freebsd", "netbsd",
+                     "openbsd", "dragonfly", "haiku", "emscripten")
+_KNOWN_CRATE_ARCHES = ("x86_64", "i686", "i586", "aarch64", "arm", "wasm32",
+                       "wasm64", "ppc64", "ppc64le", "s390x", "riscv64",
+                       "thumbv7neon", "loongarch64")
+
+
+def _crate_target_matches(target: Any) -> bool:
+    """False only when a crates.io ``target`` triple confidently excludes this host.
+
+    ``cfg(...)`` expressions and unknown shapes keep the dependency (best
+    effort): only an explicit OS/arch triple that names a *different* known
+    OS or arch drops it.
+    """
+    if not isinstance(target, str) or not target.strip():
+        return True
+    text = target.strip().lower()
+    if text.startswith("cfg("):
+        return True
+    from .platform_tag import host_arch, host_os
+    os_name = host_os()
+    arch = host_arch()
+    os_tokens = {"windows": ("windows",), "linux": ("linux",),
+                 "macos": ("darwin", "macos")}.get(os_name, (os_name,))
+    if any(tok in text for tok in os_tokens):
+        os_ok = True
+    elif any(tok in text for tok in _KNOWN_CRATE_OSES):
+        os_ok = False
+    else:
+        os_ok = True
+    if not os_ok:
+        return False
+    arch_tokens = ("aarch64", "arm64") if arch == "arm64" else (arch,) if arch else ()
+    if any(tok in text for tok in arch_tokens):
+        return True
+    return not any(tok in text for tok in _KNOWN_CRATE_ARCHES)
 
 
 class CratesIndex:
@@ -516,7 +586,7 @@ class CratesIndex:
     def _versions(self, name: str) -> list[dict[str, Any]]:
         doc = _fetch_json(f"{self.base}/crates/{name}",
                           timeout=self.timeout, max_bytes=self.max_bytes)
-        versions = doc.get("versions")
+        versions = doc.get("versions") if isinstance(doc, dict) else None
         if not isinstance(versions, list):
             raise IndexClientError(f"crates.io: malformed crate document for {name!r}")
         return [v for v in versions if isinstance(v, dict) and not v.get("yanked")]
@@ -524,7 +594,10 @@ class CratesIndex:
     def _download_url(self, name: str, version: str, entry: dict[str, Any]) -> str:
         path = str(entry.get("dl_path", ""))
         if path:
-            return f"{self.origin}{path}" if self.origin else path
+            if not self.origin:
+                return path
+            return f"{self.origin}{path}" if path.startswith("/") \
+                else f"{self.origin}/{path}"
         return f"{self.base}/crates/{name}/{version}/download"
 
     def dependencies(self, name: str, version: str) -> dict[str, str]:
@@ -534,13 +607,17 @@ class CratesIndex:
                               timeout=self.timeout, max_bytes=self.max_bytes)
         except IndexClientError:
             return {}
+        if not isinstance(doc, dict) or not isinstance(doc.get("dependencies"), list):
+            return {}
         deps: dict[str, str] = {}
         for dep in doc.get("dependencies") or []:
             if not isinstance(dep, dict):
                 continue
-            if dep.get("kind", "normal") != "normal" or dep.get("optional"):
+            if (dep.get("kind") or "normal") != "normal" or dep.get("optional"):
                 continue
-            crate = dep.get("crate_id")
+            if not _crate_target_matches(dep.get("target")):
+                continue
+            crate = dep.get("crate_id") or dep.get("crate") or dep.get("name")
             if crate:
                 deps[str(crate)] = sanitize_crate_constraint(str(dep.get("req", "*")))
         return deps

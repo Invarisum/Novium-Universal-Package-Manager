@@ -126,13 +126,15 @@ def cmd_devtools(args: argparse.Namespace) -> int:
         print(theme.tip("Pass --yes to skip this prompt."))
         if not ux.confirm("Continue"):
             return 1
-    items = components.components_for_devtools()
+    offline = bool(getattr(args, "offline", False)) or components._offline()
+    items = components.components_for_devtools(offline=offline)
     if not items:
         return 1
     print("info: profile set to default")
     print("info: default host triple is " + components._rust_target())
     print("info: verifying registry and filling internal mirrors")
-    return components.install_components(items, jobs=int(getattr(args, "jobs", 4)))
+    return components.install_components(
+        items, jobs=int(getattr(args, "jobs", 4)), offline=offline)
 
 
 def cmd_joke(args: argparse.Namespace) -> int:
@@ -2778,7 +2780,24 @@ def cmd_workspace(args: argparse.Namespace) -> int:
 
 def cmd_serve(args: argparse.Namespace) -> int:
     reg_dir = Path(args.dir or Path.home() / ".novium" / "local-registry").resolve()
-    PackageRegistry.serve(reg_dir, host=args.host, port=args.port)
+    mapping = None
+    if getattr(args, "upnp", False):
+        from .share import upnp_map_port, upnp_remove_mapping
+        mapping = upnp_map_port(int(args.port))
+        if mapping["ok"]:
+            where = mapping["external_ip"] or "<router public IP>"
+            print(f"nupm serve: UPnP mapping active - reachable at "
+                  f"http://{where}:{args.port} (lease 1h)")
+        else:
+            print(f"nupm serve: UPnP unavailable ({mapping['error']}); "
+                  f"LAN-only unless you port-forward {args.port}", file=sys.stderr)
+            mapping = None
+    try:
+        PackageRegistry.serve(reg_dir, host=args.host, port=args.port)
+    finally:
+        if mapping is not None:
+            from .share import upnp_remove_mapping
+            upnp_remove_mapping(str(mapping.get("service_url", "")), int(args.port))
     return 0
 
 
@@ -3957,7 +3976,8 @@ def cmd_share(args: argparse.Namespace) -> int:
               f"(uploads: {'on' if args.allow_upload else 'off'})")
         try:
             share.start_server(root, host=args.host, port=args.port, token=token,
-                               allow_upload=bool(args.allow_upload))
+                               allow_upload=bool(args.allow_upload),
+                               upnp=bool(getattr(args, "upnp", False)))
         except KeyboardInterrupt:
             print("\nnupm share: stopped")
         return 0

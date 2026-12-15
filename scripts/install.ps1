@@ -662,16 +662,11 @@ function Find-Python {
     # Fallback: Python may be installed but not on PATH (no `py` launcher, no
     # bare `python`/`python3`). Check common install locations and the registry.
     if (-not $script:py) {
-        $commonPaths = @(
-            "$env:LOCALAPPDATA\Programs\Python\Python313\python.exe",
-            "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe",
-            "$env:LOCALAPPDATA\Programs\Python\Python311\python.exe",
-            "$env:LOCALAPPDATA\Programs\Python\Python310\python.exe",
-            "C:\Program Files\Python313\python.exe",
-            "C:\Program Files\Python312\python.exe",
-            "C:\Program Files\Python311\python.exe",
-            "C:\Program Files\Python310\python.exe"
-        )
+        $commonPaths = @()
+        foreach ($minor in 10..14) {
+            $commonPaths += "$env:LOCALAPPDATA\Programs\Python\Python3$minor\python.exe"
+            $commonPaths += "C:\Program Files\Python3$minor\python.exe"
+        }
         foreach ($path in $commonPaths) {
             if (-not (Test-Path -LiteralPath $path)) { continue }
             $ver = Get-PythonVersion -Command $path -Prefix ""
@@ -800,19 +795,31 @@ function Install-Python {
     if (-not $approve) { return $false }
     Write-Host "nupm: installing Python 3.13 (user scope)..."
     Write-InstallHeartbeat -Label "winget install Python.Python.3.13"
+    $wingetCode = 1
     try {
         & winget install --id Python.Python.3.13 --scope user --silent `
             --accept-package-agreements --accept-source-agreements
+        # Capture immediately: anything in the finally block (or later
+        # native calls) may overwrite $LASTEXITCODE before we read it.
+        $wingetCode = $LASTEXITCODE
     } finally {
         Finish-InstallHeartbeat
     }
-    if ($LASTEXITCODE -ne 0) {
-        Write-Warning "nupm: winget could not install Python."
+    if ($wingetCode -ne 0) {
+        Write-Warning "nupm: winget could not install Python (exit $wingetCode)."
         return $false
     }
-    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-    if (-not [string]::IsNullOrWhiteSpace($userPath)) { $env:PATH = "$userPath;$env:PATH" }
-    return (Find-Python)
+    # Refresh PATH from both scopes (a machine-scope Python install lands in
+    # the Machine PATH, which this process has not picked up yet), then poll:
+    # winget's registration (py launcher entries, PATH) can lag the exit.
+    foreach ($attempt in 1..5) {
+        $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
+        $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+        $env:Path = (@($machinePath, $userPath, $env:Path) -join ";")
+        if (Find-Python) { return $true }
+        if ($attempt -lt 5) { Start-Sleep -Seconds 2 }
+    }
+    return $false
 }
 
 Enable-ProfileScripts
@@ -827,7 +834,13 @@ Remove-OldPython
 # and use its absolute path everywhere — no bare `python`, no PATH dependency.
 function Install-BundledPython {
     $version = if ($env:NOVIUM_PYTHON_VERSION) { $env:NOVIUM_PYTHON_VERSION } else { "3.13.17" }
-    $url = "https://www.python.org/ftp/python/$version/python-$version-embed-amd64.zip"
+    # Match the host architecture: ARM64 Windows needs the arm64 embed zip;
+    # an emulated x86 process reports x86 in PROCESSOR_ARCHITECTURE, so the
+    # native PROCESSOR_ARCHITEW6432 value wins when present.
+    $nativeArch = $env:PROCESSOR_ARCHITEW6432
+    if ([string]::IsNullOrWhiteSpace($nativeArch)) { $nativeArch = $env:PROCESSOR_ARCHITECTURE }
+    $embedArch = if ($nativeArch -eq "ARM64") { "arm64" } else { "amd64" }
+    $url = "https://www.python.org/ftp/python/$version/python-$version-embed-$embedArch.zip"
     $dest = Join-Path $installDir "Python"
     $tmp = Join-Path $env:TEMP ("nupm-python-" + [guid]::NewGuid().ToString("N") + ".zip")
     Write-Host "nupm: downloading private Python $version ..."

@@ -42,8 +42,14 @@ def _platform() -> str:
 
 
 def _arch() -> str:
-    machine = os.uname().machine.lower() if hasattr(os, "uname") else \
-        os.environ.get("PROCESSOR_ARCHITECTURE", "AMD64").lower()
+    if hasattr(os, "uname"):
+        machine = os.uname().machine.lower()
+    else:
+        # Windows: PROCESSOR_ARCHITEW6432 reports the *native* arch when an
+        # x86/x64 Python runs emulated on ARM64 (PROCESSOR_ARCHITECTURE
+        # alone would claim x86 and pick wrong-arch downloads).
+        machine = (os.environ.get("PROCESSOR_ARCHITEW6432")
+                   or os.environ.get("PROCESSOR_ARCHITECTURE", "AMD64")).lower()
     return {"amd64": "x86_64", "x64": "x86_64", "aarch64": "arm64"}.get(machine, machine)
 
 
@@ -131,6 +137,13 @@ def archive_url(recipe: Recipe, version: str) -> str:
         arch = "x86_64" if arch == "x86_64" else arch
     if recipe.key == "node" and arch == "arm64":
         arch = "arm64"
+    if recipe.key == "python":
+        # python.org embeddable archives use amd64/arm64/win32, never x86_64.
+        arch = {"x86_64": "amd64", "arm64": "arm64",
+                "i686": "win32"}.get(arch, arch)
+    if recipe.key == "uv":
+        # uv assets use aarch64 (never arm64) for ARM builds on every OS.
+        arch = {"arm64": "aarch64"}.get(arch, arch)
     return recipe.url.format(
         version=version, os=platform_name, platform=platform_name,
         arch=arch, ext=ext, target=_target(recipe, version),

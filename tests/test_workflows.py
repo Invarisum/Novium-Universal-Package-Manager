@@ -97,12 +97,25 @@ class TestRunnerSelection(unittest.TestCase):
         self.assertNotIn("macos-latest", text)
         self.assertNotIn("ubuntu-latest", text)
 
+    def test_macos_and_linux_variance_workflows_exist(self):
+        root = Path(__file__).resolve().parent.parent / ".github" / "workflows"
+        macos = (root / "ci-macos.yml").read_text(encoding="utf-8")
+        self.assertIn("runs-on: macos-latest", macos)
+        self.assertIn("python -m pytest tests/", macos)
+        linux = (root / "ci-linux.yml").read_text(encoding="utf-8")
+        self.assertIn("runs-on: ${{ matrix.os }}", linux)
+        self.assertIn("ubuntu-22.04", linux)
+
     def test_release_workflow_uses_github_hosted_runners(self):
         text = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         self.assertIn("runs-on: windows-latest", text)
         self.assertIn("runs-on: ubuntu-latest", text)
         self.assertNotIn("self-hosted", text)
-        self.assertNotIn("macos-latest", text)
+        # macOS artifacts are built on a macOS runner (platform-tagged
+        # darwin tarball) and handed to the release job like the others.
+        self.assertIn("runs-on: macos-latest", text)
+        self.assertIn("macos-artifacts", text)
+        self.assertIn("needs: [windows, assets, unix, macos]", text)
 
 
 class TestReleaseWorkflow(unittest.TestCase):
@@ -155,11 +168,11 @@ class TestReleaseWorkflow(unittest.TestCase):
             assert data["env"]["FORCE_JAVASCRIPT_ACTIONS_TO_NODE24"] is True
         data = yaml.safe_load((root / "release.yml").read_text(encoding="utf-8"))
         # Independent build jobs run in parallel; one publisher job fans them in.
-        assert set(data["jobs"]) == {"windows", "assets", "unix", "release"}
+        assert set(data["jobs"]) == {"windows", "assets", "unix", "macos", "release"}
         assert data["jobs"]["windows"]["timeout-minutes"] <= 20
         for name in ("assets", "unix"):
             assert data["jobs"][name]["timeout-minutes"] <= 10
-        assert data["jobs"]["release"]["needs"] == ["windows", "assets", "unix"]
+        assert data["jobs"]["release"]["needs"] == ["windows", "assets", "unix", "macos"]
         assert data["jobs"]["release"]["permissions"]["contents"] == "write"
         assert "generate_release_notes: true" not in (root / "release.yml").read_text(encoding="utf-8")
         total_budget = sum(
@@ -171,13 +184,13 @@ class TestReleaseWorkflow(unittest.TestCase):
         assert cache and "dist/windows" in cache[0]["with"]["path"]
         # Build jobs hand off through GitHub artifacts (GitHub-hosted
         # runners have separate filesystems; no shared staging folder).
-        for job in ("windows", "assets", "unix"):
+        for job in ("windows", "assets", "unix", "macos"):
             uploaded = [s for s in data["jobs"][job]["steps"]
                         if "upload-artifact@" in str(s.get("uses", ""))]
             assert uploaded, f"{job} job must upload artifacts"
         downloaded = [s for s in data["jobs"]["release"]["steps"]
                       if "download-artifact@" in str(s.get("uses", ""))]
-        assert len(downloaded) == 3
+        assert len(downloaded) == 4
         assert "release-staging" not in (root / "release.yml").read_text(
             encoding="utf-8")
 

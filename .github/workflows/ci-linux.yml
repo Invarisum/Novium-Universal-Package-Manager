@@ -15,11 +15,15 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
+        # Exercise both current Ubuntu LTS lines: distro variance (package
+        # names, Python patch levels, OpenSSL) is a known partial-coverage
+        # area, so pin the older LTS explicitly instead of only -latest.
+        os: [ubuntu-latest, ubuntu-22.04]
         python-version: ["3.10", "3.11", "3.12", "3.13"]
 
     steps:

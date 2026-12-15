@@ -31,7 +31,7 @@ Global flags go **before** the command, e.g. `nupm --yes setup`.
 | `nupm setup` | Scan a fresh PC, install missing tools with approval, register NUPM globally |
 | `nupm onboard` | Alias for `setup` |
 | `nupm bootstrap` | Alias for `setup` |
-| `nupm dev-tools` | Install llama.cpp + dev toolchain with per-component progress (`--yes`, `--jobs N`); aliases `dev`, `llama` |
+| `nupm dev-tools` | Install llama.cpp + dev toolchain with per-component progress (`--yes`, `--jobs N`, `--offline` cache-only); aliases `dev`, `llama` |
 | `nupm quickstart` | Friendly first-run check: manifest, tools, next steps |
 | `nupm daemon [start\|stop\|status]` | Control the persistent server used by the native fast client |
 | `nupm explain [command]` | Policy, audit history and tool recommendations |
@@ -150,7 +150,7 @@ Common install flags: `--no-source`, `--jobs N`, `--registry`, `--frozen`,
 | `nupm bundle <action>` | Named bundles: `create`, `list`, `install`, `remove` |
 | `nupm pack [path]` | Pack a directory into a `.nupkg` archive |
 | `nupm publish [path]` | Publish a package to a registry (with signing) |
-| `nupm serve` | Start a local HTTP package registry |
+| `nupm serve` | Start a local HTTP package registry (`--upnp` maps the port on the router) |
 | `nupm index <ecosystem> <pkg>` | Query PyPI/crates.io and translate metadata |
 | `nupm register-local <name> <path>` | Watch a local file/directory source |
 | `nupm register-cloud <name> <url>` | Watch a cloud URL source |
@@ -159,7 +159,7 @@ Common install flags: `--no-source`, `--jobs N`, `--registry`, `--frozen`,
 | `nupm export` | Bundle project + locked packages into a tarball |
 | `nupm vendor` | Materialize the locked tree into `./vendor` |
 | `nupm prune` | Remove packages not required by the manifest |
-| `nupm share <action>` | LAN file sharing: `serve`, `list`, `pull`, `push` |
+| `nupm share <action>` | LAN file sharing: `serve` (`--upnp` for off-LAN peers), `list`, `pull`, `push` |
 
 ---
 

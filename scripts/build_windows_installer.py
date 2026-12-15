@@ -11,6 +11,7 @@ Requires: pip install pyinstaller (and a Windows host for .exe output).
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,68 @@ WORK = ROOT / "build" / "windows-pyinstaller"
 SPECS = ROOT / "build" / "windows-specs"
 ICON = ROOT / "docs" / "assets" / "logo-nupm.ico"
 _USE_CACHE = False
+
+
+def _version_tuple() -> tuple[int, int, int, int]:
+    """Numeric FILEVERSION quad from pyproject (``1.4.0b2`` -> ``(1, 4, 0, 2)``)."""
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(r'(?m)^version\s*=\s*"([^"]+)"', text)
+    nums = [int(n) for n in re.findall(r"\d+", match.group(1))] if match else []
+    nums = ([*nums, 0, 0, 0, 0])[:4]
+    return (nums[0], nums[1], nums[2], nums[3])
+
+
+_VERSION_TEMPLATE = """\
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION {quad}
+PRODUCTVERSION {quad}
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904E4"
+        BEGIN
+            VALUE "CompanyName", "Novium\\0"
+            VALUE "FileDescription", "Novium Universal Package Manager\\0"
+            VALUE "FileVersion", "{version}\\0"
+            VALUE "InternalName", "{internal}\\0"
+            VALUE "LegalCopyright", "Copyright © Invarisum-Novium systems division\\0"
+            VALUE "OriginalFilename", "{filename}\\0"
+            VALUE "ProductName", "Novium Universal Package Manager\\0"
+            VALUE "ProductVersion", "{version}\\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1252
+    END
+END
+"""
+
+
+def _write_version_file(name: str) -> Path:
+    """Write a per-executable VERSIONINFO resource (``--version-file``).
+
+    A nameless EXE (no VERSIONINFO) looks far more suspicious to SmartScreen
+    than an identified one; WINDOWS.md requires this resource on every
+    shipped binary but the build never actually passed one.
+    """
+    quad_nums = _version_tuple()
+    quad = ", ".join(str(n) for n in quad_nums)
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(r'(?m)^version\s*=\s*"([^"]+)"', text)
+    version = match.group(1) if match else ".".join(str(n) for n in quad_nums)
+    WORK.mkdir(parents=True, exist_ok=True)
+    path = WORK / f"version-{name}.rc"
+    path.write_text(
+        _VERSION_TEMPLATE.format(quad=quad, version=version,
+                                 internal=name, filename=f"{name}.exe"),
+        encoding="utf-8")
+    return path
 
 
 def _clean() -> None:
@@ -68,8 +131,10 @@ def main(argv: list[str] | None = None) -> int:
               "--copy-metadata", "novium-upm",
               "--add-data", f"{ROOT / 'pyproject.toml'};.", *icon_args]
 
-    _pyinstaller(*common, "--name", "nupm", "novium-upm.py")
-    _pyinstaller(*common, "--name", "novium", "novium.py")
+    _pyinstaller(*common, "--version-file", str(_write_version_file("nupm")),
+                 "--name", "nupm", "novium-upm.py")
+    _pyinstaller(*common, "--version-file", str(_write_version_file("novium")),
+                 "--name", "novium", "novium.py")
 
     # The native fast client is part of the installer package, not an option.
     # Python stays as the fallback for commands the helper doesn't handle.
@@ -115,7 +180,9 @@ def main(argv: list[str] | None = None) -> int:
     if python_dir and Path(python_dir).is_dir():
         payload += ["--add-data", f"{python_dir};payload/python"]
         print(f"Embedding Python runtime from {python_dir}", flush=True)
-    _pyinstaller(*payload, *icon_args, "--name", "nupm-setup", "scripts/windows_installer.py")
+    _pyinstaller(*payload, *icon_args,
+                 "--version-file", str(_write_version_file("nupm-setup")),
+                 "--name", "nupm-setup", "scripts/windows_installer.py")
 
     print("\nBuilt:")
     for exe in sorted(DIST.glob("*.exe")):

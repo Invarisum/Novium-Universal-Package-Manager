@@ -1,55 +1,92 @@
 # Known issues & incomplete areas (v1.4 beta)
 
 Everything known to be failing, partial, or not yet verified, collected for
-the 1.4.0b2 beta. Platform baseline: **Windows 11 fully tested; Ubuntu
-tested but not 100% fully tested; macOS not supported yet (in progress).**
+the 1.4.0b2 beta. Platform baseline: **Windows 11 fully tested; Ubuntu and
+macOS CI-tested (see below) but exercised less than Windows 11.**
 
-## Platform gaps
+## Fixed in the known-issues pass
 
-- **macOS: unsupported.** The POSIX installers are written portably and
-  macOS support is in progress, but macOS is not tested at all. Treat it as
-  unsupported until a tested macOS path exists.
-- **Ubuntu: partial.** Core flows are verified on Ubuntu (WSL) and in CI,
-  but distro variance, non-WSL interactive shells, and less-common
-  toolchains are less exercised than on Windows 11.
-- **Windows before 11 / ARM64:** not specifically tested.
+- **`nupm r` inside this repository** no longer fails with
+  `unknown command 'novium_upm'`. Python entry resolution now honors a
+  declared `entry`/`main`/`module`, conventional script names, a
+  `<project-name>.py` file (`novium_upm` -> `novium-upm.py`), and package
+  `__main__.py` files, and reports a clear "no runnable entry point" error
+  instead of inventing `python -m <manifest-name>` for a module that does
+  not exist.
+- **macOS paths:** Rust/llama.cpp asset selection now uses the real CPU
+  (Intel Macs no longer get Apple-Silicon binaries), wheel selection
+  includes `macosx_*_universal2` tags, the Homebrew formula maps each
+  command to its real entry script, a `ci-macos.yml` workflow runs the full
+  suite on `macos-latest`, and the release workflow builds a
+  platform-tagged `darwin-<arch>` tarball on a macOS runner.
+- **ARM64:** host-arch detection honors `PROCESSOR_ARCHITEW6432` (native
+  arch under x86 emulation on ARM64 Windows); uv/python-embed download URLs
+  use `aarch64`/`amd64`/`arm64` asset names; Rust targets cover
+  `aarch64-unknown-linux-gnu` and `x86_64-apple-darwin`;
+  `install.ps1` downloads the arm64 embeddable Python on ARM64 Windows.
+- **Ubuntu variance:** CI now runs `ubuntu-latest` *and* `ubuntu-22.04`;
+  `install.sh` falls back to Python's urllib when neither curl nor wget
+  exists (minimal distro images).
+- **winget Python install (`install.ps1`):** exit code is captured before
+  the heartbeat cleanup can overwrite `$LASTEXITCODE`, PATH is refreshed
+  from both Machine and User scopes, and Python registration is polled for
+  a few seconds (winget's `py`/PATH registration can lag its exit code).
+- **Elevation (`--global`):** the Windows `runas` path now launches the
+  target command itself (`winget`, `choco`, ...) with proper quoting
+  instead of launching `sys.executable` with the command as a script name.
+- **GitHub `/latest`:** installers and the `setup-nupm` GitHub Action
+  resolve the newest release from the releases list (newest-first) and
+  only fall back to `/latest`; pinned-tag installs (`NOVIUM_RELEASE_TAG`)
+  are unaffected.
+- **`nupm dev-tools` offline:** component archives already in the local
+  cache are reused (integrity-checked) with no network; `--offline` /
+  `NOVIUM_OFFLINE=1` fails fast with a clear per-component error on a cache
+  miss, and llama.cpp resolution skips the GitHub API entirely offline.
+- **`serve` / `share` behind NAT:** `--upnp` creates a best-effort UPnP
+  port mapping (1 h lease, removed on shutdown) and prints the public URL;
+  routers without UPnP fall back to LAN-only serving with instructions.
+- **`nupm index` unusual upstream shapes:** malformed PyPI/crates.io
+  documents now fail with a typed `IndexClientError` or degrade per-field
+  (non-dict `info`/`digests`, string `requires_dist`, yanked-by-string,
+  parenthesized PEP 508 constraints, `==1.2.*` prefix ranges, crates.io
+  target-triple filtering, relative `dl_path` joins) instead of crashing.
+- **PyInstaller `_MEI` leftovers:** the daemon now exits after
+  `NOVIUM_DAEMON_IDLE_SECONDS` of inactivity (default 900 s, `0` disables)
+  and stale `_MEI*` extraction dirs older than a day are swept on daemon
+  start/stop, so they no longer linger until reboot whenever a daemon
+  child is alive.
+- **Windows EXE identity:** builds now embed a per-executable
+  `VERSIONINFO` resource (company/product/file version) via
+  `--version-file`, as `WINDOWS.md` always required.
+- **Test coverage:** targeted suites for the previously lagging modules
+  (`cli`, `daemon`, `troll`, plus `components`/`indexes`); the suite-wide
+  CI floor stays at 95%.
 
-## Installation edges
+## Remaining — external blockers (cannot be closed by code alone)
 
-- The winget-based Python install path in `install.ps1` has not been
-  exercised in Windows Sandbox (it needs the winget store); the setup EXE
-  and self-contained-EXE fallbacks are sandbox-verified.
-- Machine-wide (`--global`) installs need interactive UAC elevation. The
-  paths are code-reviewed and unit-tested, but elevation itself cannot be
-  automated in CI.
-- Unsigned PyInstaller executables trigger SmartScreen "unknown publisher"
-  (expected; see [WINDOWS.md](WINDOWS.md)).
-- GitHub's `/latest` release endpoint has no target until 1.4.0 stable
-  (older tags/releases were retired). The installers resolve the newest
-  release or a pinned tag (`NOVIUM_RELEASE_TAG`), and published docs use
-  pinned URLs, so first-run installs are unaffected.
-
-## Feature completeness
-
-- `nupm dev-tools` downloads live toolchains (llama.cpp, Rust components):
-  online-only; air-gapped installs are untested.
-- `serve` / `share`: tested on a local network only; no NAT or firewall
-  traversal support.
-- `nupm index`: translates upstream PyPI/crates.io metadata on a
-  best-effort basis; unusual upstream shapes may not translate.
-- No public package ecosystem/index yet: local or embedded registries plus
-  upstream index translation only (see also
-  [GAP_ANALYSIS.md](GAP_ANALYSIS.md), still-open items).
-- Test coverage is uneven outside the recently hardened modules
-  (components 99%, onboard 86% after the beta hardening pass; cli, daemon
-  and troll still lag). The suite-wide CI floor is 95% and rises as
-  coverage passes are added (tracked in GAP_ANALYSIS.md).
-
-## Known benign noises
-
-- `nupm r` inside this repository checkout fails with
-  `unknown command 'novium_upm'` because the repo's own manifest declares
-  an entry module that does not exist in the checkout. Pre-existing repo
-  layout, identical from source; not a shipped defect.
-- PyInstaller onefile `_MEI` extraction directories may linger in `%TEMP%`
-  until reboot when a daemon child process is still alive.
+- **SmartScreen "unknown publisher":** eliminating it requires a paid
+  EV/OV code-signing certificate. The release workflow already signs when
+  `NOVIUM_CODESIGN_PFX`/`NOVIUM_CODESIGN_PASSWORD` secrets are set
+  (`scripts/sign_windows_exes.ps1`); until a certificate is configured the
+  source-first one-liner installer remains the hero path (see
+  [WINDOWS.md](WINDOWS.md)).
+- **GitHub `/latest` endpoint:** GitHub only creates it after the first
+  stable (non-prerelease) release. Nothing in-repo can conjure it; the
+  installers no longer depend on it (above).
+- **No public package ecosystem/index yet:** a hosted public registry
+  needs hosting/domain/operations outside this repo. Local or embedded
+  registries plus upstream index translation (`nupm index`) are shipped.
+- **Native-hardware breadth:** macOS and Ubuntu are now CI-tested on
+  hosted runners and ARM64 code paths are unit-tested under simulated
+  ARM64 environments, but physical-device variance (pre-11 Windows,
+  ARM64 Windows hardware, non-WSL interactive shells, exotic distros) is
+  still less exercised than Windows 11.
+- **Interactive elevation:** real UAC/`sudo` prompts are inherently
+  interactive and cannot run in CI; the paths are unit-tested with fake
+  elevation APIs.
+- **Hard NAT cases:** UPnP covers the common home-router case; double-NAT
+  / CGNAT networks still need an external tunnel or relay, which is out
+  of scope for the stdlib-only share/serve servers.
+- **Unsigned PyInstaller EXEs** may still trigger Defender heuristics on
+  some machines; with the embedded VERSIONINFO and optional signing the
+  remaining exposure is the missing certificate (above).
