@@ -3647,8 +3647,10 @@ def test_cli_main_no_suggestion_and_flag_only_scan(monkeypatch, tmp_path, capsys
 
     monkeypatch.setattr(cli, "build_parser", fake_build)
     monkeypatch.setattr(cli, "_suggest_command", lambda *a, **k: None)
+    # A known command bypasses the fast-typo path and reaches the
+    # SystemExit handler in main() with no suggestion available.
     with pytest.raises(SystemExit):
-        cli.main(["zzzzqqqq"])
+        cli.main(["help"])
     assert "Did you mean" not in capsys.readouterr().err
 
     # 1755->1764: fast scan over flag-only argv finds no suspect token.
@@ -3974,6 +3976,15 @@ def test_cmd_stress_flag_branches(tmp_path, monkeypatch):
             changed=True, base="", reuse="auto", extra_args=""))
     assert rc == 0
     assert "--baseline" in seen["cmd"] and "--reuse" in seen["cmd"]
+
+    # Direct (non-"auto") reuse value skips the newest-report lookup.
+    with mock.patch("subprocess.run", side_effect=fake_run):
+        rc = commands.cmd_stress(argparse.Namespace(
+            software=None, path=str(tmp_path), only="suite1", tier="quick",
+            baseline="", gate_severity="", changed=False, base="",
+            reuse="/tmp/specific.json", extra_args=""))
+    assert rc == 0
+    assert "/tmp/specific.json" in seen["cmd"]
 
 
 def test_install_reinstall_eviction_branches(tmp_path, monkeypatch):
