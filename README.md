@@ -109,11 +109,12 @@ family, flags, config, env vars) is in the **[full command reference](COMMANDS.m
 | Platform | Status |
 |----------|--------|
 | Windows 11 (x86_64) | Fully tested |
+| Ubuntu Linux | Fully tested |
+| Fedora Linux (ARM64, QEMU) | Fully tested (full suite) |
+| Arch Linux (ARM64, QEMU) | Fully tested (full suite) |
 | Windows ARM64 | CI-tested (native `windows-11-arm` runner, full suite) |
 | Windows Server 2022 | CI-tested (pre-11 generation) |
-| Ubuntu Linux (x86_64) | CI-tested (22.04 + latest, incl. e2e) |
-| Fedora / Arch Linux (ARM64) | QEMU-tested (arch/platform test files) |
-| macOS (ARM64) | CI-tested (`macos-latest`); less exercised than Windows 11 |
+| macOS (ARM64) | Coverage only — included in the combined 100% coverage measurement; not fully tested |
 
 **Telemetry: none.** Nothing is ever collected or sent. **License:** Apache-2.0
 — see [LICENSE](LICENSE) / [NOTICE](NOTICE).
