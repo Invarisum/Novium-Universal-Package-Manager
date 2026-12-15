@@ -1198,6 +1198,223 @@ def test_cmd_x_fallback_entrypoint_scan(tmp_path, monkeypatch, capsys):
     assert any("zzz.py" in str(part) for cmd in all_cmds for part in cmd)
 
 
+def test_onboard_write_launchers_windows_exe_and_none(tmp_path, monkeypatch):
+    from nupm import onboard
+
+    monkeypatch.setattr(onboard.sys, "platform", "win32")
+    exe = tmp_path / "nupm.exe"
+    exe.write_bytes(b"exe")
+    target_dir = tmp_path / "bin"
+    with mock.patch.object(onboard, "_entrypoints", return_value=(exe, None)):
+        written = onboard.write_launchers(target_dir, "user")
+    names = sorted(p.name for p in written)
+    assert names == ["novium-upm.cmd", "novium-upm.exe", "novium-upm.ps1",
+                     "nupm.cmd", "nupm.exe", "nupm.ps1"]
+    assert (target_dir / "nupm.exe").read_bytes() == b"exe"
+
+
+def test_onboard_write_launchers_windows_py_and_posix(tmp_path, monkeypatch):
+    from nupm import onboard
+
+    nupm_py = tmp_path / "novium-upm.py"
+    novium_py = tmp_path / "novium.py"
+    nupm_py.write_text("", encoding="utf-8")
+    novium_py.write_text("", encoding="utf-8")
+    monkeypatch.setattr(onboard.sys, "platform", "win32")
+    with mock.patch.object(onboard, "_entrypoints",
+                           return_value=(nupm_py, novium_py)), \
+            mock.patch.object(onboard, "_python_command",
+                              return_value=("py", ("-3",))):
+        written = onboard.write_launchers(tmp_path / "winbin", "user")
+    body = (tmp_path / "winbin" / "nupm.cmd").read_text(encoding="utf-8")
+    assert body.index('"py"') < body.index("-3") < body.index("novium-upm.py")
+    assert written
+
+    monkeypatch.setattr(onboard.sys, "platform", "linux")
+    with mock.patch.object(onboard, "_entrypoints",
+                           return_value=(nupm_py, novium_py)), \
+            mock.patch.object(onboard, "_python_command",
+                              return_value=("/opt/python/bin/python3", ())):
+        written = onboard.write_launchers(tmp_path / "posixbin", "user")
+    shim = tmp_path / "posixbin" / "nupm"
+    assert shim.read_text(encoding="utf-8").startswith("#!/usr/bin/env bash")
+    import os as _os
+    if _os.name != "nt":  # Windows filesystems don't store exec bits
+        assert shim.stat().st_mode & 0o111
+
+
+def test_onboard_install_shell_profiles_skips_and_errors(monkeypatch, tmp_path):
+    from nupm import onboard
+
+    target = tmp_path / ".profile"
+    with mock.patch("nupm.shell.render", return_value="snippet"), \
+            mock.patch("nupm.shell.default_profile", return_value=target), \
+            mock.patch("nupm.shell.install", lambda snippet, path: path):
+        written = onboard.install_shell_profiles(["bogus-shell", "bash"])
+    assert written == [target]
+
+    with mock.patch("nupm.shell.render", side_effect=OSError("read-only")):
+        assert onboard.install_shell_profiles(["bash"]) == []
+
+
+def test_onboard_register_paths(tmp_path, monkeypatch):
+    from nupm import onboard
+
+    bindir = tmp_path / "bin"
+    monkeypatch.setattr(onboard, "bin_dir", lambda scope="user": bindir)
+    launcher = bindir / ("nupm.cmd" if sys.platform.startswith("win") else "nupm")
+
+    def fake_write(directory, scope="user"):
+        directory.mkdir(parents=True, exist_ok=True)
+        launcher.write_text("fake", encoding="utf-8")
+        return [launcher]
+
+    # Dry run returns the info skeleton untouched.
+    info = onboard.register(dry_run=True, shells=[])
+    assert info["launchers"] == [] and info["verified"] is False
+    # Declined confirmation also returns untouched.
+    info = onboard.register(yes=False, shells=[], confirm=lambda prompt: False)
+    assert info["launchers"] == []
+
+    with mock.patch.object(onboard, "write_launchers", side_effect=fake_write), \
+            mock.patch.object(onboard, "add_to_path", return_value=True), \
+            mock.patch.object(onboard, "powershell_execution_policy",
+                              return_value="n/a"), \
+            mock.patch.object(onboard, "install_shell_profiles", return_value=[]), \
+            mock.patch.object(onboard.subprocess, "run",
+                              return_value=SimpleNamespace(returncode=0)):
+        info = onboard.register(yes=True, shells=[])
+    assert info["verified"] is True and info["path"] is True
+
+    # Launcher probe raising -> verified stays False.
+    with mock.patch.object(onboard, "write_launchers", side_effect=fake_write), \
+            mock.patch.object(onboard, "add_to_path", return_value=True), \
+            mock.patch.object(onboard, "powershell_execution_policy",
+                              return_value="n/a"), \
+            mock.patch.object(onboard, "install_shell_profiles", return_value=[]), \
+            mock.patch.object(onboard.subprocess, "run",
+                              side_effect=OSError("spawn failed")):
+        info = onboard.register(yes=True, shells=[])
+    assert info["verified"] is False
+
+
+def test_onboard_register_windows_policy_fix(tmp_path, monkeypatch):
+    from nupm import onboard
+
+    monkeypatch.setattr(onboard.sys, "platform", "win32")
+    bindir = tmp_path / "bin"
+    monkeypatch.setattr(onboard, "bin_dir", lambda scope="user": bindir)
+
+    def fake_write(directory, scope="user"):
+        directory.mkdir(parents=True, exist_ok=True)
+        launcher = directory / "nupm.cmd"
+        launcher.write_text("fake", encoding="utf-8")
+        return [launcher]
+
+    with mock.patch.object(onboard, "write_launchers", side_effect=fake_write), \
+            mock.patch.object(onboard, "add_to_path", return_value=True), \
+            mock.patch.object(onboard, "powershell_execution_policy",
+                              return_value="Restricted"), \
+            mock.patch.object(onboard, "_set_powershell_policy", return_value=True), \
+            mock.patch.object(onboard, "install_shell_profiles", return_value=[]), \
+            mock.patch.object(onboard.subprocess, "run",
+                              return_value=SimpleNamespace(returncode=0)):
+        info = onboard.register(yes=True, shells=("powershell",))
+    assert info["policy"] == "remotesigned" and info["verified"] is True
+
+
+def test_engine_discover_and_infer(tmp_path, monkeypatch):
+    from nupm import engine
+
+    assert engine.infer_tool_name("", "https://x/mytool-1.2.3-linux.tar.gz") == "mytool"
+    assert engine.infer_tool_name("download windows 1.2.3", "https://x/") == "tool"
+    with pytest.raises(ValueError, match="unsupported archive type"):
+        engine.archive_kind_from_url("https://x/f.zip", "rar")
+
+    html = (
+        "<p>outside text</p>"
+        '<a href="https://x/app-1.2.3.zip">App 1.2.3</a>'
+        '<a href="https://x/app-1.2.3.zip">Duplicate label</a>'
+        '<a href="#frag">skip</a><a href="mailto:a@b">skip</a>'
+        '<a href="https://x/readme.txt">skip</a>'
+        '<a href="https://x/app-linux-x86_64.deb">App Linux</a>'
+        '<a href="https://x/app.dmg">App Mac</a>'
+    )
+    monkeypatch.setattr(engine, "_platform", lambda: "linux")
+    monkeypatch.setattr(engine, "_arch", lambda: "x86_64")
+    found = engine.discover_downloads("https://x/downloads/", html=html)
+    urls = [c.url for c in found]
+    assert "https://x/app-1.2.3.zip" in urls
+    assert "https://x/app-linux-x86_64.deb" in urls
+    assert len(urls) == len(set(urls))
+    # Linux + arch + version bonuses rank the deb first.
+    assert found[0].url.endswith(".deb")
+
+    monkeypatch.setattr(engine, "_platform", lambda: "darwin")
+    found_mac = engine.discover_downloads("https://x/downloads/", html=html)
+    assert found_mac[0].url.endswith(".dmg")
+
+
+def test_engine_install_custom_cached_none_and_missing(tmp_path, monkeypatch):
+    from nupm import engine
+
+    monkeypatch.setattr(engine, "tools_root", lambda: tmp_path / "tools")
+    existing_exe = tmp_path / "toolbin"
+    existing_exe.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(engine, "installed",
+                        lambda key, ver="": {"version": ver, "exes": [str(existing_exe)],
+                                             "root": "/x"})
+    with mock.patch.object(engine, "download",
+                           side_effect=AssertionError("must not download")):
+        entry = engine.install_custom("tool", "https://x/tool.zip", version="1.0")
+    assert entry["cached"] is True
+
+    monkeypatch.setattr(engine, "installed", lambda *a, **k: None)
+    target = tmp_path / "tools" / "tool" / "custom"
+    target.mkdir(parents=True)
+    (target / "stale.txt").write_text("stale", encoding="utf-8")
+
+    def fake_download(url, dest, **kw):
+        dest.write_bytes(b"raw-exe")
+        return dest
+
+    with mock.patch.object(engine, "download", side_effect=fake_download), \
+            mock.patch.object(engine, "write_shims", return_value=[]):
+        entry = engine.install_custom("tool", "https://x/toolbin", archive="none")
+    assert entry["custom"] is True
+    assert not (target / "stale.txt").exists()  # stale target replaced
+    assert (target / "tool.exe").read_bytes() == b"raw-exe"
+
+    def empty_extract(archive, target, kind="zip"):
+        target.mkdir(parents=True, exist_ok=True)
+        return target
+
+    with mock.patch.object(engine, "download", side_effect=fake_download), \
+            mock.patch.object(engine, "extract", side_effect=empty_extract), \
+            pytest.raises(RuntimeError, match="no executable found"):
+        engine.install_custom("tool", "https://x/tool.zip", version="2.0")
+
+
+def test_engine_uninstall_paths(tmp_path, monkeypatch):
+    from nupm import engine
+
+    monkeypatch.setenv("NOVIUM_TOOLS_DIR", str(tmp_path))
+    assert engine.uninstall("ghost") is False
+
+    root = tmp_path / "uv" / "0.5.0"
+    root.mkdir(parents=True)
+    (root / "uv").write_bytes(b"x")
+    engine.save_manifest({"uv": {"version": "0.5.0", "root": str(root)}})
+    assert engine.uninstall("uv") is True
+    assert not root.exists()
+    assert engine.load_manifest() == {}
+
+    # Entry with a missing root dir still uninstalls cleanly from the manifest.
+    engine.save_manifest({"uv": {"version": "0.5.0", "root": str(tmp_path / "gone")}})
+    assert engine.uninstall("uv") is True
+    assert engine.load_manifest() == {}
+
+
 def _fake_winreg(*, path_value="C:\\existing", path_error=None, open_error=False):
     import contextlib as _ctx
 
@@ -1421,9 +1638,9 @@ def test_engine_install_python_fallback_and_no_exe(tmp_path, monkeypatch, capsys
         return target
 
     with mock.patch.object(engine, "download", side_effect=fake_download), \
-            mock.patch.object(engine, "extract", side_effect=empty_extract):
-        with pytest.raises(RuntimeError, match="no executable found"):
-            engine.install("uv", "0.5.0")
+            mock.patch.object(engine, "extract", side_effect=empty_extract), \
+            pytest.raises(RuntimeError, match="no executable found"):
+        engine.install("uv", "0.5.0")
 
 
 def test_engine_load_manifest_non_dict(tmp_path, monkeypatch):
