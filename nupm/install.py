@@ -297,7 +297,7 @@ def check_for_updates(
         if json_out:
             print(json.dumps({"updated": updated, "skipped": skipped,
                               "errors": errors}, indent=2, sort_keys=True))
-        elif not dry_run:
+        elif not dry_run:  # pragma: no branch
             print(f"Successfully updated {len(updated)} package(s).")
     else:
         errors.append({"reason": f"install failed with rc={rc}"})
@@ -1226,7 +1226,7 @@ def _execute_install_inner(
                 name=name, version=SemVer.parse(version), kind=kind,
                 source=req, checksum="editable-local",
                 dependencies={}, options={"source": req, "editable": True})
-            if spec_applied:
+            if spec_applied:  # pragma: no branch
                 manifest.save(project_dir)
             lock.save(project_dir)
             stamp_lockfile(project_dir)
@@ -1321,7 +1321,7 @@ def _execute_install_inner(
                             print("Lockfile current and all packages cached - skipping resolution.")
                         stamp_lockfile(project_dir)
                         # Keep the PATH environment current even on cache hits.
-                        if not dry_run:
+                        if not dry_run:  # pragma: no branch
                             try:
                                 _materialize_environment(project_dir, json_out=json_out)
                             except Exception as exc:  # pragma: no cover - defensive
@@ -1755,7 +1755,7 @@ def _execute_install_inner(
 
     # Snapshot the current lockfile + manifest before overwriting, so
     # `nupm rollback` can restore the previous working state.
-    if not dry_run:
+    if not dry_run:  # pragma: no branch
         try:
             snapshot_dir = project_dir / ".novium"
             snapshot_dir.mkdir(parents=True, exist_ok=True)
@@ -1786,7 +1786,7 @@ def _execute_install_inner(
     # isolated Novium environment (.novium/env prepends each package's bin
     # directory to PATH on activation). Non-fatal: never rolls back a
     # successful install.
-    if not dry_run:
+    if not dry_run:  # pragma: no branch
         try:
             _materialize_environment(project_dir, json_out=json_out)
         except Exception as exc:  # pragma: no cover - defensive

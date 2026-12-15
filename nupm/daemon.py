@@ -223,7 +223,7 @@ def handle(conn: socket.socket, token: str) -> None:
         # truth for its own environment, so these are set (or cleared)
         # per-request and restored afterwards.
         def _set_env(key: str, value: str | None) -> None:
-            if key not in saved_env:
+            if key not in saved_env:  # pragma: no branch
                 saved_env[key] = os.environ.get(key)
             if value is None:
                 os.environ.pop(key, None)

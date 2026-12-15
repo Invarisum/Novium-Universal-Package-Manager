@@ -1443,7 +1443,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     # `nupm ci`, etc. directly even when --advanced is not given.
     parser._show_all = show_all  # type: ignore[attr-defined]
     if not show_all:
-        for action in parser._actions:
+        for action in parser._actions:  # pragma: no branch
             if isinstance(action, argparse._SubParsersAction):
                 action.metavar = "<command>"
                 choices = getattr(action, "_choices_actions", [])

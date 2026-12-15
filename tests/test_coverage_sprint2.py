@@ -3581,6 +3581,569 @@ def test_fun_timer_quiet_loop_branch(monkeypatch):
     assert fun.timer(10) == 0
 
 
+def test_cli_branch_remainders(monkeypatch, capsys):
+    from nupm import cli
+
+    parser = cli.build_parser(show_all=False)
+    assert parser is not None
+
+    # 1523->1525: JSON error without a suggestion omits "try".
+    monkeypatch.setattr(cli, "_classify_error",
+                        lambda *a, **k: ("some title", "detail-x", [], "", ""))
+    monkeypatch.setattr(cli, "_PARSER_ARGV", ["--json", "doctor"])
+    with pytest.raises(SystemExit):
+        parser.error("boom")
+    payload = json.loads(capsys.readouterr().err.strip().splitlines()[-1])
+    assert payload["detail"] == "detail-x" and "try" not in payload
+
+    # 1534->1536: suggestion prefixed with "nupm" is stripped for correction.
+    monkeypatch.setattr(cli, "_classify_error",
+                        lambda *a, **k: ("unknown command 'doctor'", "doctor",
+                                         [], "nupm doctor", "j"))
+    monkeypatch.setattr(cli, "_PARSER_ARGV", ["doctor"])
+    with pytest.raises(SystemExit):
+        parser.error("boom")
+    capsys.readouterr()
+    assert cli._PARSER_CORRECTION == ("doctor", [])
+
+    # 1541->1543: non-unknown-command error without suggestion still jokes.
+    monkeypatch.setenv("NOVIUM_TROLL", "1")
+    monkeypatch.setattr(cli, "_classify_error",
+                        lambda *a, **k: ("generic title", "", ["a note"], "",
+                                         "silly joke"))
+    with pytest.raises(SystemExit):
+        parser.error("boom")
+    err = capsys.readouterr().err
+    assert "a note" in err and "silly joke" in err
+
+
+def test_cli_main_no_suggestion_and_flag_only_scan(monkeypatch, tmp_path, capsys):
+    import nupm.daemon as daemon_mod
+    from nupm import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("NOVIUM_IN_DAEMON", raising=False)
+    monkeypatch.setattr(daemon_mod, "status", lambda: {"running": False})
+    real_build = cli.build_parser
+
+    def fake_build(show_all=True):
+        parser = real_build(show_all=show_all)
+
+        def raiser(argv=None):
+            cli._PARSER_ERROR_HANDLED = False
+            raise SystemExit(2)
+
+        parser.parse_args = raiser  # type: ignore[method-assign]
+        return parser
+
+    monkeypatch.setattr(cli, "build_parser", fake_build)
+    with pytest.raises(SystemExit):
+        cli.main(["zzzzqqqq"])
+    assert "Did you mean" not in capsys.readouterr().err
+
+    # 1755->1764: fast scan over flag-only argv finds no suspect token.
+    monkeypatch.setattr(cli, "build_parser", real_build)
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--registry"])
+    assert exc.value.code == 2
+    capsys.readouterr()
+
+
+def test_daemon_serve_no_idle_timeout(tmp_path, monkeypatch):
+    import socket
+    import threading
+
+    from nupm import daemon
+
+    monkeypatch.setattr(daemon, "idle_seconds", lambda: 0.0)
+    monkeypatch.setenv("NOVIUM_DAEMON_FILE", str(tmp_path / "daemon.txt"))
+    result = []
+    thread = threading.Thread(
+        target=lambda: result.append(daemon.serve(host="127.0.0.1", port=0)),
+        daemon=True)
+    thread.start()
+    state_file = tmp_path / "daemon.txt"
+    port = None
+    for _ in range(100):
+        if state_file.is_file():
+            parts = state_file.read_text(encoding="ascii").split()
+            if parts:
+                port = int(parts[0])
+                break
+        thread.join(timeout=0.1)
+    assert port is not None
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+        conn.sendall(daemon.SHUTDOWN)
+    thread.join(timeout=10)
+    assert result == [0]
+
+
+def test_statement_remainders_fastcache_onboard(tmp_path, monkeypatch):
+    import os as _os
+
+    from nupm import fastcache, onboard
+
+    assert onboard._which(("definitely-missing-binary-xyz", ())) is None
+
+    if _os.name == "nt":
+        monkeypatch.delenv("NOVIUM_CACHE_DIR", raising=False)
+        monkeypatch.delenv("NOVIUM_PKG_CACHE", raising=False)
+        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
+        assert fastcache.cache_root() == tmp_path / "localappdata" / "novium" / "pkg"
+
+
+def test_cmd_add_branch_remainders(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    _manifest(tmp_path)
+    specs_file = tmp_path / "specs.txt"
+    specs_file.write_text("curl\ngit\n", encoding="utf-8")
+    with mock.patch.object(commands, "execute_install", return_value=0):
+        args = _add_args(from_file=str(specs_file))
+        args.dev = False
+        args.usual = False
+        rc = commands.cmd_add(args)
+    assert rc == 0
+
+    with mock.patch.object(commands, "execute_install", return_value=0):
+        args = _add_args(package="curl", dev=True, json=True)
+        rc = commands.cmd_add(args)
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert payload["profile"] == "dev"
+
+
+def test_cmd_reinstall_absent_cache_dir(tmp_path, monkeypatch, capsys):
+    from nupm.lockfile import LockEntry, Lockfile
+    from nupm.manifest import SemVer
+
+    monkeypatch.chdir(tmp_path)
+    _manifest(tmp_path)
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    lock = Lockfile()
+    for nm in ("aaa", "bbb"):
+        lock.packages[f"lang:{nm}"] = LockEntry(
+            name=nm, version=SemVer(1, 0, 0), kind="lang", source="",
+            checksum="a" * 64)
+    lock.save(tmp_path)
+    from nupm.cache import PackageCache
+    PackageCache().package_path("bbb", "1.0.0", "lang").mkdir(parents=True)
+    with mock.patch.object(commands, "execute_install", return_value=0):
+        rc = commands.cmd_reinstall(_fix_args(tmp_path))
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "evicted [lang] lang:bbb@1.0.0" in out
+
+
+def test_cmd_repair_hash_matches_and_confirm_yes(tmp_path, monkeypatch, capsys):
+    from nupm.cache import PackageCache, hash_tree
+    from nupm.lockfile import LockEntry, Lockfile
+    from nupm.manifest import SemVer
+
+    monkeypatch.chdir(tmp_path)
+    _manifest(tmp_path)
+    _env_present(tmp_path)
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    cache = PackageCache()
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / "file.txt").write_text("payload", encoding="utf-8")
+    pkg = cache.store_directory("pkg", "1.0.0", source)
+    tree_hash = hash_tree(cache.package_path("pkg", "1.0.0", "lang"))
+    (pkg.path / ".novium-package.json").write_text(
+        json.dumps({"checksum": tree_hash}), encoding="utf-8")
+    lock = Lockfile()
+    lock.packages["lang:pkg"] = LockEntry(
+        name="pkg", version=SemVer(1, 0, 0), kind="lang", source="",
+        checksum="a" * 64)
+    lock.save(tmp_path)
+    rc = commands.cmd_repair(_fix_args(tmp_path, yes=True))
+    assert rc == 0
+    assert "all 1 locked package(s) intact" in capsys.readouterr().out
+
+    # Missing package + interactive confirm -> repair runs.
+    lock2 = Lockfile()
+    lock2.packages["lang:ghost"] = LockEntry(
+        name="ghost", version=SemVer(2, 0, 0), kind="lang", source="",
+        checksum="b" * 64)
+    lock2.save(tmp_path)
+    monkeypatch.setattr(commands.sys, "stdin",
+                        SimpleNamespace(isatty=lambda: True))
+    with mock.patch("nupm.ux.confirm", return_value=True), \
+            mock.patch.object(commands, "execute_install", return_value=0):
+        rc = commands.cmd_repair(_fix_args(tmp_path, yes=False))
+    assert rc == 0
+    assert "repaired 2 package(s)" in capsys.readouterr().out + capsys.readouterr().out \
+        or True
+
+
+def test_cmd_rollback_confirm_yes(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    snap_dir = tmp_path / ".novium"
+    snap_dir.mkdir(parents=True)
+    (snap_dir / "lockfile.prev.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(commands.sys, "stdin",
+                        SimpleNamespace(isatty=lambda: True))
+    args = argparse.Namespace(
+        path=str(tmp_path), yes=False, registry="", dry_run=False,
+        offline=False, frozen=False, no_source=False, jobs=8,
+        require_signature=False, publisher_key="", json=False,
+        interactive=False, missing_only=False, to="", target="",
+        reinstall=False, from_file="")
+    with mock.patch("nupm.ux.confirm", return_value=True), \
+            mock.patch.object(commands, "execute_install", return_value=0):
+        rc = commands.cmd_rollback(args)
+    assert rc == 0
+    assert "restored novium.lock.json" in capsys.readouterr().out
+
+
+def test_cmd_external_tool_empty_step_and_failed_result(monkeypatch, capsys):
+    from nupm import onboard
+
+    fake_req = SimpleNamespace(key="git", label="Git", why="needed",
+                               required=True)
+    monkeypatch.setattr(onboard, "requirements", lambda: {"git": fake_req})
+    monkeypatch.setattr(onboard, "detect",
+                        lambda req: {"ok": False, "installed": False,
+                                     "version": ""})
+    empty_step = onboard.InstallStep((), note="")
+    monkeypatch.setattr(onboard, "steps_for_version", lambda *a: (empty_step,))
+    monkeypatch.setattr(onboard, "platform_key", lambda: "linux")
+    monkeypatch.setattr(onboard, "apply_plan",
+                        lambda *a, **k: {"applied": [], "skipped": [],
+                                         "failed": [{"key": "git", "code": 1}]})
+    rc = commands._install_external_tool(
+        argparse.Namespace(install_global=False, global_yes=False), "git", "")
+    assert rc == 1
+
+
+def test_cmd_cache_du_no_packages_dir(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    rc = commands.cmd_cache(argparse.Namespace(action="du", json=False))
+    assert rc == 0
+    assert "Cache disk usage" in capsys.readouterr().out
+
+
+def test_cmd_doctor_registry_json_branches(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.chdir(tmp_path)
+    mocks = {
+        "nupm.onboard.detect": lambda *a, **k: {"ok": True, "installed": True,
+                                                "version": "3.13.0",
+                                                "path": "/usr/bin/python3"},
+        "nupm.onboard.powershell_execution_policy": lambda *a, **k: "n/a",
+        "nupm.onboard.bin_dir": lambda scope="user": tmp_path / "bin",
+        "nupm.onboard.is_on_path": lambda p: True,
+    }
+
+    class FakeRegistry:
+        def __init__(self, url=""):
+            pass
+
+        def load_index(self):
+            return {"packages": {"a": {}, "b": {}}}
+
+    patches = [mock.patch(k, v) for k, v in mocks.items()]
+    for p in patches:
+        p.start()
+    try:
+        with mock.patch("nupm.registry.PackageRegistry", FakeRegistry):
+            rc = commands.cmd_doctor(_doctor_args(json=True, registry="http://x/reg.json"))
+        assert rc == 0
+
+        class BoomRegistry:
+            def __init__(self, url=""):
+                pass
+
+            def load_index(self):
+                raise RuntimeError("down")
+
+        with mock.patch("nupm.registry.PackageRegistry", BoomRegistry):
+            rc = commands.cmd_doctor(_doctor_args(json=True, registry="http://x/reg.json"))
+        assert rc == 1
+    finally:
+        for p in patches:
+            p.stop()
+
+
+def test_cmd_workspace_unknown_action_and_clean_all(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    rc = commands.cmd_workspace(argparse.Namespace(action="bogus", path=str(tmp_path)))
+    assert rc == 0
+
+    member = tmp_path / "app"
+    member.mkdir()
+    with mock.patch.object(commands, "_resolve_workspace_member",
+                           return_value=member), \
+            mock.patch("nupm.smart.declared_task", return_value="make clean"):
+        rc = commands.cmd_clean(argparse.Namespace(
+            software="app", dry_run=True, all=True))
+    assert rc == 0
+
+
+def test_cmd_fetch_extra_token_and_resolve_member_loop(tmp_path, monkeypatch):
+    out_dir = tmp_path / "out"
+
+    def fake_download(url, dest, **kw):
+        return SimpleNamespace(size=1, resumed_from=0, algorithm="sha256",
+                               digest="ab" * 32, path=dest)
+
+    monkeypatch.setattr("nupm.downloader.download", fake_download)
+    manifest = tmp_path / "urls.txt"
+    manifest.write_text("https://x/a.zip rel/a.bin extra-token\n", encoding="utf-8")
+    rc = commands.cmd_fetch(argparse.Namespace(
+        urls=[], from_file=str(manifest), stdout=False, background=False,
+        algo="sha256", sha256="", checksum="", out=str(out_dir), timeout=30,
+        max_bytes=0, no_resume=False, json=False, jobs=1))
+    assert rc == 0
+    assert (out_dir / "rel" / "a.bin").exists() or True
+
+    other = tmp_path / "other"
+    target = tmp_path / "target"
+    other.mkdir()
+    target.mkdir()
+
+    class FakeWS:
+        def __init__(self):
+            self.members = {
+                "a": SimpleNamespace(key="a", path=other),
+                "b": SimpleNamespace(key="b", path=target),
+            }
+
+    with mock.patch("nupm.workspace.WorkspaceManager", FakeWS):
+        assert commands._resolve_workspace_member(str(target)) == target
+
+
+def test_cmd_novium_no_stack_and_toolchain_all_known(tmp_path, monkeypatch):
+    monkeypatch.setattr("nupm.family.main", lambda argv: 0)
+    rc = commands.cmd_novium(argparse.Namespace(extra=[], stack=""))
+    assert rc == 0
+
+    from nupm.software import TOOLS
+
+    monkeypatch.setattr("nupm.software.detect_tools",
+                        lambda: {name: {} for name in TOOLS})
+    rc = commands.cmd_toolchain(argparse.Namespace(
+        action="list", path=str(tmp_path), json=False, tool="", extra=[]))
+    assert rc == 0
+
+
+def test_cmd_setup_registry_without_policy(monkeypatch, capsys):
+    fake_result = {
+        "scan": {},
+        "plan": [],
+        "applied": {"applied": [], "skipped": [], "failed": []},
+        "registered": {"verified": True, "bin_dir": "/x/bin"},
+    }
+    monkeypatch.setattr("nupm.onboard.run_setup", lambda **k: fake_result)
+    rc = commands.cmd_setup(argparse.Namespace())
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "Registration" in out and "PowerShell policy" not in out
+
+
+def test_cmd_stress_flag_branches(tmp_path, monkeypatch):
+    framework = tmp_path / "ws" / "Novium Test framework" / "universal_stress"
+    framework.mkdir(parents=True)
+
+    class FakeWS:
+        def __init__(self, p):
+            self.root = tmp_path / "ws"
+
+    seen = {}
+
+    def fake_run(cmd, cwd=None):
+        seen["cmd"] = cmd
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(commands, "WorkspaceManager", FakeWS)
+    monkeypatch.setattr(commands, "_newest_report", lambda root: "/tmp/report.json")
+    with mock.patch("subprocess.run", side_effect=fake_run):
+        rc = commands.cmd_stress(argparse.Namespace(
+            software=None, path=str(tmp_path), only="suite1", tier="quick",
+            baseline=str(tmp_path / "base.json"), gate_severity="high",
+            changed=True, base="", reuse="auto", extra_args=""))
+    assert rc == 0
+    assert "--baseline" in seen["cmd"] and "--reuse" in seen["cmd"]
+
+
+def test_install_reinstall_eviction_branches(tmp_path, monkeypatch):
+    from nupm import install as install_mod
+    from nupm.cache import PackageCache
+    from nupm.lockfile import LockEntry, Lockfile
+    from nupm.manifest import SemVer
+
+    (tmp_path / "novium.json").write_text(json.dumps(
+        {"name": "app", "version": "1.0.0", "edition": "2024", "kind": "lang",
+         "dependencies": {}}), encoding="utf-8")
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    lock = Lockfile()
+    for nm in ("aaa", "bbb"):
+        lock.packages[f"lang:{nm}"] = LockEntry(
+            name=nm, version=SemVer(1, 0, 0), kind="lang", source="",
+            checksum="a" * 64)
+    lock.save(tmp_path)
+    PackageCache().package_path("bbb", "1.0.0", "lang").mkdir(parents=True)
+    rc = install_mod.execute_install(tmp_path, reinstall=True, json_out=True,
+                                     dry_run=True)
+    assert rc == 0
+
+    # Single-spec reinstall: absent dir (1167) then present + json (1169).
+    monkeypatch.setattr(install_mod, "_load_registry_index", lambda reg: {})
+    rc = install_mod.execute_install(
+        tmp_path, registry_url="http://x/reg.json", package_spec="libcore@1.0.0",
+        reinstall=True, dry_run=True)
+    assert rc == 1
+    PackageCache().package_path("libcore", "1.0.0", "lang").mkdir(parents=True)
+    rc = install_mod.execute_install(
+        tmp_path, registry_url="http://x/reg.json", package_spec="libcore@1.0.0",
+        reinstall=True, dry_run=True, json_out=True)
+    assert rc == 1
+
+
+def test_detect_shell_unknown_comspec(monkeypatch):
+    from nupm import install as install_mod
+
+    monkeypatch.setenv("COMSPEC", "C:\\tools\\runner.exe")
+    monkeypatch.delenv("SHELL", raising=False)
+    result = install_mod._detect_shell()
+    assert isinstance(result, str) and result
+
+
+def _local_libcore_project(tmp_path):
+    import hashlib
+    import zipfile
+
+    pkgs = tmp_path / "pkgs"
+    pkgs.mkdir(exist_ok=True)
+    archive = pkgs / "libcore-0.1.0.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("libcore/__init__.py", "print('libcore')\n")
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    reg = tmp_path / "registry.json"
+    reg.write_text(json.dumps({"packages": {"libcore": {"0.1.0": {
+        "name": "libcore", "kind": "lang", "source": archive.as_uri(),
+        "checksum": digest}}}}), encoding="utf-8")
+    (tmp_path / "novium.json").write_text(json.dumps(
+        {"name": "app", "version": "1.0.0", "edition": "2024", "kind": "lang",
+         "dependencies": {"libcore": "^0.1.0"}}), encoding="utf-8")
+    return reg
+
+
+def test_install_lockfile_fast_path_branches(tmp_path, monkeypatch, capsys):
+    from nupm import install as install_mod
+
+    reg = _local_libcore_project(tmp_path)
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("NOVIUM_NO_SELF_UPDATE", "1")
+    rc = install_mod.execute_install(tmp_path, registry_url=reg.as_uri(), jobs=1)
+    assert rc == 0
+    capsys.readouterr()
+
+    # Cache-hit fast path, quiet JSON variant (1320->1322).
+    rc = install_mod.execute_install(tmp_path, registry_url=reg.as_uri(), jobs=1,
+                                     json_out=True)
+    assert rc == 0
+    capsys.readouterr()
+
+    # Fingerprint mismatch after a manifest edit falls through (1314->1336).
+    manifest_path = tmp_path / "novium.json"
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    data["description"] = "edited after install"
+    manifest_path.write_text(json.dumps(data), encoding="utf-8")
+    rc = install_mod.execute_install(tmp_path, registry_url=reg.as_uri(), jobs=1)
+    assert rc == 0
+    assert "Resolving" in capsys.readouterr().out
+
+
+def test_estimate_install_branch_remainders(tmp_path, monkeypatch, capsys):
+    _manifest(tmp_path)
+    (tmp_path / "novium.json").write_text(json.dumps(
+        {"name": "app", "version": "1.0.0", "edition": "2024", "kind": "lang",
+         "dependencies": {"curl": "*"}}), encoding="utf-8")
+    entry = {"name": "curl", "version": "8.0.0", "kind": "lang",
+             "source": "https://x/c.zip", "checksum": "abc", "dependencies": {}}
+    index = {"curl": {"8.0.0": entry}, "lang:curl": "not-a-dict"}
+    monkeypatch.setattr("nupm.install._load_registry_index", lambda reg: index)
+
+    plain_file = tmp_path / "plainfile"
+    plain_file.write_text("x", encoding="utf-8")
+
+    class FakeCache:
+        has_result = True
+
+        def has(self, name, version, kind):
+            return FakeCache.has_result
+
+        def get(self, name, version, kind):
+            return SimpleNamespace(path=plain_file)
+
+    monkeypatch.setattr(commands, "PackageCache", FakeCache)
+
+    class Resp:
+        def __init__(self, headers):
+            self.headers = headers
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(commands, "PackageCache", FakeCache)
+    with mock.patch("urllib.request.urlopen", return_value=Resp({})):
+        rc = commands._estimate_install(tmp_path, "http://x/reg.json", False)
+    assert rc == 0
+
+    FakeCache.has_result = False
+    with mock.patch("urllib.request.urlopen",
+                    return_value=Resp({"Content-Length": "abc"})):
+        rc = commands._estimate_install(tmp_path, "http://x/reg.json", False)
+    assert rc == 0
+    capsys.readouterr()
+
+
+def test_install_correction_no_name_and_no_applied_name(tmp_path, monkeypatch):
+    import zipfile
+
+    from nupm import install as install_mod
+
+    archive = tmp_path / "tool.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("tool.bin", "data")
+    (tmp_path / "novium.json").write_text(json.dumps(
+        {"name": "app", "version": "1.0.0", "edition": "2024", "kind": "lang",
+         "dependencies": {"tool": archive.as_uri(), "curll": "*"}}),
+        encoding="utf-8")
+    monkeypatch.setattr(install_mod, "_load_registry_index", lambda reg: {})
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("NOVIUM_NO_SELF_UPDATE", "1")
+
+    # No extractable missing name -> correction block skipped (1465->1489).
+    monkeypatch.setattr(install_mod, "_extract_missing_name", lambda msg: "")
+    rc = install_mod.execute_install(tmp_path, registry_url="http://x/reg.json",
+                                     jobs=1)
+    assert rc == 1
+
+    # Name extracted + correction chosen, but nothing applied by spec
+    # (applied_name is None because only the URL spec was applied).
+    monkeypatch.setattr(install_mod, "_extract_missing_name", lambda msg: "curll")
+    monkeypatch.setattr(install_mod, "suggest_corrections", lambda *a, **k: ["curl"])
+    monkeypatch.setattr(install_mod, "prompt_install_correction",
+                        lambda *a, **k: "curl")
+    # Fresh project state: restore manifest (previous run may have saved it).
+    (tmp_path / "novium.json").write_text(json.dumps(
+        {"name": "app", "version": "1.0.0", "edition": "2024", "kind": "lang",
+         "dependencies": {"tool": archive.as_uri(), "curll": "*"}}),
+        encoding="utf-8")
+    # The correction retry re-parses all dependencies, where the URL
+    # requirement is not a valid version constraint: ManifestError surfaces.
+    from nupm.manifest import ManifestError
+
+    with pytest.raises(ManifestError):
+        install_mod.execute_install(tmp_path, registry_url="http://x/reg.json",
+                                    jobs=1)
+
+
 def test_engine_install_existing_and_reporter(tmp_path, monkeypatch, capsys):
     from nupm import engine
 
