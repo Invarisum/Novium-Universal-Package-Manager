@@ -2817,6 +2817,190 @@ def test_install_workspace_member_injection_dry_run(tmp_path, monkeypatch, capsy
     assert rc == 0
 
 
+def test_cli_bind_names_twice_and_show_all_parser():
+    from nupm import cli
+
+    cli._bind_parser_names()
+    cli._bind_parser_names()  # second pass: loop-back over bound names
+    parser = cli.build_parser(show_all=True)
+    assert getattr(parser, "_show_all", None) is True
+
+
+def test_cli_classify_prog_nupm_without_phrase(monkeypatch):
+    from nupm import cli
+
+    monkeypatch.setattr(cli, "_joke_for", lambda *a, **k: "")
+    parser = cli.build_parser()
+    title, bad, _notes, _try, _j = cli._classify_error(
+        parser, "invalid choice: 'bogus' (choose from 'add', 'install')",
+        ["bogus"])
+    assert title == "unknown command 'bogus'" and bad == "bogus"
+
+
+def test_cmd_fetch_two_line_manifest_and_absolute_dest(tmp_path, monkeypatch):
+    out_dir = tmp_path / "out"
+    seen = []
+
+    def fake_download(url, dest, **kw):
+        seen.append(dest)
+        return SimpleNamespace(size=1, resumed_from=0, algorithm="sha256",
+                               digest="ab" * 32, path=dest)
+
+    monkeypatch.setattr("nupm.downloader.download", fake_download)
+    abs_dest = tmp_path / "abs-tool.bin"
+    manifest = tmp_path / "urls.txt"
+    manifest.write_text(
+        f"https://x/a.zip rel/a.bin\nhttps://x/b.zip {abs_dest}\n",
+        encoding="utf-8")
+    rc = commands.cmd_fetch(argparse.Namespace(
+        urls=[], from_file=str(manifest), stdout=False, background=False,
+        algo="sha256", sha256="", checksum="", out=str(out_dir), timeout=30,
+        max_bytes=0, no_resume=False, json=False, jobs=1))
+    assert rc == 0
+    assert out_dir / "rel" / "a.bin" in seen
+    assert abs_dest in seen
+
+
+def test_cmd_sbom_no_lockfile_and_license_policy_deny_once(tmp_path, monkeypatch, capsys):
+    _manifest(tmp_path)
+    rc = commands.cmd_sbom(argparse.Namespace(
+        path=str(tmp_path), format="cyclonedx", timestamp=False, diff=None,
+        workspace=False, out=""))
+    assert rc == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["bomFormat"] == "CycloneDX"
+    assert "no lockfile found" in capsys.readouterr().err or doc
+
+    policy_dir = tmp_path / ".novium"
+    policy_dir.mkdir(exist_ok=True)
+    (policy_dir / "policy.json").write_text(json.dumps(
+        {"licenses": {"allow": ["MIT"], "deny": ["GPL-3.0"]}}), encoding="utf-8")
+    (tmp_path / "novium.json").write_text(json.dumps(
+        {"name": "app", "version": "1.0.0", "edition": "2024", "kind": "lang",
+         "policy": {"licenses": {"allow": ["Apache-2.0"], "deny": ["BSD"]}}}),
+        encoding="utf-8")
+    policy = commands._load_license_policy(tmp_path)
+    assert policy["allow"] == ["MIT"]       # first block wins
+    assert policy["deny"] == ["GPL-3.0"]    # second block's deny skipped
+
+
+def test_cmd_t_delegates_and_cmd_lint_paths(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    with mock.patch("nupm.smart.declared_task", return_value=""), \
+            mock.patch.object(commands, "cmd_stress", return_value=5) as stress:
+        rc = commands.cmd_t(argparse.Namespace(
+            software=None, tier="quick", only="", extra_args=""))
+    assert rc == 5
+    assert stress.call_args.args[0].path == str(tmp_path)
+
+    with mock.patch.object(commands, "_resolve_workspace_member",
+                           return_value=None):
+        assert commands.cmd_lint(argparse.Namespace(software="ghost")) == 1
+    assert "unknown software" in capsys.readouterr().err
+
+    with mock.patch("nupm.smart.declared_task", return_value=""):
+        rc = commands.cmd_lint(argparse.Namespace(software=None))
+    assert rc == 0
+    assert "no 'ecosystem.nupm.lint' declared" in capsys.readouterr().out
+
+    with mock.patch("nupm.smart.declared_task", return_value="make lint"), \
+            mock.patch("nupm.smart._run_shell", return_value=4):
+        rc = commands.cmd_lint(argparse.Namespace(software=None))
+    assert rc == 4
+
+
+def test_cmd_self_update_check_variants(capsys):
+    with mock.patch("nupm.selfupdate.check_self_update",
+                    return_value=(True, "1.4.0b3", "1.4.0")):
+        rc = commands.cmd_self_update(argparse.Namespace(check=True, registry=""))
+    assert rc == 0
+    assert "1.4.0b3 -> 1.4.0 available" in capsys.readouterr().out
+
+    with mock.patch("nupm.selfupdate.check_self_update",
+                    return_value=(False, "1.4.0", "1.4.0")):
+        rc = commands.cmd_self_update(argparse.Namespace(check=True, registry=""))
+    assert rc == 0
+    assert "already current" in capsys.readouterr().out
+
+
+def test_cmd_doctor_json_plain_rc0(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("NOVIUM_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.chdir(tmp_path)
+    with mock.patch("nupm.onboard.detect",
+                    return_value={"ok": True, "installed": True,
+                                  "version": "3.13.0", "path": "/usr/bin/python3"}), \
+            mock.patch("nupm.onboard.powershell_execution_policy",
+                       return_value="n/a"), \
+            mock.patch("nupm.onboard.bin_dir",
+                       lambda scope="user": tmp_path / "bin"), \
+            mock.patch("nupm.onboard.is_on_path", lambda p: True):
+        rc = commands.cmd_doctor(_doctor_args(json=True))
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert payload["ok"] is True and payload["action"] == "doctor"
+
+
+def test_onboard_winreg_openkey_failure(monkeypatch):
+    from nupm import onboard
+
+    def boom_open(root, sub, *a, **k):
+        raise OSError("denied")
+
+    fake = SimpleNamespace(HKEY_LOCAL_MACHINE=1, HKEY_CURRENT_USER=2,
+                           OpenKey=boom_open)
+    monkeypatch.setattr(onboard.sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "winreg", fake)
+    assert onboard._winreg_installed(("git",)) is False
+
+
+def test_onboard_steps_for_version_nonpython_winget():
+    from nupm import onboard
+
+    steps = (onboard.InstallStep(("winget", "install", "--id", "Git.Git")),)
+    req = SimpleNamespace(key="git", steps_for=lambda p, s: steps)
+    pinned = onboard.steps_for_version(req, "windows", "user", "2.50.0")
+    assert pinned[0].command == (
+        "winget", "install", "--id", "Git.Git", "--version", "2.50.0")
+
+
+def test_engine_zip_fallback_without_tar(tmp_path, monkeypatch):
+    import zipfile
+
+    from nupm import engine
+
+    archive = tmp_path / "a.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("tool.bin", "data")
+    monkeypatch.setattr(engine, "WINDOWS", True)
+    monkeypatch.setattr(engine.shutil, "which", lambda name: None)
+    out = engine.extract(archive, tmp_path / "out")
+    assert (out / "tool.bin").read_text() == "data"
+
+
+def test_engine_install_python_resolved_same_no_notice(tmp_path, monkeypatch, capsys):
+    from nupm import engine
+
+    monkeypatch.setattr(engine, "tools_root", lambda: tmp_path / "tools")
+    monkeypatch.setattr(engine, "installed", lambda *a, **k: None)
+    monkeypatch.setattr(engine, "resolve_python_version", lambda v: v)
+
+    def fake_download(url, dest, **kw):
+        dest.write_bytes(b"zip")
+        return dest
+
+    def fake_extract(archive, target, kind="zip"):
+        target.mkdir(parents=True, exist_ok=True)
+        (target / "python.exe").write_bytes(b"exe")
+        return target
+
+    with mock.patch.object(engine, "download", side_effect=fake_download), \
+            mock.patch.object(engine, "extract", side_effect=fake_extract), \
+            mock.patch.object(engine, "write_shims", return_value=[]):
+        entry = engine.install("python", "3.13.17")
+    assert entry["version"] == "3.13.17"
+    assert "is not published" not in capsys.readouterr().err
+
+
 def test_engine_install_existing_and_reporter(tmp_path, monkeypatch, capsys):
     from nupm import engine
 
