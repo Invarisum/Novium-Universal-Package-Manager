@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -1197,6 +1198,261 @@ def test_cmd_x_fallback_entrypoint_scan(tmp_path, monkeypatch, capsys):
     assert any("zzz.py" in str(part) for cmd in all_cmds for part in cmd)
 
 
+def _fake_winreg(*, path_value="C:\\existing", path_error=None, open_error=False):
+    import contextlib as _ctx
+
+    calls = {"set": []}
+
+    @ _ctx.contextmanager
+    def fake_open(root, sub, *a, **k):
+        if open_error:
+            raise OSError("denied")
+        yield "key"
+
+    def fake_query(key, name):
+        if path_error:
+            raise path_error
+        return (path_value, 2)
+
+    fake = SimpleNamespace(
+        HKEY_LOCAL_MACHINE=1, HKEY_CURRENT_USER=2, KEY_READ=1, KEY_WRITE=2,
+        REG_EXPAND_SZ=2, OpenKey=fake_open, QueryValueEx=fake_query,
+        SetValueEx=lambda *a: calls["set"].append(a),
+    )
+    return fake, calls
+
+
+def test_onboard_windows_add_path_branches(monkeypatch):
+    from nupm import onboard
+
+    monkeypatch.setattr(onboard.sys, "platform", "win32")
+    broadcast = []
+    monkeypatch.setattr(onboard, "_broadcast_setting_change",
+                        lambda: broadcast.append(1))
+
+    # Path value missing -> treated as empty, then appended + broadcast.
+    fake, calls = _fake_winreg(path_error=FileNotFoundError("no path"))
+    monkeypatch.setitem(sys.modules, "winreg", fake)
+    target = Path("C:\\Novium\\bin")
+    assert onboard._windows_add_path(target, "user") is True
+    assert calls["set"] and broadcast == [1]
+
+    # Already present (quoted, different case) -> no write, still True.
+    fake2, calls2 = _fake_winreg(path_value='"c:\\novium\\bin";C:\\other')
+    monkeypatch.setitem(sys.modules, "winreg", fake2)
+    assert onboard._windows_add_path(target, "global") is True
+    assert calls2["set"] == []
+
+    # Registry open failure -> False.
+    fake3, _ = _fake_winreg(open_error=True)
+    monkeypatch.setitem(sys.modules, "winreg", fake3)
+    assert onboard._windows_add_path(target, "user") is False
+
+    # winreg module unavailable -> False.
+    monkeypatch.setitem(sys.modules, "winreg", None)
+    assert onboard._windows_add_path(target, "user") is False
+
+
+def test_onboard_broadcast_and_refresh_path(monkeypatch, tmp_path):
+    from nupm import onboard
+
+    monkeypatch.setattr(onboard.sys, "platform", "linux")
+    onboard._broadcast_setting_change()  # non-win no-op
+
+    monkeypatch.setattr(onboard.sys, "platform", "win32")
+    import ctypes as _ctypes
+    monkeypatch.setattr(_ctypes, "windll",
+                        SimpleNamespace(user32=SimpleNamespace()), raising=False)
+    onboard._broadcast_setting_change()  # SendMessageTimeoutW missing -> swallowed
+
+    # POSIX refresh prepends ~/.local/bin when present.
+    fake_home = tmp_path / "home"
+    (fake_home / ".local" / "bin").mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+    monkeypatch.setattr(onboard.sys, "platform", "linux")
+    monkeypatch.setenv("PATH", "/usr/bin")
+    onboard.refresh_path()
+    import os as _os
+    assert _os.environ["PATH"].startswith(str(fake_home / ".local" / "bin"))
+
+    # Windows refresh merges registry PATH parts not already present.
+    monkeypatch.setattr(onboard.sys, "platform", "win32")
+    monkeypatch.setattr(onboard, "is_admin", lambda: False)
+    fake, _calls = _fake_winreg(path_value="C:\\newtool;C:\\existing")
+    fake.HKEY_CURRENT_USER = 2
+    monkeypatch.setitem(sys.modules, "winreg", fake)
+    monkeypatch.setenv("PATH", "C:\\existing")
+    onboard.refresh_path()
+    assert "C:\\newtool" in _os.environ["PATH"]
+
+    # Registry failure is swallowed.
+    monkeypatch.setenv("PATH", "C:\\keep")
+    fake_bad, _ = _fake_winreg(open_error=True)
+    monkeypatch.setitem(sys.modules, "winreg", fake_bad)
+    onboard.refresh_path()
+    assert _os.environ["PATH"] == "C:\\keep"
+
+
+def test_onboard_posix_add_path_variants(tmp_path, monkeypatch):
+    from nupm import onboard
+
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+    monkeypatch.setattr(onboard.sys, "platform", "linux")
+    dest = tmp_path / "bin"
+
+    # User scope: appends to ~/.profile.
+    assert onboard._posix_add_path(dest, "user") is True
+    assert str(dest) in (fake_home / ".profile").read_text(encoding="utf-8")
+    # Already present -> True without duplicating.
+    assert onboard._posix_add_path(dest, "user") is True
+
+    # Global scope without admin and without sudo -> False.
+    monkeypatch.setattr(onboard, "is_admin", lambda: False)
+    monkeypatch.setattr(onboard.shutil, "which", lambda name: None)
+    assert onboard._posix_add_path(dest, "global") is False
+
+    # Global scope with sudo -> True via sudo sh -c.
+    ran = []
+    monkeypatch.setattr(onboard.shutil, "which", lambda name: "/usr/bin/sudo")
+    monkeypatch.setattr(onboard.subprocess, "run",
+                        lambda *a, **k: ran.append(a))
+    assert onboard._posix_add_path(dest, "global") is True
+    assert ran and ran[0][0][0] == "sudo"
+
+    # Unwritable target (profile path is a directory) -> False.
+    (fake_home / ".profile").unlink()
+    (fake_home / ".profile").mkdir()
+    assert onboard._posix_add_path(dest, "user") is False
+
+
+def test_onboard_bin_dirs_and_policy_helpers(monkeypatch, tmp_path):
+    from nupm import onboard
+
+    monkeypatch.setattr(onboard.sys, "platform", "linux")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    assert onboard.bin_dir("global") == Path("/usr/local/bin")
+    assert onboard.bin_dir("user") == tmp_path / ".local" / "bin"
+    assert onboard.install_dir("global") == Path("/usr/local/lib/novium")
+    assert onboard.install_dir("user") == tmp_path / ".novium" / "nupm"
+
+    # _which_quiet swallows AttributeError from a spoofed platform.
+    def boom(name):
+        raise AttributeError("no _winapi")
+
+    monkeypatch.setattr(onboard.shutil, "which", boom)
+    assert onboard._which_quiet("python") is None
+
+    # Execution policy: non-Windows, empty output, and a real value.
+    monkeypatch.setattr(onboard.sys, "platform", "linux")
+    assert onboard.powershell_execution_policy() == "n/a"
+    monkeypatch.setattr(onboard.sys, "platform", "win32")
+    monkeypatch.setattr(onboard, "_powershell_exe", lambda: "powershell")
+    monkeypatch.setattr(onboard, "_run", lambda argv: "")
+    assert onboard.powershell_execution_policy() == "unknown"
+    monkeypatch.setattr(onboard, "_run", lambda argv: "RemoteSigned\n")
+    assert onboard.powershell_execution_policy() == "RemoteSigned"
+
+    # _set_powershell_policy OSError -> False.
+    with mock.patch.object(onboard.subprocess, "run",
+                           side_effect=OSError("spawn failed")):
+        assert onboard._set_powershell_policy() is False
+
+
+def test_engine_python_version_resolution(monkeypatch):
+    from nupm import engine
+
+    class Resp:
+        def read(self):
+            return (b'<a href="3.13.1/">x</a><a href="3.11.0/">y</a>'
+                    b'<a href="3.13.1/">dup</a><a href="other/">z</a>')
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(engine.urllib.request, "urlopen",
+                        lambda req, timeout=None: Resp())
+    assert engine.available_python_versions() == ["3.11.0", "3.13.1"]
+
+    def boom_urlopen(req, timeout=None):
+        raise OSError("offline")
+
+    monkeypatch.setattr(engine.urllib.request, "urlopen", boom_urlopen)
+    assert engine.available_python_versions() == []
+
+    monkeypatch.setattr(engine, "available_python_versions",
+                        lambda: ["3.11.0", "3.13.1"])
+    assert engine.resolve_python_version("3.13.1") == "3.13.1"
+    assert engine.resolve_python_version("3.12.9") == "3.11.0"
+    assert engine.resolve_python_version("3.10.0") == "3.11.0"
+    monkeypatch.setattr(engine, "available_python_versions", lambda: [])
+    assert engine.resolve_python_version("3.12.9") == "3.12.9"
+
+
+def test_engine_install_python_fallback_and_no_exe(tmp_path, monkeypatch, capsys):
+    from nupm import engine
+
+    monkeypatch.setattr(engine, "tools_root", lambda: tmp_path)
+    monkeypatch.setattr(engine, "installed", lambda *a, **k: None)
+    monkeypatch.setattr(engine, "resolve_python_version", lambda v: "3.13.1")
+
+    def fake_download(url, dest, **kw):
+        dest.write_bytes(b"zip")
+        return dest
+
+    def fake_extract(archive, target, kind="zip"):
+        target.mkdir(parents=True, exist_ok=True)
+        (target / "python.exe").write_bytes(b"exe")
+        return target
+
+    with mock.patch.object(engine, "download", side_effect=fake_download), \
+            mock.patch.object(engine, "extract", side_effect=fake_extract), \
+            mock.patch.object(engine, "write_shims", return_value=[]):
+        entry = engine.install("python", "3.12.99")
+    assert entry["version"] == "3.13.1"
+    assert "is not published; using 3.13.1" in capsys.readouterr().err
+
+    def empty_extract(archive, target, kind="zip"):
+        target.mkdir(parents=True, exist_ok=True)
+        return target
+
+    with mock.patch.object(engine, "download", side_effect=fake_download), \
+            mock.patch.object(engine, "extract", side_effect=empty_extract):
+        with pytest.raises(RuntimeError, match="no executable found"):
+            engine.install("uv", "0.5.0")
+
+
+def test_engine_load_manifest_non_dict(tmp_path, monkeypatch):
+    from nupm import engine
+
+    monkeypatch.setenv("NOVIUM_TOOLS_DIR", str(tmp_path))
+    manifest = tmp_path / "installed.json"
+    manifest.write_text("[1, 2, 3]", encoding="utf-8")
+    assert engine.load_manifest() == {}
+    manifest.write_text('{"uv": {"version": "1"}}', encoding="utf-8")
+    assert engine.load_manifest() == {"uv": {"version": "1"}}
+
+
+def test_engine_write_shims_posix(tmp_path, monkeypatch):
+    from nupm import engine
+
+    monkeypatch.setattr(engine, "WINDOWS", False)
+    monkeypatch.setattr(engine, "bin_dir", lambda scope="user": tmp_path / "bin")
+    exe = tmp_path / "python3.13"
+    exe.write_bytes(b"fake")
+    written = engine.write_shims("python", [exe], "user")
+    names = sorted(p.name for p in written)
+    assert names == ["python", "python3", "python3.13"] or set(names) >= {"python", "python3"}
+    shim = tmp_path / "bin" / "python3"
+    assert shim.read_text(encoding="utf-8").startswith("#!/usr/bin/env bash")
+    import os as _os
+    assert _os.access(shim, _os.X_OK) or (shim.stat().st_mode & 0o111)
+
+
 def test_cmd_x_registry_lock_missing_entry(tmp_path, monkeypatch, capsys):
     cache = mock.Mock()
     cache.package_path.return_value = tmp_path / "absent"
@@ -1369,6 +1625,178 @@ def test_cmd_r_unknown_json_and_flag_recovery(tmp_path, monkeypatch, capsys):
             extra=["--no-sync", "--no-env", "--", "arg1"]))
     assert rc == 0
     assert seen == {"extra": ["arg1"], "no_sync": True, "use_env": False}
+
+
+def test_onboard_detect_fallback_chain(monkeypatch):
+    from nupm import onboard
+
+    req = onboard.requirements()["git"]
+    monkeypatch.setattr(onboard.sys, "platform", "win32")
+    monkeypatch.setattr(onboard, "_RUNNING_UNDER_PYTEST", False)
+    monkeypatch.setattr(onboard, "_which", lambda cand: None)
+
+    with mock.patch.object(onboard, "_winget_installed", return_value=True):
+        info = onboard.detect(req)
+    assert info["installed"] is True and info["path"] == req.winget_id
+
+    with mock.patch.object(onboard, "_winget_installed", return_value=False), \
+            mock.patch.object(onboard, "_winreg_installed", return_value=True):
+        info = onboard.detect(req)
+    assert info["path"] == req.label
+
+    with mock.patch.object(onboard, "_winget_installed", return_value=False), \
+            mock.patch.object(onboard, "_winreg_installed", return_value=False), \
+            mock.patch.object(onboard, "_common_path_installed", return_value=True):
+        info = onboard.detect(req)
+    assert info["path"] == req.common_exes[0]
+
+
+def test_onboard_detect_frozen_python_note(monkeypatch):
+    from nupm import onboard
+
+    monkeypatch.setattr(onboard, "_which", lambda cand: None)
+    monkeypatch.setattr(onboard, "is_frozen", lambda: True)
+    info = onboard.detect(onboard.requirements()["python"])
+    assert info["installed"] is False
+    assert "bundled executable" in info["note"]
+
+
+def test_onboard_build_plan_unknown_and_optional(monkeypatch):
+    from nupm import onboard
+
+    assert onboard.build_plan({"ghost": {"installed": False}}) == []
+    found = {"uv": {"installed": True, "ok": True, "version": "0.5.0"}}
+    actions = onboard.build_plan(found, include_optional=True)
+    assert len(actions) == 1 and actions[0].kind == "optional"
+
+
+def test_onboard_is_admin_branches(monkeypatch):
+    import ctypes as _ctypes
+
+    from nupm import onboard
+
+    def boom(*a, **k):
+        raise OSError("no windll")
+
+    fake = SimpleNamespace(shell32=SimpleNamespace(IsUserAnAdmin=boom))
+    monkeypatch.setattr(onboard.sys, "platform", "win32")
+    monkeypatch.setattr(_ctypes, "windll", fake, raising=False)
+    assert onboard.is_admin() is False
+
+    monkeypatch.setattr(onboard.sys, "platform", "linux")
+    monkeypatch.setattr(onboard.os, "geteuid", lambda: 0, raising=False)
+    assert onboard.is_admin() is True
+    monkeypatch.setattr(onboard.os, "geteuid", lambda: 1000, raising=False)
+    assert onboard.is_admin() is False
+
+
+def test_onboard_steps_for_version_pinning():
+    from nupm import onboard
+
+    steps = (
+        onboard.InstallStep(("winget", "install", "--id", "Python.Python.3.13",
+                             "--version", "3.13.0")),
+        onboard.InstallStep(("winget", "install", "--id", "Python.Python.3.13")),
+        onboard.InstallStep(("choco", "install", "git")),
+        onboard.InstallStep((), note="install manually"),
+        onboard.InstallStep(("engine",), engine_key="uv"),
+    )
+    req = SimpleNamespace(key="python", steps_for=lambda p, s: steps)
+    pinned = onboard.steps_for_version(req, "windows", "user", "3.13.2")
+    assert pinned[0].command[-2:] == ("--version", "3.13.0")  # not duplicated
+    assert pinned[1].command[3] == "Python.Python.3.13"
+    assert pinned[1].command[-2:] == ("--version", "3.13.2")
+    assert pinned[2].command[-1] == "--version=3.13.2"
+    assert pinned[3].note.endswith("(requested version 3.13.2)")
+    assert pinned[4].version == "3.13.2"
+
+    short = onboard.steps_for_version(req, "windows", "user", "3")
+    assert short[1].command[3] == "Python.Python.3.13"  # no minor, id untouched
+
+
+def _action(key="git", steps=(), kind="install", current="missing"):
+    from nupm import onboard
+
+    return onboard.Action(key=key, label=key.title(), kind=kind,
+                          current=current, wanted="present", reason="test",
+                          steps=tuple(steps), required=True)
+
+
+def test_onboard_apply_plan_skip_dry_and_manual(monkeypatch):
+    from nupm import onboard
+
+    step = onboard.InstallStep(("git", "install"))
+    progress_calls = []
+    progress = lambda done, total: progress_calls.append((done, total))  # noqa: E731
+
+    # Optional / step-less actions are skipped silently.
+    result = onboard.apply_plan([_action(kind="optional")], progress=progress)
+    assert result["applied"] == [] and result["skipped"] == []
+
+    # Dry run records without executing.
+    result = onboard.apply_plan([_action(steps=[step])], dry_run=True,
+                                progress=progress)
+    assert result["applied"] == [{"key": "git", "dry_run": True}]
+
+    # Declined confirmation -> skipped.
+    result = onboard.apply_plan([_action(steps=[step])],
+                                confirm=lambda prompt: False)
+    assert result["skipped"] == ["git"]
+
+    # Manual step (no command) -> skipped with progress tick.
+    manual = onboard.InstallStep((), note="install it yourself")
+    result = onboard.apply_plan([_action(steps=[manual])], yes=True,
+                                progress=progress)
+    assert result["skipped"] == ["git"]
+    assert progress_calls[-1][0] >= 1
+
+
+def test_onboard_apply_plan_elevated_and_direct_failures(monkeypatch):
+    from nupm import onboard
+
+    step = onboard.InstallStep(("winget", "install", "--id", "Git.Git"))
+    refreshed = []
+    monkeypatch.setattr(onboard, "refresh_path", lambda: refreshed.append(1))
+    monkeypatch.setattr(onboard, "_prepare", lambda s, scope: (s.command, True))
+    monkeypatch.setattr(onboard, "is_admin", lambda: False)
+
+    with mock.patch.object(onboard, "elevate_and_run", return_value=0):
+        result = onboard.apply_plan([_action(steps=[step])], yes=True)
+    assert result["applied"] == ["git"] and refreshed == [1]
+
+    with mock.patch.object(onboard, "elevate_and_run", return_value=9):
+        result = onboard.apply_plan([_action(steps=[step])], yes=True)
+    assert result["failed"] == [{"key": "git", "code": 9}]
+
+    monkeypatch.setattr(onboard, "_prepare", lambda s, scope: (s.command, False))
+    with mock.patch.object(onboard.subprocess, "run",
+                           side_effect=onboard.subprocess.TimeoutExpired("x", 1)):
+        result = onboard.apply_plan([_action(steps=[step])], yes=True)
+    assert result["failed"] == [{"key": "git", "error": "timeout"}]
+
+    with mock.patch.object(onboard.subprocess, "run",
+                           side_effect=OSError("no spawn")):
+        result = onboard.apply_plan([_action(steps=[step])], yes=True)
+    assert result["failed"][0]["error"] == "no spawn"
+
+
+def test_onboard_apply_plan_engine_step(monkeypatch):
+    from nupm import onboard
+
+    step = onboard.InstallStep((), engine_key="uv")
+    monkeypatch.delenv("PATH", raising=False)
+    monkeypatch.setenv("PATH", "/usr/bin")
+    with mock.patch("nupm.engine.install",
+                    return_value={"version": "0.5.0", "root": "/opt/uv"}), \
+            mock.patch("nupm.engine.bin_dir", lambda scope="user": "/opt/uv/bin"):
+        result = onboard.apply_plan([_action(key="uv", steps=[step])], yes=True)
+    assert result["applied"] == ["uv"]
+    import os as _os
+    assert _os.environ["PATH"].startswith("/opt/uv/bin")
+
+    with mock.patch("nupm.engine.install", side_effect=RuntimeError("bad zip")):
+        result = onboard.apply_plan([_action(key="uv", steps=[step])], yes=True)
+    assert result["failed"] == [{"key": "uv", "error": "bad zip"}]
 
 
 def _doctor_args(**kw):
