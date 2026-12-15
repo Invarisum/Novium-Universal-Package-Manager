@@ -60,9 +60,12 @@ mypy + coverage + lock + harden), 2026-12-15, via PR #8.
 - **Windows EXE identity:** builds now embed a per-executable
   `VERSIONINFO` resource (company/product/file version) via
   `--version-file`, as `WINDOWS.md` always required.
-- **Test coverage:** targeted suites for the previously lagging modules
-  (`cli`, `daemon`, `troll`, plus `components`/`indexes`); the suite-wide
-  CI floor stays at 95%.
+- **Test coverage:** 100% statements and 100% branches when the per-job
+  coverage data from Linux, Windows and macOS CI is merged (each job
+  uploads its `.coverage` artifact; `coverage combine` with a `[paths]`
+  prefix mapping unifies the runner-specific file paths). A single
+  platform run cannot reach 100% branches because of platform-exclusive
+  edges, so the per-job CI floor in `pyproject.toml` stays at 95%.
 
 ## Remaining — external blockers (cannot be closed by code alone)
 
@@ -87,9 +90,10 @@ mypy + coverage + lock + harden), 2026-12-15, via PR #8.
 - **Native-hardware breadth:** macOS (`macos-latest`), Ubuntu (22.04 +
   latest), **Windows ARM64 (`windows-11-arm`, native)**, **Windows
   Server 2022 (`windows-2022`, pre-11 generation)**, Fedora 44 ARM64
-  (QEMU, 171 passed over platform/engine/components/indexes/
-  known-issues files), and Arch Linux ARM (QEMU, 171 passed, same
-  files) are all executed. **Decision (2026-12-15): macOS under QEMU is not pursued** —
+  (QEMU full suite: 2520 passed; the one failure is the parser-build
+  <1000 ms perf budget exceeded under TCG emulation at 1149 ms), and
+  Arch Linux ARM (QEMU full suite: 2521 passed, 0 failed) are all
+  executed at the same suite level as the Windows 11 build. **Decision (2026-12-15): macOS under QEMU is not pursued** —
   there is no legitimate downloadable macOS installer image for QEMU
   (Apple restricts macOS virtualization to Apple hardware); native
   `macos-latest` CI is the accepted macOS coverage. What remains less
