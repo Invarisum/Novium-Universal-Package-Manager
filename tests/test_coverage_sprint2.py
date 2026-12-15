@@ -3111,11 +3111,15 @@ def test_daemon_handle_restores_env_and_serve_shutdown(tmp_path, monkeypatch):
         daemon=True)
     thread.start()
     state_file = tmp_path / "daemon.txt"
+    port = None
     for _ in range(100):
         if state_file.is_file():
-            break
+            parts = state_file.read_text(encoding="ascii").split()
+            if parts:
+                port = int(parts[0])
+                break
         thread.join(timeout=0.1)
-    port = int(state_file.read_text(encoding="ascii").split()[0])
+    assert port is not None
     with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
         conn.sendall(daemon.SHUTDOWN)
     thread.join(timeout=10)
