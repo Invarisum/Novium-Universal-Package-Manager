@@ -1191,6 +1191,46 @@ def test_stdin_is_console_windows_branch(monkeypatch):
     assert isinstance(result, bool)
 
 
+def test_publish_pages_registry_builds_site(tmp_path):
+    from scripts import publish_pages_registry as pub
+
+    reg_dir = tmp_path / "registry"
+    (reg_dir / "pkgs").mkdir(parents=True)
+    (reg_dir / "pkgs" / "demo-1.0.0.nupkg").write_bytes(b"pkg-bytes")
+    (reg_dir / "registry.json").write_text(json.dumps({
+        "name": "demo", "registry_version": 1,
+        "packages": {
+            "demo": {"1.0.0": {"name": "demo", "version": "1.0.0", "kind": "lang",
+                               "url": "pkgs/demo-1.0.0.nupkg", "sha256": "x"}},
+            "remote": {"2.0.0": {"name": "remote", "version": "2.0.0",
+                                 "url": "https://example.test/r.nupkg"}},
+        },
+    }), encoding="utf-8")
+    out = tmp_path / "site"
+    summary = pub.build_site(reg_dir / "registry.json", out,
+                             "https://example.github.io/demo")
+    assert summary["packages"] == 2
+    assert summary["copied"] == ["pkgs/demo-1.0.0.nupkg"]
+    assert summary["missing"] == []
+    hosted = json.loads((out / "registry.json").read_text(encoding="utf-8"))
+    assert hosted["packages"]["demo"]["1.0.0"]["url"] == \
+        "https://example.github.io/demo/pkgs/demo-1.0.0.nupkg"
+    assert hosted["packages"]["remote"]["2.0.0"]["url"] == \
+        "https://example.test/r.nupkg"  # absolute URLs untouched
+    assert (out / "pkgs" / "demo-1.0.0.nupkg").read_bytes() == b"pkg-bytes"
+    landing = (out / "index.html").read_text(encoding="utf-8")
+    assert "demo" in landing and "registry.json" in landing
+    # Deterministic: rebuilding yields byte-identical index.
+    first = (out / "registry.json").read_bytes()
+    pub.build_site(reg_dir / "registry.json", out, "https://example.github.io/demo")
+    assert (out / "registry.json").read_bytes() == first
+    # Malformed registry shape is a typed error, not a crash.
+    bad = tmp_path / "bad.json"
+    bad.write_text('{"nope": 1}', encoding="utf-8")
+    with pytest.raises(ValueError):
+        pub.build_site(bad, tmp_path / "site2", "https://x")
+
+
 def test_main_running_daemon_without_fast_exe(monkeypatch, tmp_path):
     monkeypatch.delenv("NOVIUM_IN_DAEMON", raising=False)
     monkeypatch.chdir(tmp_path)
