@@ -229,6 +229,9 @@ def test_troll_active_agent_and_argv_branches(monkeypatch):
 
 
 def test_troll_joke_command_counts(capsys, monkeypatch):
+    # Deterministic joke text: the pool contains multi-line jokes, so exact
+    # line counts against random draws are flaky by construction.
+    monkeypatch.setattr(troll, "random_joke", lambda: "joke!")
     assert troll.joke_command(SimpleNamespace(count="not-a-number")) == 0
     assert len(capsys.readouterr().out.splitlines()) == 1
     assert troll.joke_command(SimpleNamespace(count=0)) == 0
