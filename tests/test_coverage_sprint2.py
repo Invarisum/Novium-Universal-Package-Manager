@@ -996,7 +996,7 @@ def test_engine_download_progress_and_sha_match(tmp_path, monkeypatch):
 
     from nupm import engine
 
-    monkeypatch.delenv("NOVIUM_INSECURE_DOWNLOAD", raising=False)
+    monkeypatch.setenv("NOVIUM_INSECURE_DOWNLOAD", "0")
 
     payload = b"hello-engine"
     digest = hashlib.sha256(payload).hexdigest()
@@ -1023,7 +1023,7 @@ def test_engine_download_native_fallback_and_interactive_retry(
 
     from nupm import engine
 
-    monkeypatch.delenv("NOVIUM_INSECURE_DOWNLOAD", raising=False)
+    monkeypatch.setenv("NOVIUM_INSECURE_DOWNLOAD", "0")
 
     ssl_error = urllib.error.URLError("certificate verify failed")
     dest = tmp_path / "tool.bin"
@@ -1057,7 +1057,7 @@ def test_engine_download_native_fallback_and_interactive_retry(
     monkeypatch.setattr(engine.sys, "stdin",
                         SimpleNamespace(isatty=lambda: True))
     monkeypatch.setattr("builtins.input", lambda prompt="": "y")
-    monkeypatch.delenv("NOVIUM_INSECURE_DOWNLOAD", raising=False)
+    monkeypatch.setenv("NOVIUM_INSECURE_DOWNLOAD", "0")
     out = engine.download("https://x/tool.bin", dest, retries=0)
     assert out.read_bytes() == b"ok-bytes"
 
@@ -1066,7 +1066,7 @@ def test_engine_download_native_fallback_and_interactive_retry(
         raise EOFError
 
     monkeypatch.setattr("builtins.input", eof_input)
-    monkeypatch.delenv("NOVIUM_INSECURE_DOWNLOAD", raising=False)
+    monkeypatch.setenv("NOVIUM_INSECURE_DOWNLOAD", "0")
     with pytest.raises(RuntimeError, match="download failed"):
         engine.download("https://x/tool.bin", dest, retries=0)
     monkeypatch.setenv("NOVIUM_INSECURE_DOWNLOAD", "1")
