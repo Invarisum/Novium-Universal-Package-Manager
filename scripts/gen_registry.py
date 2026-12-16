@@ -49,17 +49,44 @@ def build_archive(source_dir: Path, dest: Path) -> None:
             zf.writestr(info, file.read_bytes())
 
 
-def build_index() -> dict[str, Any]:
+def _preserve_remote_entries(existing_index: dict[str, Any],
+                             local_names: set[str]) -> dict[str, Any]:
+    """Carry over index entries that have no local source (e.g. winget refs).
+
+    Entries whose ``url`` is not a local ``pkgs/...`` path are assumed to
+    reference externally hosted artifacts and are preserved so that
+    re-running ``gen_registry.py`` does not drop them.
+    """
+    preserved: dict[str, Any] = {}
+    for name, versions in (existing_index.get("packages") or {}).items():
+        if name in local_names:
+            continue
+        kept_versions: dict[str, Any] = {}
+        for ver, entry in (versions or {}).items():
+            if not isinstance(entry, dict):
+                continue
+            url = str(entry.get("url") or entry.get("source") or "")
+            if url and not url.startswith("pkgs/") and "://" not in url:
+                continue  # local relative url without pkgs/ prefix -> skip
+            kept_versions[ver] = entry
+        if kept_versions:
+            preserved[name] = kept_versions
+    return preserved
+
+
+def build_index(existing_index: dict[str, Any] | None = None) -> dict[str, Any]:
     index: dict[str, Any] = {
         "registry_version": "1.0",
         "name": "NUPM bundled offline registry",
         "packages": {},
     }
+    local_names: set[str] = set()
     for manifest_file in sorted(SOURCES_DIR.glob("*/*/novium.json")):
         source_dir = manifest_file.parent
         manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
         name = str(manifest["name"])
         version = str(manifest["version"])
+        local_names.add(name)
 
         archive = PKGS_DIR / f"{name}-{version}.nupkg"
         build_archive(source_dir, archive)
@@ -92,12 +119,24 @@ def build_index() -> dict[str, Any]:
             **extra,
         }
         index["packages"].setdefault(name, {})[version] = entry
+
+    # Merge in remote entries (e.g. winget refs) that have no local source.
+    if existing_index:
+        for name, versions in _preserve_remote_entries(existing_index,
+                                                       local_names).items():
+            index["packages"].setdefault(name, {}).update(versions)
     return index
 
 
 def main() -> int:
     PKGS_DIR.mkdir(parents=True, exist_ok=True)
-    index = build_index()
+    existing: dict[str, Any] | None = None
+    if INDEX_FILE.is_file():
+        try:
+            existing = json.loads(INDEX_FILE.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            existing = None
+    index = build_index(existing)
     INDEX_FILE.write_text(
         json.dumps(index, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
         encoding="utf-8",

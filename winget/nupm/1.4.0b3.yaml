@@ -1,0 +1,31 @@
+PackageIdentifier: Invarisum.Nupm
+PackageVersion: 1.4.0b3
+PackageName: nupm
+Publisher: Invarisum
+License: Apache-2.0
+ShortDescription: Turn a fresh Windows or Linux PC into a ready-to-code, local-AI development machine — and reuse one cache across projects.
+PackageUrl: https://github.com/Invarisum/Novium-Universal-Package-Manager
+Publishers: Invarisum
+Copyright: Copyright (c) Invarisum-Novium systems division
+HomepageUrl: https://github.com/Invarisum/Novium-Universal-Package-Manager
+ReleaseNotesUrl: https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/tag/v1.4-b3
+ReleaseNotes: |
+  v1.4.0b3 - Novium Universal Package Manager beta.
+  - Unified Windows/Linux/macOS package manager with offline registry, SBOM, workspace linking, and daemonized installs.
+  - One-command install via install.ps1 / install.sh / install.bat from GitHub releases.
+  - 100% statement + branch coverage (combined CI), full suite green on Windows 11/ARM64/Server 2022, Ubuntu, Fedora/Arch ARM64 (QEMU), macOS.
+Installers:
+- Arch: x64
+  InstallerType: exe
+  InstallerUrl: https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b3/nupm-setup.exe
+  InstallerSha256: a9af93f9b5ddc6e09650ac8fd952a01655b3836480e1f97aab608487c7f4ccd9
+  Scope: machine
+  InstallerSwitches:
+    Silent: /S
+    SilentWithProgress: /S
+  InstallerSuccessCodes:
+  - 0
+  - 3010
+PackageFamilyName: INVARISUM.NUPM_...
+ManifestType: installer
+ManifestVersion: 1.6.0

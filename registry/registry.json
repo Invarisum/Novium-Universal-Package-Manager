@@ -1,6 +1,204 @@
 {
   "name": "NUPM bundled offline registry",
   "packages": {
+    "Apple.Safari": {
+      "5.34.57.2": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Apple.Safari",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Apple",
+        "sha256": "309C8A2C1B2FF31E46DE9E72F88720B4CA28543CE72ADB31713F385A097D52F1",
+        "url": "https://swcdn.apple.com/content/downloads/32/19/041-6756/gntu51zjuiyzu4l94ezxy3g1tb3jfpaoit/Safari.msi",
+        "version": "5.34.57.2",
+        "winget_arch": "x86",
+        "winget_id": "Safari",
+        "winget_publisher": "Apple",
+        "winget_type": "exe"
+      }
+    },
+    "Docker.DockerDesktop": {
+      "4.38.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Docker.DockerDesktop",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Docker",
+        "sha256": "19162592CA2998303BC75C3387057A17F07E29E4692B12C52F284E569F44BD74",
+        "url": "https://desktop.docker.com/win/main/amd64/181591/Docker%20Desktop%20Installer.exe",
+        "version": "4.38.0",
+        "winget_arch": "x64",
+        "winget_id": "DockerDesktop",
+        "winget_publisher": "Docker",
+        "winget_type": "exe"
+      }
+    },
+    "Git.Git": {
+      "2.47.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Git.Git",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Git",
+        "sha256": "25527923DEBC06515B3016F2D6BCA0820656E8281A23BE2F43BFB658BD5DDA70",
+        "url": "https://github.com/git-for-windows/git/releases/download/v2.47.1.windows.1/Git-2.47.1-64-bit.exe",
+        "version": "2.47.1",
+        "winget_arch": "x64",
+        "winget_id": "Git",
+        "winget_publisher": "Git",
+        "winget_type": "exe"
+      }
+    },
+    "GoLang.Go": {
+      "1.27.5": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "GoLang.Go",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "GoLang",
+        "sha256": "AA4CA18AE9A33BF7B2EF598CD761DF627B8B20F1ECA38B9E45EA57E65FD3D164",
+        "url": "https://go.dev/dl/go1.27.5.windows-amd64.msi",
+        "version": "1.27.5",
+        "winget_arch": "x64",
+        "winget_id": "Go",
+        "winget_publisher": "GoLang",
+        "winget_type": "exe"
+      }
+    },
+    "Google.Chrome": {
+      "159.0.8154.59": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Google.Chrome",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Google",
+        "sha256": "C91B7AE1978271471C109E5E6B7CA76780B2E61D2E2DA1620F4BB45B5A1AAD1A",
+        "url": "https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi",
+        "version": "159.0.8154.59",
+        "winget_arch": "x64",
+        "winget_id": "Chrome",
+        "winget_publisher": "Google",
+        "winget_type": "exe"
+      }
+    },
+    "Microsoft.VisualStudioCode": {
+      "1.149.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Microsoft.VisualStudioCode",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Microsoft",
+        "sha256": "b79b0a2c05ec3a32b1eaf6b94a8f0ba993570bf1549a856b36b8eb913f559f0b",
+        "url": "https://vscode.download.prss.microsoft.com/dbazure/download/stable/b26542a094470aaf60ce086474e7ff20588b3d0f/VSCodeUserSetup-x64-1.149.1.exe",
+        "version": "1.149.1",
+        "winget_arch": "x64",
+        "winget_id": "VisualStudioCode",
+        "winget_publisher": "Microsoft",
+        "winget_type": "exe"
+      }
+    },
+    "Mozilla.Firefox": {
+      "162.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Mozilla.Firefox",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Mozilla",
+        "sha256": "D39A510CB4C0053FF75619CD7EF2A26E6EB7CEA7F3B0BA1DCC441D2002431990",
+        "url": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/162.0/win64/en-US/Firefox%20Setup%20162.0.exe",
+        "version": "162.0",
+        "winget_arch": "x64",
+        "winget_id": "Firefox",
+        "winget_publisher": "Mozilla",
+        "winget_type": "exe"
+      }
+    },
+    "Opera.Opera": {
+      "142.0.6098.32": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Opera.Opera",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Opera",
+        "sha256": "500D0354EAD1CB97A4C55C0F9A3FC4D241E75DAB0CC78C660FC912723AA281CF",
+        "url": "https://get.geo.opera.com/pub/opera/desktop/142.0.6098.32/win/Opera_142.0.6098.32_Setup_x64.exe",
+        "version": "142.0.6098.32",
+        "winget_arch": "x64",
+        "winget_id": "Opera",
+        "winget_publisher": "Opera",
+        "winget_type": "exe"
+      }
+    },
+    "Vivaldi.Vivaldi": {
+      "8.3.4191.57": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Vivaldi.Vivaldi",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Vivaldi",
+        "sha256": "9A224CB8C98C86E4E4281FAA2C00FA554BBB526C88B5691DC1AE6933342B7EE5",
+        "url": "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.57.x64.exe",
+        "version": "8.3.4191.57",
+        "winget_arch": "x64",
+        "winget_id": "Vivaldi",
+        "winget_publisher": "Vivaldi",
+        "winget_type": "exe"
+      }
+    },
     "hello-novium": {
       "1.0.0": {
         "c_dependencies": [],
@@ -13,7 +211,7 @@
           "license": "MIT"
         },
         "python_dependencies": {},
-        "sha256": "e0c44f42fe2ebff3e8622798c3840f23d7ea2dcd3d055028b8c181008bd7d7f6",
+        "sha256": "8cc8e242d4046250cd2f550f45d09a47251d97a2cebdab59015bbdec92032a81",
         "url": "pkgs/hello-novium-1.0.0.nupkg",
         "version": "1.0.0"
       },
@@ -28,7 +226,7 @@
           "license": "MIT"
         },
         "python_dependencies": {},
-        "sha256": "ea89dd4841a18e91d7f86a60d3761f7964e5fa4eb41754e1771769ef94093736",
+        "sha256": "4959e7bedc8c55e8e565e49d666ce9dcfcf768de26ea6d20f0fa268a6cbbb4f0",
         "url": "pkgs/hello-novium-1.1.0.nupkg",
         "version": "1.1.0"
       }
@@ -91,7 +289,7 @@
           "license": "MIT"
         },
         "python_dependencies": {},
-        "sha256": "87f9e2180123c452b2db7967449baf2ca5eaa4226434532dd9c65b736574798b",
+        "sha256": "5f0956804b24fbae6faaa09eec5f875b7def846058490741628d16939bf06700",
         "url": "pkgs/novium-std-math-1.0.0.nupkg",
         "version": "1.0.0"
       }
