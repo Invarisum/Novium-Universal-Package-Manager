@@ -41,6 +41,70 @@
         "winget_id": "7zip",
         "winget_publisher": "7zip",
         "winget_type": "exe"
+      },
+      "26.06": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "7zip.7zip",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "7zip",
+        "sha256": "9B697F65ECC2D9B0152F5EE96D72DDE522A7827690349D9307935DACF40F42EC",
+        "url": "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe",
+        "version": "26.06",
+        "winget_arch": "x64",
+        "winget_id": "7zip",
+        "winget_publisher": "7zip",
+        "winget_type": "exe"
+      }
+    },
+    "Adobe.CreativeCloud": {
+      "6.11.1.1.9": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Adobe.CreativeCloud",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Adobe",
+        "sha256": "B42469FA137CDB033385B48A1BE303581B5D3B9FCE195D88C65E8301A340CFB5",
+        "url": "https://prod-rel-ffc-ccm.oobesaas.adobe.com/adobe-ffc-external/core/v1/wam/download?sapCode=KCCC&wamFeature=nuj-live",
+        "version": "6.11.1.1.9",
+        "winget_arch": "x86",
+        "winget_id": "CreativeCloud",
+        "winget_publisher": "Adobe",
+        "winget_type": "exe"
+      }
+    },
+    "Alacritty.Alacritty": {
+      "0.17.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Alacritty.Alacritty",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Alacritty",
+        "sha256": "ACDB4D6E52BD23225497557FC19119AB1A2E6BF3439A7FAF47FFE86804301132",
+        "url": "https://github.com/alacritty/alacritty/releases/download/v0.17.0/Alacritty-v0.17.0-installer.msi",
+        "version": "0.17.0",
+        "winget_arch": "x64",
+        "winget_id": "Alacritty",
+        "winget_publisher": "Alacritty",
+        "winget_type": "exe"
       }
     },
     "Apple.Safari": {
@@ -65,6 +129,50 @@
         "winget_type": "exe"
       }
     },
+    "Apple.iTunes": {
+      "12.13.12.3": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Apple.iTunes",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Apple",
+        "sha256": "221A24203F6182B7DC0E18055B1E9338A0C3C992C7FEFE6B3BE0460CAF29DB4D",
+        "url": "https://secure-appldnld.apple.com/itunes12/142-28289-20261026-6acff6c8-72eb-4045-84eb-fd35239ac645/iTunes64Setup.exe",
+        "version": "12.13.12.3",
+        "winget_arch": "x64",
+        "winget_id": "iTunes",
+        "winget_publisher": "Apple",
+        "winget_type": "exe"
+      }
+    },
+    "Asana.Asana": {
+      "2.12.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Asana.Asana",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Asana",
+        "sha256": "0F1F3D08EB28B757CDD919D7740A752D77FFAD8A876A97BE620642D3C93010CC",
+        "url": "https://desktop-downloads.asana.com/win32_x64/prod/v2.12.1/AsanaSetup.exe",
+        "version": "2.12.1",
+        "winget_arch": "x64",
+        "winget_id": "Asana",
+        "winget_publisher": "Asana",
+        "winget_type": "exe"
+      }
+    },
     "Audacity.Audacity": {
       "3.6.0": {
         "dependencies": {},
@@ -84,6 +192,136 @@
         "winget_arch": "x64",
         "winget_id": "Audacity",
         "winget_publisher": "Audacity",
+        "winget_type": "exe"
+      },
+      "4.0.2.263060742": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Audacity.Audacity",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Audacity",
+        "sha256": "FF6CAD670BEFEE96FEE563056965FA5E17BFA8C7EA3ABA10C461C18799409E22",
+        "url": "https://github.com/audacity/audacity/releases/download/Audacity-4.0.2/audacity-win-4.0.2-x86_64.msi",
+        "version": "4.0.2.263060742",
+        "winget_arch": "x64",
+        "winget_id": "Audacity",
+        "winget_publisher": "Audacity",
+        "winget_type": "exe"
+      }
+    },
+    "AutoHotkey.AutoHotkey": {
+      "2.0.34": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "AutoHotkey.AutoHotkey",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "AutoHotkey",
+        "sha256": "68F4DE71E14841972FAA9589FD1B9666EAF1D6922A80E9EE11E2C678728351A6",
+        "url": "https://github.com/AutoHotkey/AutoHotkey/releases/download/v2.0.34/AutoHotkey_2.0.34_setup.exe",
+        "version": "2.0.34",
+        "winget_arch": "x64",
+        "winget_id": "AutoHotkey",
+        "winget_publisher": "AutoHotkey",
+        "winget_type": "exe"
+      }
+    },
+    "AutoIt.AutoIt": {
+      "3.3.18.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "AutoIt.AutoIt",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "AutoIt",
+        "sha256": "A95FE7903C3005707AECD09ABA808BACDC4F70805F5D5C414EE5AF2F639FC340",
+        "url": "https://www.autoitscript.com/autoit3/files/archive/autoit/autoit-v3.3.18.0-setup.zip",
+        "version": "3.3.18.0",
+        "winget_arch": "x64",
+        "winget_id": "AutoIt",
+        "winget_publisher": "AutoIt",
+        "winget_type": "exe"
+      }
+    },
+    "Avocode.Avocode": {
+      "4.15.6": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Avocode.Avocode",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Avocode",
+        "sha256": "E9E0276265BDEC766FDA83FB23BA38E1C8F0F324088184312F79A36B9B8CF560",
+        "url": "https://media.avocode.com/download/avocode-app/4.15.6/Avocode%20Setup%204.15.6.exe",
+        "version": "4.15.6",
+        "winget_arch": "x64",
+        "winget_id": "Avocode",
+        "winget_publisher": "Avocode",
+        "winget_type": "exe"
+      }
+    },
+    "Basilisk.Basilisk": {
+      "52.9.2026.11.01": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Basilisk.Basilisk",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Basilisk",
+        "sha256": "C4670DA9828D6F1C565D02EEE8E7A1772BB6B6728B39CF4F682987B104D1B3BB",
+        "url": "https://dl.basilisk-browser.org/basilisk-20261101224804.win64.installer.exe",
+        "version": "52.9.2026.11.01",
+        "winget_arch": "x64",
+        "winget_id": "Basilisk",
+        "winget_publisher": "Basilisk",
+        "winget_type": "exe"
+      }
+    },
+    "Bazel.Bazel": {
+      "9.3.3": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Bazel.Bazel",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Bazel",
+        "sha256": "9047D4453819A4215B7F95F97F38D084FC199A62DC961BCE2244A4B0C975304B",
+        "url": "https://github.com/bazelbuild/bazel/releases/download/9.3.3/bazel-9.3.3-windows-x86_64.exe",
+        "version": "9.3.3",
+        "winget_arch": "x64",
+        "winget_id": "Bazel",
+        "winget_publisher": "Bazel",
         "winget_type": "exe"
       }
     },
@@ -127,6 +365,48 @@
         "winget_id": "Bitwarden",
         "winget_publisher": "Bitwarden",
         "winget_type": "exe"
+      },
+      "2026.11.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Bitwarden.Bitwarden",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Bitwarden",
+        "sha256": "371B83D99A8351B1FF3AB017B464C822947B39F2D49E6518734CD37D2C85953B",
+        "url": "https://github.com/bitwarden/clients/releases/download/desktop-v2026.11.1/bit-Bitwarden-Installer-2026.11.1.exe",
+        "version": "2026.11.1",
+        "winget_arch": "x64",
+        "winget_id": "Bitwarden",
+        "winget_publisher": "Bitwarden",
+        "winget_type": "nullsoft"
+      }
+    },
+    "BleachBit.BleachBit": {
+      "6.0.6.633": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "BleachBit.BleachBit",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "BleachBit",
+        "sha256": "A8D27535CDC53E89C21090EABCA6026D32C4D385863F8DFC6FC8814BDA7881C4",
+        "url": "https://download.bleachbit.org/BleachBit-6.0.6-setup.exe",
+        "version": "6.0.6.633",
+        "winget_arch": "x86",
+        "winget_id": "BleachBit",
+        "winget_publisher": "BleachBit",
+        "winget_type": "exe"
       }
     },
     "BlenderFoundation.Blender": {
@@ -169,9 +449,137 @@
         "winget_id": "Blender",
         "winget_publisher": "BlenderFoundation",
         "winget_type": "exe"
+      },
+      "5.3.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "BlenderFoundation.Blender",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "BlenderFoundation",
+        "sha256": "7FEE8F729B655C758097C70800D0E9C582F7308B6C619647D1CF0BFBE423E8B0",
+        "url": "https://download.blender.org/release/Blender5.3/blender-5.3.1-windows-x64.msi",
+        "version": "5.3.1",
+        "winget_arch": "x64",
+        "winget_id": "Blender",
+        "winget_publisher": "BlenderFoundation",
+        "winget_type": "exe"
+      }
+    },
+    "Canva.Canva": {
+      "1.130.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Canva.Canva",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Canva",
+        "sha256": "BC0BED84D3BBDAE1C225C2A7254660939B7E79BEF893BE53D914081F7A732822",
+        "url": "https://desktop-release.canva.com/Canva%20Setup%201.130.0.exe",
+        "version": "1.130.0",
+        "winget_arch": "x64",
+        "winget_id": "Canva",
+        "winget_publisher": "Canva",
+        "winget_type": "exe"
+      }
+    },
+    "Chocolatey.Chocolatey": {
+      "2.8.0.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Chocolatey.Chocolatey",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Chocolatey",
+        "sha256": "83B15FE36450086FAC6A33858C3319BE858962D1B2A9701150C3B72BE1A4B0BE",
+        "url": "https://github.com/chocolatey/choco/releases/download/2.8.0/chocolatey-2.8.0.0.msi",
+        "version": "2.8.0.0",
+        "winget_arch": "x86",
+        "winget_id": "Chocolatey",
+        "winget_publisher": "Chocolatey",
+        "winget_type": "exe"
+      }
+    },
+    "ClickUp.ClickUp": {
+      "3.5.484": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "ClickUp.ClickUp",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "ClickUp",
+        "sha256": "CEB5B15A6201573D503540E552F0E7C32C4B897BF66945764391058EBFDC3E99",
+        "url": "https://download.todesktop.com/221003ra4tebclw/ClickUp%20Setup%203.5.484%20-%20Build%20261209ais40n9kx-x64.exe",
+        "version": "3.5.484",
+        "winget_arch": "x64",
+        "winget_id": "ClickUp",
+        "winget_publisher": "ClickUp",
+        "winget_type": "nullsoft"
+      }
+    },
+    "Discord.Discord": {
+      "1.0.9214": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Discord.Discord",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Discord",
+        "sha256": "4E25167C638B592BB8C2415E6F4FC8B2AB4B8B37F20831BB85439813C475497B",
+        "url": "https://stable.dl2.discordapp.net/distro/app/stable/win/x64/1.0.9214/DiscordSetup.exe",
+        "version": "1.0.9214",
+        "winget_arch": "x64",
+        "winget_id": "Discord",
+        "winget_publisher": "Discord",
+        "winget_type": "exe"
       }
     },
     "Docker.DockerDesktop": {
+      "4.103.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Docker.DockerDesktop",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Docker",
+        "sha256": "F4466956220AFA71A3FAABA6EE37B695DBA9EC5E26F8E59081556F107DD9F81A",
+        "url": "https://desktop.docker.com/win/main/amd64/249122/Docker%20Desktop%20Installer.exe",
+        "version": "4.103.0",
+        "winget_arch": "x64",
+        "winget_id": "DockerDesktop",
+        "winget_publisher": "Docker",
+        "winget_type": "exe"
+      },
       "4.38.0": {
         "dependencies": {},
         "description": "",
@@ -193,6 +601,204 @@
         "winget_type": "exe"
       }
     },
+    "Elastic.Elasticsearch": {
+      "7.16.3": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Elastic.Elasticsearch",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Elastic",
+        "sha256": "495F33CB30F1D8C8EAF47CFF164EBF6C4E07AF42BEE8D49EA112C4C04CFCF2B0",
+        "url": "https://artifacts.elastic.co/downloads/elasticsearch/elasticsearch-7.16.3.msi",
+        "version": "7.16.3",
+        "winget_arch": "x64",
+        "winget_id": "Elasticsearch",
+        "winget_publisher": "Elastic",
+        "winget_type": "exe"
+      }
+    },
+    "Element.Element": {
+      "1.11.112": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Element.Element",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Element",
+        "sha256": "A920FD0B253C119B0750A60F4F965EBF728D24529C6E2DF0B4233AC63010F160",
+        "url": "https://packages.element.io/desktop/install/win32/x64/Element%20Setup%201.11.112.exe",
+        "version": "1.11.112",
+        "winget_arch": "x64",
+        "winget_id": "Element",
+        "winget_publisher": "Element",
+        "winget_type": "exe"
+      }
+    },
+    "EpicGames.EpicGamesLauncher": {
+      "1.3.210.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "EpicGames.EpicGamesLauncher",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "EpicGames",
+        "sha256": "D55D79710EDFEAA107A62F2EA007BEC1EEEAC8B715A43C2BA3858EEC7BC60337",
+        "url": "https://epicgames-download1.akamaized.net/Builds/UnrealEngineLauncher/Installers/Windows/EpicInstaller-20.3.3.msi?launcherfilename=EpicInstaller-20.3.3.msi",
+        "version": "1.3.210.0",
+        "winget_arch": "x64",
+        "winget_id": "EpicGamesLauncher",
+        "winget_publisher": "EpicGames",
+        "winget_type": "exe"
+      }
+    },
+    "Evernote.Evernote": {
+      "10.171.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Evernote.Evernote",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Evernote",
+        "sha256": "749811964210189731052558011973D4B998E6262CC6C97F361E8D73F4F05CC0",
+        "url": "https://win.desktop.evernote.com/builds/Evernote-10.171.1-win-ddl-stage-20260109004126-5dd12dd250c439cad4b9d4500315a442fb5ced7d-setup.exe",
+        "version": "10.171.1",
+        "winget_arch": "x64",
+        "winget_id": "Evernote",
+        "winget_publisher": "Evernote",
+        "winget_type": "exe"
+      }
+    },
+    "Figma.Figma": {
+      "126.13.5": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Figma.Figma",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Figma",
+        "sha256": "14202DCFEFCE591254F6BAA00CFC210979EC208B22E1ED5D7B4752F378CAEA08",
+        "url": "https://desktop.figma.com/win/build/Figma-126.13.5.exe",
+        "version": "126.13.5",
+        "winget_arch": "x64",
+        "winget_id": "Figma",
+        "winget_publisher": "Figma",
+        "winget_type": "exe"
+      }
+    },
+    "Foxit.FoxitReader": {
+      "2026.2.2.39862": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Foxit.FoxitReader",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Foxit",
+        "sha256": "A301B9EC3813990A80A334D67C93278BDD17627D1B89BA6649412A27BA2AF42E",
+        "url": "https://cdn01.foxitsoftware.com/product/reader/desktop/win/2026.2.2/FoxitPDFReader202622_L10N_Setup_x64.exe",
+        "version": "2026.2.2.39862",
+        "winget_arch": "x64",
+        "winget_id": "FoxitReader",
+        "winget_publisher": "Foxit",
+        "winget_type": "exe"
+      }
+    },
+    "Framer.Framer": {
+      "2026.48.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Framer.Framer",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Framer",
+        "sha256": "BF1CD365542C97A907A94B1ED4C4DA9A3D510352A10D07034DB37B4598529EEA",
+        "url": "https://updates.framer.com/electron/win32/x64/Framer-2026.48.1.exe",
+        "version": "2026.48.1",
+        "winget_arch": "x64",
+        "winget_id": "Framer",
+        "winget_publisher": "Framer",
+        "winget_type": "exe"
+      }
+    },
+    "GIMP.GIMP": {
+      "3.2.6": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "GIMP.GIMP",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "GIMP",
+        "sha256": "9337CCCBC01D4098EE7A3DAB215B3AFBE6ECE99C5287C92441D6F12CF541EBCA",
+        "url": "https://download.gimp.org/gimp/v3.2/windows/gimp-3.2.6-setup.exe",
+        "version": "3.2.6",
+        "winget_arch": "x64",
+        "winget_id": "GIMP",
+        "winget_publisher": "GIMP",
+        "winget_type": "exe"
+      }
+    },
+    "Gajim.Gajim": {
+      "2.4.7": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Gajim.Gajim",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Gajim",
+        "sha256": "C5F8DD375BDAB423F5391B725CAA3AC8E6857221F77784B3AE7E38A1C44A18E6",
+        "url": "https://gajim.org/downloads/2.4/Gajim-2.4.7-64bit.exe",
+        "version": "2.4.7",
+        "winget_arch": "x64",
+        "winget_id": "Gajim",
+        "winget_publisher": "Gajim",
+        "winget_type": "exe"
+      }
+    },
     "Git.Git": {
       "2.47.1": {
         "dependencies": {},
@@ -209,6 +815,26 @@
         "sha256": "25527923DEBC06515B3016F2D6BCA0820656E8281A23BE2F43BFB658BD5DDA70",
         "url": "https://github.com/git-for-windows/git/releases/download/v2.47.1.windows.1/Git-2.47.1-64-bit.exe",
         "version": "2.47.1",
+        "winget_arch": "x64",
+        "winget_id": "Git",
+        "winget_publisher": "Git",
+        "winget_type": "exe"
+      },
+      "2.56.1.2": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Git.Git",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Git",
+        "sha256": "4666C08263A3D9E2B2631CC27A4B4B4FAC67CE9815470B8FE10219DC09BD8B1F",
+        "url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/Git-2.56.1.2-64-bit.exe",
+        "version": "2.56.1.2",
         "winget_arch": "x64",
         "winget_id": "Git",
         "winget_publisher": "Git",
@@ -255,6 +881,26 @@
         "winget_id": "GitHubDesktop",
         "winget_publisher": "GitHub",
         "winget_type": "exe"
+      },
+      "4.0.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "GitHub.GitHubDesktop",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "GitHub",
+        "sha256": "83B52DECB7BE64EAC69E8ED641B320C1F26AD5B4958923411C8744E1F3B7886A",
+        "url": "https://desktop.githubusercontent.com/releases/4.0.0-0f104a18/GitHubDesktopSetup-x64.exe",
+        "version": "4.0.0",
+        "winget_arch": "x64",
+        "winget_id": "GitHubDesktop",
+        "winget_publisher": "GitHub",
+        "winget_type": "exe"
       }
     },
     "GitHub.cli": {
@@ -277,9 +923,71 @@
         "winget_id": "cli",
         "winget_publisher": "GitHub",
         "winget_type": "exe"
+      },
+      "2.106.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "GitHub.cli",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "GitHub",
+        "sha256": "0BE401E485C1BE981FC0C01FDA32F2582EFEB0D002E5598B297B5EBB948482ED",
+        "url": "https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_windows_amd64.msi",
+        "version": "2.106.1",
+        "winget_arch": "x64",
+        "winget_id": "cli",
+        "winget_publisher": "GitHub",
+        "winget_type": "wix"
+      }
+    },
+    "GlassWire.GlassWire": {
+      "3.11.1183": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "GlassWire.GlassWire",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "GlassWire",
+        "sha256": "38FCDF6F60197F1EFE6FC59416C0FF9B2D48BE1F32E1E2F2D426A356211496B2",
+        "url": "https://s3.us-east-1.amazonaws.com/s3.glasswire.com/download/b182288349b1f6fa9a135eace09bb647/GlassWireSetup.exe",
+        "version": "3.11.1183",
+        "winget_arch": "x64",
+        "winget_id": "GlassWire",
+        "winget_publisher": "GlassWire",
+        "winget_type": "exe"
       }
     },
     "GoLang.Go": {
+      "1.25.3": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "GoLang.Go",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "GoLang",
+        "sha256": "370F08E90693EB9CDD5222351094627FD3BE35A8A9230783573739F783A9482F",
+        "url": "https://go.dev/dl/go1.25.3.windows-amd64.msi",
+        "version": "1.25.3",
+        "winget_arch": "x64",
+        "winget_id": "Go",
+        "winget_publisher": "GoLang",
+        "winget_type": "exe"
+      },
       "1.27.5": {
         "dependencies": {},
         "description": "",
@@ -323,7 +1031,49 @@
         "winget_type": "exe"
       }
     },
+    "Grasshopper.Grasshopper": {
+      "2.1.1.388": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Grasshopper.Grasshopper",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Grasshopper",
+        "sha256": "D0290B71BE27389C54873297C9ED939C94C1240B63808E4DE57B403F6D9B97CE",
+        "url": "https://dl.grasshopper.com/Grasshopper.exe",
+        "version": "2.1.1.388",
+        "winget_arch": "x64",
+        "winget_id": "Grasshopper",
+        "winget_publisher": "Grasshopper",
+        "winget_type": "exe"
+      }
+    },
     "HandBrake.HandBrake": {
+      "1.11.2": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "HandBrake.HandBrake",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "HandBrake",
+        "sha256": "6BECB8E5A041941D5F2FD6FE83C66FC15B2B16190E2E79F5AD47EB4CD18DF8CD",
+        "url": "https://github.com/HandBrake/HandBrake/releases/download/1.11.2/HandBrake-1.11.2-x86_64-Win_GUI.exe",
+        "version": "1.11.2",
+        "winget_arch": "x64",
+        "winget_id": "HandBrake",
+        "winget_publisher": "HandBrake",
+        "winget_type": "exe"
+      },
       "1.9.0": {
         "dependencies": {},
         "description": "",
@@ -342,6 +1092,28 @@
         "winget_arch": "x64",
         "winget_id": "HandBrake",
         "winget_publisher": "HandBrake",
+        "winget_type": "exe"
+      }
+    },
+    "ImageMagick.ImageMagick": {
+      "7.1.2.37": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "ImageMagick.ImageMagick",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "ImageMagick",
+        "sha256": "D20A987E441B5860037F6867BD88DF6ACB3D1991DB4884B20832E43F8BCA53DC",
+        "url": "https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-37/ImageMagick-7.1.2-37-Q16-HDRI-x64-dll.exe",
+        "version": "7.1.2.37",
+        "winget_arch": "x64",
+        "winget_id": "ImageMagick",
+        "winget_publisher": "ImageMagick",
         "winget_type": "exe"
       }
     },
@@ -385,6 +1157,26 @@
         "winget_id": "Inkscape",
         "winget_publisher": "Inkscape",
         "winget_type": "wix"
+      },
+      "1.4.4": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Inkscape.Inkscape",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Inkscape",
+        "sha256": "2FA033E95113AE83D6430B2479E7E63E4266D0632A5B03F99EE3DB9360E3B8B8",
+        "url": "https://media.inkscape.org/dl/resources/file/inkscape-1.4.4_2026-05-05_dcaf3e7-x64.signed_xMx7DJV.msi",
+        "version": "1.4.4",
+        "winget_arch": "x64",
+        "winget_id": "Inkscape",
+        "winget_publisher": "Inkscape",
+        "winget_type": "wix"
       }
     },
     "Insomnia.Insomnia": {
@@ -403,6 +1195,26 @@
         "sha256": "1E07AD2CBF9F4007A286B899F447BCA581D5C0AFC946D8F4CE8208FFE4E5F892",
         "url": "https://github.com/Kong/insomnia/releases/download/core@10.0.0/Insomnia.Core-10.0.0.exe",
         "version": "10.0.0",
+        "winget_arch": "x64",
+        "winget_id": "Insomnia",
+        "winget_publisher": "Insomnia",
+        "winget_type": "exe"
+      },
+      "13.5.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Insomnia.Insomnia",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Insomnia",
+        "sha256": "492EA782EAD45767FDFA33DBA02F23BA5DD9F57CCF241EEAFA019A49ADCD2388",
+        "url": "https://github.com/Kong/insomnia/releases/download/core@13.5.0/Insomnia.Core-13.5.0.exe",
+        "version": "13.5.0",
         "winget_arch": "x64",
         "winget_id": "Insomnia",
         "winget_publisher": "Insomnia",
@@ -607,6 +1419,28 @@
         "winget_type": "exe"
       }
     },
+    "Joplin.Joplin": {
+      "3.7.24": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Joplin.Joplin",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Joplin",
+        "sha256": "9B528527BF24C4657C35052309437D2798C2AB38F80E32B66F0DEDB8DAEB3EC9",
+        "url": "https://github.com/laurent22/joplin/releases/download/v3.7.24/Joplin-Setup-3.7.24.exe",
+        "version": "3.7.24",
+        "winget_arch": "x86",
+        "winget_id": "Joplin",
+        "winget_publisher": "Joplin",
+        "winget_type": "exe"
+      }
+    },
     "KeePassXCTeam.KeePassXC": {
       "2.7.8": {
         "dependencies": {},
@@ -626,6 +1460,114 @@
         "winget_arch": "x64",
         "winget_id": "KeePassXC",
         "winget_publisher": "KeePassXCTeam",
+        "winget_type": "exe"
+      },
+      "2.8.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "KeePassXCTeam.KeePassXC",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "KeePassXCTeam",
+        "sha256": "4F105AF5BA780428718C8BE5614CF95DECEED5CB3B474A9BD624C5DF81CEC6E5",
+        "url": "https://github.com/keepassxreboot/keepassxc/releases/download/2.8.0/KeePassXC-2.8.0-x64.msi",
+        "version": "2.8.0",
+        "winget_arch": "x64",
+        "winget_id": "KeePassXC",
+        "winget_publisher": "KeePassXCTeam",
+        "winget_type": "exe"
+      }
+    },
+    "LastPass.LastPass": {
+      "5.4.6.1572": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "LastPass.LastPass",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "LastPass",
+        "sha256": "9D99EBFCF82220627B878B58485F4FCFC3A686DC1B9CA9B5CF3E7DF8F47D577C",
+        "url": "https://download.cloud.lastpass.com/windows_installer/LastPassInstaller.msi",
+        "version": "5.4.6.1572",
+        "winget_arch": "x64",
+        "winget_id": "LastPass",
+        "winget_publisher": "LastPass",
+        "winget_type": "exe"
+      }
+    },
+    "Lazarus.Lazarus": {
+      "'4.8'": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Lazarus.Lazarus",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Lazarus",
+        "sha256": "ED25EE171D55E23CF14E0633159FDD2325EFBA56E186F8AB817AD3BF97D267D7",
+        "url": "https://sourceforge.net/projects/lazarus/files/Lazarus%20Windows%2064%20bits/Lazarus%204.8/lazarus-4.8-fpc-3.2.2-win64.exe/download",
+        "version": "'4.8'",
+        "winget_arch": "x64",
+        "winget_id": "Lazarus",
+        "winget_publisher": "Lazarus",
+        "winget_type": "exe"
+      }
+    },
+    "Lima.Lima": {
+      "2.3.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Lima.Lima",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Lima",
+        "sha256": "fbd49036909ba3833ea8618743bd3a051eb21049c80c0772452f79ed45af99dc",
+        "url": "https://github.com/lima-vm/lima/releases/download/v2.3.0/lima-2.3.0-Windows-AMD64.zip",
+        "version": "2.3.0",
+        "winget_arch": "x64",
+        "winget_id": "Lima",
+        "winget_publisher": "Lima",
+        "winget_type": "exe"
+      }
+    },
+    "Malwarebytes.Malwarebytes": {
+      "5.8.2.430": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Malwarebytes.Malwarebytes",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Malwarebytes",
+        "sha256": "6D52AE48482A7F8B1517BDA22512B7F4A2BA3A5E341E9D4FFA649DF41FDF0CE8",
+        "url": "https://data-cdn.mbamupdates.com/web/mb5-setup-consumer/offline/mb5-setup-consumer-5.8.2.430-170.0.5833-1.0.117706.exe",
+        "version": "5.8.2.430",
+        "winget_arch": "x64",
+        "winget_id": "Malwarebytes",
+        "winget_publisher": "Malwarebytes",
         "winget_type": "exe"
       }
     },
@@ -651,6 +1593,72 @@
         "winget_type": "exe"
       }
     },
+    "Microsoft.Edge": {
+      "136.0.3240.50": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Microsoft.Edge",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Microsoft",
+        "sha256": "342EE06BE5E36AC5B7E8DC4C411BF9600E9F912FB6F44885A35E1D4354FE8536",
+        "url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/474ef7db-5e18-45fe-89ad-2f60ba83048b/MicrosoftEdgeEnterpriseX64.msi",
+        "version": "136.0.3240.50",
+        "winget_arch": "x64",
+        "winget_id": "Edge",
+        "winget_publisher": "Microsoft",
+        "winget_type": "exe"
+      }
+    },
+    "Microsoft.PowerToys": {
+      "0.102.3290": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Microsoft.PowerToys",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Microsoft",
+        "sha256": "5B65A6711D21B3AD6B44D84FE7944E1B9CD605D95F4C1533049465D31431884F",
+        "url": "https://github.com/microsoft/PowerToys/releases/download/v0.102.3290/PowerToysUserSetup-0.102.3290.0-x64.exe",
+        "version": "0.102.3290",
+        "winget_arch": "x64",
+        "winget_id": "PowerToys",
+        "winget_publisher": "Microsoft",
+        "winget_type": "exe"
+      }
+    },
+    "Microsoft.Teams": {
+      "26304.1215.5447.8183": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Microsoft.Teams",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Microsoft",
+        "sha256": "362506E203577279707C2F45DF25790229D498D2B487ED3E1FB7AEAF2799819F",
+        "url": "https://teamsinstaller.public.onecdn.static.microsoft/production-windows-x64/26304.1215.5447.8183/MSTeams-x64.msix?p",
+        "version": "26304.1215.5447.8183",
+        "winget_arch": "x64",
+        "winget_id": "Teams",
+        "winget_publisher": "Microsoft",
+        "winget_type": "zip"
+      }
+    },
     "Microsoft.VisualStudioCode": {
       "1.149.1": {
         "dependencies": {},
@@ -673,7 +1681,49 @@
         "winget_type": "exe"
       }
     },
+    "Microsoft.WindowsTerminal": {
+      "1.25.3131.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Microsoft.WindowsTerminal",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Microsoft",
+        "sha256": "86DA5797D0CD1C5FB6F93391517EE13B4FAD546C8AA31C7CD46D26684DD6D72F",
+        "url": "https://github.com/microsoft/terminal/releases/download/v1.25.3131.0/Microsoft.WindowsTerminal_1.25.3131.0_8wekyb3d8bbwe.msixbundle",
+        "version": "1.25.3131.0",
+        "winget_arch": "x64",
+        "winget_id": "WindowsTerminal",
+        "winget_publisher": "Microsoft",
+        "winget_type": "exe"
+      }
+    },
     "Mozilla.Firefox": {
+      "136.0.4": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Mozilla.Firefox",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Mozilla",
+        "sha256": "506C24C047C699501923E1EB8655834E55DECA258544DA2590F93344C00BB0D9",
+        "url": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/136.0.4/win64/en-US/Firefox%20Setup%20136.0.4.exe",
+        "version": "136.0.4",
+        "winget_arch": "x64",
+        "winget_id": "Firefox",
+        "winget_publisher": "Mozilla",
+        "winget_type": "exe"
+      },
       "162.0": {
         "dependencies": {},
         "description": "",
@@ -692,6 +1742,94 @@
         "winget_arch": "x64",
         "winget_id": "Firefox",
         "winget_publisher": "Mozilla",
+        "winget_type": "exe"
+      }
+    },
+    "Neovim.Neovim": {
+      "0.13.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Neovim.Neovim",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Neovim",
+        "sha256": "8A6DF85C51457E44FB2F779A4591C1E26A9D5463A5E08D031A17A43B9CECAFAD",
+        "url": "https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-win64.msi",
+        "version": "0.13.0",
+        "winget_arch": "x64",
+        "winget_id": "Neovim",
+        "winget_publisher": "Neovim",
+        "winget_type": "exe"
+      }
+    },
+    "Notepad++.Notepad++": {
+      "8.9.9.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Notepad++.Notepad++",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Notepad++",
+        "sha256": "CE3267F5C4E7E42F847E00F4B20234DA6150647203033CDDE34A69593EFC3152",
+        "url": "https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.9.1/npp.8.9.9.1.Installer.x64.exe",
+        "version": "8.9.9.1",
+        "winget_arch": "x64",
+        "winget_id": "Notepad++",
+        "winget_publisher": "Notepad++",
+        "winget_type": "nullsoft"
+      }
+    },
+    "Notion.Notion": {
+      "7.0.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Notion.Notion",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Notion",
+        "sha256": "0A121AA2204332420BB5DADD5247F165D568281DF218E84A7C753FA92CE6DF4C",
+        "url": "https://desktop-release.notion-static.com/Notion%20Setup%207.0.0.exe",
+        "version": "7.0.0",
+        "winget_arch": "x64",
+        "winget_id": "Notion",
+        "winget_publisher": "Notion",
+        "winget_type": "exe"
+      }
+    },
+    "Obsidian.Obsidian": {
+      "1.15.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Obsidian.Obsidian",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Obsidian",
+        "sha256": "218C7D30ACC065355CE94719DD996D5E2A2347CDE3811EA5DC29380583F02B58",
+        "url": "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.15.1/Obsidian-1.15.1.exe",
+        "version": "1.15.1",
+        "winget_arch": "x64",
+        "winget_id": "Obsidian",
+        "winget_publisher": "Obsidian",
         "winget_type": "exe"
       }
     },
@@ -718,6 +1856,26 @@
       }
     },
     "Opera.Opera": {
+      "126.0.5750.37": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Opera.Opera",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Opera",
+        "sha256": "0CE485FFE4B82B80B52AD6DFA1DC0E8D55C6611D02A221CC24BC1299721CC6D9",
+        "url": "https://get.geo.opera.com/pub/opera/desktop/126.0.5750.37/win/Opera_126.0.5750.37_Setup_x64.exe",
+        "version": "126.0.5750.37",
+        "winget_arch": "x64",
+        "winget_id": "Opera",
+        "winget_publisher": "Opera",
+        "winget_type": "exe"
+      },
       "142.0.6098.32": {
         "dependencies": {},
         "description": "",
@@ -736,6 +1894,314 @@
         "winget_arch": "x64",
         "winget_id": "Opera",
         "winget_publisher": "Opera",
+        "winget_type": "exe"
+      }
+    },
+    "Opera.OperaGX": {
+      "128.0.5807.97": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Opera.OperaGX",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Opera",
+        "sha256": "F2057F65D74065240716C1A786D7B1D940D39C6FDDFDD471F4541748C5CBD76D",
+        "url": "https://get.geo.opera.com/pub/opera_gx/128.0.5807.97/win/Opera_GX_128.0.5807.97_Setup_x64.exe",
+        "version": "128.0.5807.97",
+        "winget_arch": "x64",
+        "winget_id": "OperaGX",
+        "winget_publisher": "Opera",
+        "winget_type": "exe"
+      }
+    },
+    "Pidgin.Pidgin": {
+      "2.14.14": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Pidgin.Pidgin",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Pidgin",
+        "sha256": "7551389982BD9A85991DF7436CA1776E68BDC057374C03E8018173E95162BC84",
+        "url": "https://sourceforge.net/projects/pidgin/files/Pidgin/2.14.14/pidgin-2.14.14-offline.exe/download",
+        "version": "2.14.14",
+        "winget_arch": "x86",
+        "winget_id": "Pidgin",
+        "winget_publisher": "Pidgin",
+        "winget_type": "exe"
+      }
+    },
+    "Postman.Postman": {
+      "11.50.2": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Postman.Postman",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Postman",
+        "sha256": "2A839CB536EDF7051F4AEB6E71AA63EF04D7FB0AE5EF0BF4CB619B26903E01F5",
+        "url": "https://dl.pstmn.io/download/version/11.50.2/windows_64",
+        "version": "11.50.2",
+        "winget_arch": "x64",
+        "winget_id": "Postman",
+        "winget_publisher": "Postman",
+        "winget_type": "exe"
+      }
+    },
+    "Psi.Psi": {
+      "'1.3'": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Psi.Psi",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Psi",
+        "sha256": "BAEBF61259D746AD6B9ED2B8E77FB34ECBE9892F5C58C424B25DB1AD6F6543A2",
+        "url": "https://sourceforge.net/projects/psi/files/Psi/1.3/psi-1.3-win64-setup.exe/download",
+        "version": "'1.3'",
+        "winget_arch": "x64",
+        "winget_id": "Psi",
+        "winget_publisher": "Psi",
+        "winget_type": "exe"
+      }
+    },
+    "PuTTY.PuTTY": {
+      "0.85.0.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "PuTTY.PuTTY",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "PuTTY",
+        "sha256": "2213EBACF962B709411D654A40087508A694756BC4E41C5A1C24AD86596B2511",
+        "url": "https://the.earth.li/~sgtatham/putty/0.85/w64/putty-64bit-0.85-installer.msi",
+        "version": "0.85.0.0",
+        "winget_arch": "x64",
+        "winget_id": "PuTTY",
+        "winget_publisher": "PuTTY",
+        "winget_type": "wix"
+      }
+    },
+    "Redis.Redis": {
+      "3.0.504": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Redis.Redis",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Redis",
+        "sha256": "1270BACBFAFD7FA60AF905ABBE01D419BEB6FBB20AA9350170CE7B93777F98D0",
+        "url": "https://github.com/microsoftarchive/redis/releases/download/win-3.0.504/Redis-x64-3.0.504.msi",
+        "version": "3.0.504",
+        "winget_arch": "x64",
+        "winget_id": "Redis",
+        "winget_publisher": "Redis",
+        "winget_type": "exe"
+      }
+    },
+    "Roblox.Roblox": {
+      "'0.747'": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Roblox.Roblox",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Roblox",
+        "sha256": "C73A11FE230A8900A2E2447874D05D29134603F549E29983C47EB906DC25FC33",
+        "url": "https://setup.rbxcdn.com/version-4ea8e85481e34f46-RobloxPlayerInstaller.exe",
+        "version": "'0.747'",
+        "winget_arch": "x64",
+        "winget_id": "Roblox",
+        "winget_publisher": "Roblox",
+        "winget_type": "exe"
+      }
+    },
+    "SQLite.SQLite": {
+      "3.55.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "SQLite.SQLite",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "SQLite",
+        "sha256": "DC37D68B0009281E489531DBD76B078161E5D002A08056EC4F79E6E31542EBFE",
+        "url": "https://www.sqlite.org/2026/sqlite-tools-win-x64-3550000.zip",
+        "version": "3.55.0",
+        "winget_arch": "x64",
+        "winget_id": "SQLite",
+        "winget_publisher": "SQLite",
+        "winget_type": "exe"
+      }
+    },
+    "Scribus.Scribus": {
+      "1.6.6": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Scribus.Scribus",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Scribus",
+        "sha256": "4C7313DA22B8DAA025DAB0A2D57E82E8B1827C8A46A02DB1D4E78B6037B40264",
+        "url": "https://sourceforge.net/projects/scribus/files/scribus/1.6.6/scribus-1.6.6-windows-x64.exe/download",
+        "version": "1.6.6",
+        "winget_arch": "x64",
+        "winget_id": "Scribus",
+        "winget_publisher": "Scribus",
+        "winget_type": "exe"
+      }
+    },
+    "SlackTechnologies.Slack": {
+      "4.49.89": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "SlackTechnologies.Slack",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "SlackTechnologies",
+        "sha256": "6051C300E186AF8289EED6D3401E2BAC012914137896E68701FFC601804F8945",
+        "url": "https://downloads.slack-edge.com/desktop-releases/windows/x64/4.49.89/SlackSetup.exe",
+        "version": "4.49.89",
+        "winget_arch": "x64",
+        "winget_id": "Slack",
+        "winget_publisher": "SlackTechnologies",
+        "winget_type": "exe"
+      }
+    },
+    "Smartsheet.Smartsheet": {
+      "1.0.54": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Smartsheet.Smartsheet",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Smartsheet",
+        "sha256": "B947FA0D4685999A39572AC8E417F118240A246116BE0C9593DC073F0083F0F0",
+        "url": "https://builds.desktopapp.smartsheet.com/public/win32/Smartsheet-setup.exe",
+        "version": "1.0.54",
+        "winget_arch": "x64",
+        "winget_id": "Smartsheet",
+        "winget_publisher": "Smartsheet",
+        "winget_type": "exe"
+      }
+    },
+    "StandardNotes.StandardNotes": {
+      "3.150.53": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "StandardNotes.StandardNotes",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "StandardNotes",
+        "sha256": "43BC609E0A4A98DCBC734638F270B3976E966547E8AE26A7C65A35645DB04AE1",
+        "url": "https://github.com/standardnotes/app/releases/download/@standardnotes/desktop@3.150.53/standard-notes-3.150.53-win-x64.exe",
+        "version": "3.150.53",
+        "winget_arch": "x64",
+        "winget_id": "StandardNotes",
+        "winget_publisher": "StandardNotes",
+        "winget_type": "exe"
+      }
+    },
+    "StrawberryPerl.StrawberryPerl": {
+      "5.42.3.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "StrawberryPerl.StrawberryPerl",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "StrawberryPerl",
+        "sha256": "B0ADBD4F1B3FC0A91B96CDFF647CABCB6D3DD4BF05D9EE6F4F4FB76913AC57CD",
+        "url": "https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54231_64bit/strawberry-perl-5.42.3.1-64bit.msi",
+        "version": "5.42.3.1",
+        "winget_arch": "x64",
+        "winget_id": "StrawberryPerl",
+        "winget_publisher": "StrawberryPerl",
+        "winget_type": "exe"
+      }
+    },
+    "SumatraPDF.SumatraPDF": {
+      "3.6.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "SumatraPDF.SumatraPDF",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "SumatraPDF",
+        "sha256": "1EEE71CCCD2EA6E94D5BCEA54EE2F759844DA3E1A0EE2F6045035B1D17B94381",
+        "url": "https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64-install.exe",
+        "version": "3.6.1",
+        "winget_arch": "x64",
+        "winget_id": "SumatraPDF",
+        "winget_publisher": "SumatraPDF",
         "winget_type": "exe"
       }
     },
@@ -762,6 +2228,26 @@
       }
     },
     "Vivaldi.Vivaldi": {
+      "7.4.3684.38": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Vivaldi.Vivaldi",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Vivaldi",
+        "sha256": "703716729A41470602D7533BF15B50740CECBAB1883ED300D21AF2F4EC8B8526",
+        "url": "https://downloads.vivaldi.com/stable/Vivaldi.7.4.3684.38.x64.exe",
+        "version": "7.4.3684.38",
+        "winget_arch": "x64",
+        "winget_id": "Vivaldi",
+        "winget_publisher": "Vivaldi",
+        "winget_type": "exe"
+      },
       "8.3.4191.57": {
         "dependencies": {},
         "description": "",
@@ -802,6 +2288,116 @@
         "winget_arch": "x64",
         "winget_id": "Waterfox",
         "winget_publisher": "Waterfox",
+        "winget_type": "exe"
+      }
+    },
+    "WinSCP.WinSCP": {
+      "6.7.2": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "WinSCP.WinSCP",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "WinSCP",
+        "sha256": "28BFCEAB73C0F1E3707E683C6264EF8FABE77183C2700027F35E0BA8DAE25AAF",
+        "url": "https://sourceforge.net/projects/winscp/files/WinSCP/6.7.2/WinSCP-6.7.2-Setup.exe/download",
+        "version": "6.7.2",
+        "winget_arch": "x86",
+        "winget_id": "WinSCP",
+        "winget_publisher": "WinSCP",
+        "winget_type": "inno"
+      }
+    },
+    "WireGuard.WireGuard": {
+      "1.1.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "WireGuard.WireGuard",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "WireGuard",
+        "sha256": "7BFED60AD61B785C914B38B61555A975488E1D3EC472DBFB2FCDF498FCA75242",
+        "url": "https://download.wireguard.com/windows-client/wireguard-amd64-1.1.1.msi",
+        "version": "1.1.1",
+        "winget_arch": "x64",
+        "winget_id": "WireGuard",
+        "winget_publisher": "WireGuard",
+        "winget_type": "exe"
+      }
+    },
+    "WiresharkFoundation.Wireshark": {
+      "4.6.10": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "WiresharkFoundation.Wireshark",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "WiresharkFoundation",
+        "sha256": "C3BD915305AEF0CFAFFB29981790623F97B8AA673FB5C790B1C64A3FD85C1E94",
+        "url": "https://2.na.dl.wireshark.org/win64/all-versions/Wireshark-4.6.10-x64.exe",
+        "version": "4.6.10",
+        "winget_arch": "x64",
+        "winget_id": "Wireshark",
+        "winget_publisher": "WiresharkFoundation",
+        "winget_type": "nullsoft"
+      }
+    },
+    "Yandex.Browser": {
+      "26.11.0.2027": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Yandex.Browser",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Yandex",
+        "sha256": "114EC1FC31DFC4FE94834F77CC5FF37216F1CE78A6787CC0DC8CF884402A0210",
+        "url": "https://download.cdn.yandex.net/browser/int/26_11_0_2027_121940/en/Yandex.exe",
+        "version": "26.11.0.2027",
+        "winget_arch": "x64",
+        "winget_id": "Browser",
+        "winget_publisher": "Yandex",
+        "winget_type": "exe"
+      }
+    },
+    "Zoom.Zoom": {
+      "6.1.43316": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Zoom.Zoom",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Zoom",
+        "sha256": "80F908158AF4CE2C55A1046C4FBCB150EA30DA51EB01F92531C357CA437BC3B3",
+        "url": "https://zoom.us/client/6.1.5.43316/ZoomInstallerFull.msi?archType=x64",
+        "version": "6.1.43316",
+        "winget_arch": "x64",
+        "winget_id": "Zoom",
+        "winget_publisher": "Zoom",
         "winget_type": "exe"
       }
     },
