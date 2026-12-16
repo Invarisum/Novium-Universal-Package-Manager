@@ -1,6 +1,48 @@
 {
   "name": "NUPM bundled offline registry",
   "packages": {
+    "7zip.7zip": {
+      "23.01": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "7zip.7zip",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "7zip",
+        "sha256": "26CB6E9F56333682122FAFE79DBCDFD51E9F47CC7217DCCD29AC6FC33B5598CD",
+        "url": "https://7-zip.org/a/7z2301-x64.exe",
+        "version": "23.01",
+        "winget_arch": "x64",
+        "winget_id": "7zip",
+        "winget_publisher": "7zip",
+        "winget_type": "exe"
+      },
+      "24.09": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "7zip.7zip",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "7zip",
+        "sha256": "BDD1A33DE78618D16EE4CE148B849932C05D0015491C34887846D431D29F308E",
+        "url": "https://sourceforge.net/projects/sevenzip/files/7-Zip/24.09/7z2409-x64.exe",
+        "version": "24.09",
+        "winget_arch": "x64",
+        "winget_id": "7zip",
+        "winget_publisher": "7zip",
+        "winget_type": "exe"
+      }
+    },
     "Apple.Safari": {
       "5.34.57.2": {
         "dependencies": {},
@@ -20,6 +62,72 @@
         "winget_arch": "x86",
         "winget_id": "Safari",
         "winget_publisher": "Apple",
+        "winget_type": "exe"
+      }
+    },
+    "Audacity.Audacity": {
+      "3.6.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Audacity.Audacity",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Audacity",
+        "sha256": "209CBAE333783A2A0A066521D37708D9AF66A33A6803F65144B93C184041C13B",
+        "url": "https://github.com/audacity/audacity/releases/download/Audacity-3.6.0/audacity-win-3.6.0-64bit.exe",
+        "version": "3.6.0",
+        "winget_arch": "x64",
+        "winget_id": "Audacity",
+        "winget_publisher": "Audacity",
+        "winget_type": "exe"
+      }
+    },
+    "Bitwarden.Bitwarden": {
+      "2024.9.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Bitwarden.Bitwarden",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Bitwarden",
+        "sha256": "128A0892C09DECC7BED192FEC78E95BF69C446EBCBAED629565E86F7AAF71E19",
+        "url": "https://github.com/bitwarden/clients/releases/download/desktop-v2024.9.0/Bitwarden-Installer-2024.9.0.exe",
+        "version": "2024.9.0",
+        "winget_arch": "neutral",
+        "winget_id": "Bitwarden",
+        "winget_publisher": "Bitwarden",
+        "winget_type": "exe"
+      }
+    },
+    "BlenderFoundation.Blender": {
+      "4.2.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "BlenderFoundation.Blender",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "BlenderFoundation",
+        "sha256": "518ABF8497DAE701D80F4769AB6C668690CD39D82DA164BF4BD0C06CA24264EC",
+        "url": "https://download.blender.org/release/Blender4.2/blender-4.2.0-windows-x64.msi",
+        "version": "4.2.0",
+        "winget_arch": "x64",
+        "winget_id": "Blender",
+        "winget_publisher": "BlenderFoundation",
         "winget_type": "exe"
       }
     },
@@ -67,6 +175,28 @@
         "winget_type": "exe"
       }
     },
+    "GitHub.GitHubDesktop": {
+      "3.3.5": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "GitHub.GitHubDesktop",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "GitHub",
+        "sha256": "416A0E04AF1F1A42C9BCBBB04BA5EA4777501C45FDD8C1294237F74D2106FFCB",
+        "url": "https://desktop.githubusercontent.com/releases/3.3.5-76560059/GitHubDesktopSetup-x64.exe",
+        "version": "3.3.5",
+        "winget_arch": "x64",
+        "winget_id": "GitHubDesktop",
+        "winget_publisher": "GitHub",
+        "winget_type": "exe"
+      }
+    },
     "GoLang.Go": {
       "1.27.5": {
         "dependencies": {},
@@ -108,6 +238,72 @@
         "winget_arch": "x64",
         "winget_id": "Chrome",
         "winget_publisher": "Google",
+        "winget_type": "exe"
+      }
+    },
+    "HandBrake.HandBrake": {
+      "1.9.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "HandBrake.HandBrake",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "HandBrake",
+        "sha256": "F2CA6408B3DB51AB441CA8652D54C31AAC0CF50804C12D5B406E04FEF740B3EF",
+        "url": "https://github.com/HandBrake/HandBrake/releases/download/1.9.0/HandBrake-1.9.0-x86_64-Win_GUI.exe",
+        "version": "1.9.0",
+        "winget_arch": "x64",
+        "winget_id": "HandBrake",
+        "winget_publisher": "HandBrake",
+        "winget_type": "exe"
+      }
+    },
+    "Inkscape.Inkscape": {
+      "1.2.2": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Inkscape.Inkscape",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Inkscape",
+        "sha256": "73D6A8F6B24D2AD1DAA800951F37822384B2AD4EFD4810090E24667D8011B9FD",
+        "url": "https://media.inkscape.org/dl/resources/file/inkscape-1.2.2_2022-12-09_732a01da63-x64.msi",
+        "version": "1.2.2",
+        "winget_arch": "x64",
+        "winget_id": "Inkscape",
+        "winget_publisher": "Inkscape",
+        "winget_type": "wix"
+      }
+    },
+    "KeePassXCTeam.KeePassXC": {
+      "2.7.8": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "KeePassXCTeam.KeePassXC",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "KeePassXCTeam",
+        "sha256": "D940DA0D5F009A3F9FA9E182ACAA292C239A87066FBB7D37E6DFEDE1AAB53982",
+        "url": "https://github.com/keepassxreboot/keepassxc/releases/download/2.7.8/KeePassXC-2.7.8-Win64.msi",
+        "version": "2.7.8",
+        "winget_arch": "x64",
+        "winget_id": "KeePassXC",
+        "winget_publisher": "KeePassXCTeam",
         "winget_type": "exe"
       }
     },
