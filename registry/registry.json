@@ -88,6 +88,26 @@
       }
     },
     "Bitwarden.Bitwarden": {
+      "2024.1.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Bitwarden.Bitwarden",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Bitwarden",
+        "sha256": "5464319E265E28304801EA1CC74800B13E8FF7890C2F44A5DC5E75524693FFBC",
+        "url": "https://github.com/bitwarden/clients/releases/download/desktop-v2024.1.0/Bitwarden-Installer-2024.1.0.exe",
+        "version": "2024.1.0",
+        "winget_arch": "x86",
+        "winget_id": "Bitwarden",
+        "winget_publisher": "Bitwarden",
+        "winget_type": "exe"
+      },
       "2024.9.0": {
         "dependencies": {},
         "description": "",
@@ -110,6 +130,26 @@
       }
     },
     "BlenderFoundation.Blender": {
+      "3.0.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "BlenderFoundation.Blender",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "BlenderFoundation",
+        "sha256": "7F573DEECBC2D4F413113884724BA88D572CC646526788CBD1A379EF89CE5598",
+        "url": "https://download.blender.org/release/Blender3.0/blender-3.0.0-windows-x64.msi",
+        "version": "3.0.0",
+        "winget_arch": "x64",
+        "winget_id": "Blender",
+        "winget_publisher": "BlenderFoundation",
+        "winget_type": "exe"
+      },
       "4.2.0": {
         "dependencies": {},
         "description": "",
@@ -176,6 +216,26 @@
       }
     },
     "GitHub.GitHubDesktop": {
+      "3.0.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "GitHub.GitHubDesktop",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "GitHub",
+        "sha256": "3833E60D79093AD52B1F05F506FA26CEDF3EB6C9500A27F0B7D83711D9A4ECC0",
+        "url": "https://desktop.githubusercontent.com/releases/3.0.0-b9edf655/GitHubDesktopSetup-x64.exe",
+        "version": "3.0.0",
+        "winget_arch": "x64",
+        "winget_id": "GitHubDesktop",
+        "winget_publisher": "GitHub",
+        "winget_type": "exe"
+      },
       "3.3.5": {
         "dependencies": {},
         "description": "",
@@ -193,6 +253,28 @@
         "version": "3.3.5",
         "winget_arch": "x64",
         "winget_id": "GitHubDesktop",
+        "winget_publisher": "GitHub",
+        "winget_type": "exe"
+      }
+    },
+    "GitHub.cli": {
+      "2.0.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "GitHub.cli",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "GitHub",
+        "sha256": "09761EBFCF1A294B79CF5C820D2A51EDCA9D5E515CBD1036C45862C462B36189",
+        "url": "https://github.com/cli/cli/releases/download/v2.0.0/gh_2.0.0_windows_amd64.msi",
+        "version": "2.0.0",
+        "winget_arch": "x64",
+        "winget_id": "cli",
         "winget_publisher": "GitHub",
         "winget_type": "exe"
       }
@@ -264,6 +346,26 @@
       }
     },
     "Inkscape.Inkscape": {
+      "1.0.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Inkscape.Inkscape",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Inkscape",
+        "sha256": "0CD3EFA6A6B61F7906152A2D7A221EE1B69598649FC8CA6482BE9C3BF6DB8679",
+        "url": "https://media.inkscape.org/dl/resources/file/inkscape-1.0-x64.msi",
+        "version": "1.0.0",
+        "winget_arch": "x64",
+        "winget_id": "Inkscape",
+        "winget_publisher": "Inkscape",
+        "winget_type": "exe"
+      },
       "1.2.2": {
         "dependencies": {},
         "description": "",
@@ -285,6 +387,226 @@
         "winget_type": "wix"
       }
     },
+    "Insomnia.Insomnia": {
+      "10.0.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Insomnia.Insomnia",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Insomnia",
+        "sha256": "1E07AD2CBF9F4007A286B899F447BCA581D5C0AFC946D8F4CE8208FFE4E5F892",
+        "url": "https://github.com/Kong/insomnia/releases/download/core@10.0.0/Insomnia.Core-10.0.0.exe",
+        "version": "10.0.0",
+        "winget_arch": "x64",
+        "winget_id": "Insomnia",
+        "winget_publisher": "Insomnia",
+        "winget_type": "exe"
+      }
+    },
+    "JetBrains.CLion": {
+      "2026.2.4": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "JetBrains.CLion",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "JetBrains",
+        "sha256": "02303F8F837B87DC383026CE450C8D83D1B2EDE2DE59A9A1A1E0392B2CBA967F",
+        "url": "https://download.jetbrains.com/cpp/CLion-2026.2.4.exe",
+        "version": "2026.2.4",
+        "winget_arch": "x64",
+        "winget_id": "CLion",
+        "winget_publisher": "JetBrains",
+        "winget_type": "exe"
+      }
+    },
+    "JetBrains.DataGrip": {
+      "2026.3.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "JetBrains.DataGrip",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "JetBrains",
+        "sha256": "D65D88B41944523808177080D4467A5D380288C4B0876387E8D0C2E362522F23",
+        "url": "https://download.jetbrains.com/datagrip/datagrip-2026.3.1.exe",
+        "version": "2026.3.1",
+        "winget_arch": "x64",
+        "winget_id": "DataGrip",
+        "winget_publisher": "JetBrains",
+        "winget_type": "exe"
+      }
+    },
+    "JetBrains.GoLand": {
+      "2026.3.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "JetBrains.GoLand",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "JetBrains",
+        "sha256": "78850C24FAFF0B6B4192B9C468C8AFCB0C60E8C85A5FBC25412A21F14F71F1C4",
+        "url": "https://download.jetbrains.com/go/goland-2026.3.1.exe",
+        "version": "2026.3.1",
+        "winget_arch": "x64",
+        "winget_id": "GoLand",
+        "winget_publisher": "JetBrains",
+        "winget_type": "exe"
+      }
+    },
+    "JetBrains.PhpStorm": {
+      "2026.3.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "JetBrains.PhpStorm",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "JetBrains",
+        "sha256": "CA9D1AA135C391B7A7959B4B2FD189C52A5048F01D7DA94C920D5BFDEA0A5A65",
+        "url": "https://download.jetbrains.com/webide/PhpStorm-2026.3.1.exe",
+        "version": "2026.3.1",
+        "winget_arch": "x64",
+        "winget_id": "PhpStorm",
+        "winget_publisher": "JetBrains",
+        "winget_type": "exe"
+      }
+    },
+    "JetBrains.Rider": {
+      "2026.2.4.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "JetBrains.Rider",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "JetBrains",
+        "sha256": "7ACD870CF6849328E3C6406C00FCB78D250D4E7123BC7A98557F3958E1A4F59B",
+        "url": "https://download.jetbrains.com/rider/JetBrains.Rider-2026.2.4.1.exe",
+        "version": "2026.2.4.1",
+        "winget_arch": "x64",
+        "winget_id": "Rider",
+        "winget_publisher": "JetBrains",
+        "winget_type": "exe"
+      }
+    },
+    "JetBrains.RubyMine": {
+      "2026.3.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "JetBrains.RubyMine",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "JetBrains",
+        "sha256": "EB6F7D7DC6871360694DF8A582CBE459843301B43D6EE6833F57B8AE4B0F7085",
+        "url": "https://download.jetbrains.com/ruby/RubyMine-2026.3.1.exe",
+        "version": "2026.3.1",
+        "winget_arch": "x64",
+        "winget_id": "RubyMine",
+        "winget_publisher": "JetBrains",
+        "winget_type": "exe"
+      }
+    },
+    "JetBrains.RustRover": {
+      "2026.3.2": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "JetBrains.RustRover",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "JetBrains",
+        "sha256": "E1DACD0B2DCDE5327F4F525E5737ABECF31C268457DE2A584A1D79BA6CBF164F",
+        "url": "https://download.jetbrains.com/rustrover/RustRover-2026.3.2.exe",
+        "version": "2026.3.2",
+        "winget_arch": "x64",
+        "winget_id": "RustRover",
+        "winget_publisher": "JetBrains",
+        "winget_type": "exe"
+      }
+    },
+    "JetBrains.Toolbox": {
+      "3.10.1.0": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "JetBrains.Toolbox",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "JetBrains",
+        "sha256": "2170C2A4568ADE483521DB4CB89F5F2B0D0C53E01E3317A407B17E4935AA2C94",
+        "url": "https://download.jetbrains.com/toolbox/jetbrains-toolbox-3.10.1.90348.exe",
+        "version": "3.10.1.0",
+        "winget_arch": "x64",
+        "winget_id": "Toolbox",
+        "winget_publisher": "JetBrains",
+        "winget_type": "exe"
+      }
+    },
+    "JetBrains.WebStorm": {
+      "2026.3.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "JetBrains.WebStorm",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "JetBrains",
+        "sha256": "48551DC76A1B01903E9FADB0F079DBE82118B97BDC43C15B2A5FD27BCFAA2C09",
+        "url": "https://download.jetbrains.com/webstorm/WebStorm-2026.3.1.exe",
+        "version": "2026.3.1",
+        "winget_arch": "x64",
+        "winget_id": "WebStorm",
+        "winget_publisher": "JetBrains",
+        "winget_type": "exe"
+      }
+    },
     "KeePassXCTeam.KeePassXC": {
       "2.7.8": {
         "dependencies": {},
@@ -304,6 +626,28 @@
         "winget_arch": "x64",
         "winget_id": "KeePassXC",
         "winget_publisher": "KeePassXCTeam",
+        "winget_type": "exe"
+      }
+    },
+    "Maxthon.Maxthon": {
+      "7.5.3.2400": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Maxthon.Maxthon",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Maxthon",
+        "sha256": "CC6CE3A343C7BDDC9A1DC6B159F2392236FB86799A46A079E5E0A2FA7655ABE6",
+        "url": "https://github.com/maxthon/update/releases/download/7.5.3.2400/maxthon_7.5.3.2400_x64.exe",
+        "version": "7.5.3.2400",
+        "winget_arch": "x64",
+        "winget_id": "Maxthon",
+        "winget_publisher": "Maxthon",
         "winget_type": "exe"
       }
     },
@@ -351,6 +695,28 @@
         "winget_type": "exe"
       }
     },
+    "OpenJS.NodeJS": {
+      "26.12.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "OpenJS.NodeJS",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "OpenJS",
+        "sha256": "B3EFD5C70CBA3308ED46E7E699A9B8AAC075BBC6B027FCB39C84C31ACC25E2B4",
+        "url": "https://nodejs.org/dist/v26.12.1/node-v26.12.1-win-x64.zip",
+        "version": "26.12.1",
+        "winget_arch": "x64",
+        "winget_id": "NodeJS",
+        "winget_publisher": "OpenJS",
+        "winget_type": "zip"
+      }
+    },
     "Opera.Opera": {
       "142.0.6098.32": {
         "dependencies": {},
@@ -373,6 +739,28 @@
         "winget_type": "exe"
       }
     },
+    "TorProject.TorBrowser": {
+      "16.0.3": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "TorProject.TorBrowser",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "TorProject",
+        "sha256": "824EECB64BEA43D9F312F375D8601563958493909FFD6C3F2372BCC13DA5284A",
+        "url": "https://archive.torproject.org/tor-package-archive/torbrowser/16.0.3/tor-browser-windows-x86_64-portable-16.0.3.exe",
+        "version": "16.0.3",
+        "winget_arch": "x64",
+        "winget_id": "TorBrowser",
+        "winget_publisher": "TorProject",
+        "winget_type": "exe"
+      }
+    },
     "Vivaldi.Vivaldi": {
       "8.3.4191.57": {
         "dependencies": {},
@@ -392,6 +780,28 @@
         "winget_arch": "x64",
         "winget_id": "Vivaldi",
         "winget_publisher": "Vivaldi",
+        "winget_type": "exe"
+      }
+    },
+    "Waterfox.Waterfox": {
+      "6.7.10": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Waterfox.Waterfox",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Waterfox",
+        "sha256": "E56BF5A9D7869B8DBC821BC82D6A2EABE9C27EADFEC31DA48A623E51BC3D6212",
+        "url": "https://cdn.waterfox.com/waterfox/releases/6.7.10/WINNT_x86_64/Waterfox%20Setup%206.7.10.exe",
+        "version": "6.7.10",
+        "winget_arch": "x64",
+        "winget_id": "Waterfox",
+        "winget_publisher": "Waterfox",
         "winget_type": "exe"
       }
     },

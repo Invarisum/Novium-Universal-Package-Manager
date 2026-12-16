@@ -11,6 +11,7 @@ from .lang_handler import LangHandler
 from .model_handler import ModelHandler
 from .python_handler import PythonHandler
 from .skill_handler import SkillHandler
+from .winget_handler import WingetHandler
 
 _HANDLERS: dict[str, PackageHandler] = {
     "lang": LangHandler(),
@@ -21,6 +22,7 @@ _HANDLERS: dict[str, PackageHandler] = {
     "python": PythonHandler(),
     "skill": SkillHandler(),
     "hardware": HardwareHandler(),
+    "winget": WingetHandler(),
 }
 
 

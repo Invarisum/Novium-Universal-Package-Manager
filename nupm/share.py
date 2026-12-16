@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from nupm.guard import SecurityError, safe_resolve
+from nupm.spam import SpamProtection, client_key_from_headers, validate_csrf
 
 DEFAULT_PORT = 8901
 DEFAULT_MAX_UPLOAD_BYTES = 2 << 30  # 2 GiB
@@ -141,6 +142,11 @@ class _ShareServer(ThreadingHTTPServer):
         self.token = token
         self.allow_upload = allow_upload
         self.max_upload_bytes = max_upload_bytes
+        #: Per-client rate limiting and upload cooldown for spam protection.
+        self.spam_protection = SpamProtection()
+        #: CSRF token for state-changing requests (POST/PUT/DELETE/PATCH).
+        #: When set, clients must echo it via the X-CSRF-Token header.
+        self.csrf_token: str | None = None
         super().__init__(address, handler)
 
 
@@ -156,8 +162,18 @@ class _ShareHandler(BaseHTTPRequestHandler):
     def _config(self) -> _ShareServer:
         return cast("_ShareServer", self.server)
 
+    def _client_key(self) -> str:
+        """Derive a spam-protection client key from headers and remote addr."""
+        remote = None
+        try:
+            remote = self.client_address[0] if self.client_address else None
+        except Exception:
+            remote = None
+        return client_key_from_headers(self.headers, remote_address=remote)
+
     def _authorized(self) -> bool:
-        token = self._config().token
+        config = self._config()
+        token = config.token
         if not token:
             return True
         if _eq(self.headers.get(_TOKEN_HEADER, ""), token):
@@ -168,6 +184,33 @@ class _ShareHandler(BaseHTTPRequestHandler):
                 self._drain_body(int(raw_length_default))
         self._send_json(401, {"error": "unauthorized"})
         return False
+
+    def _rate_limited(self, *, is_upload: bool = False) -> bool:
+        """Check spam-protection rate limits; send a 429 response if exceeded.
+
+        Rate limiting is only enforced when an auth token is configured
+        (public-facing server). Anonymous LAN servers are not rate limited
+        since they are behind the user's own network boundary.
+        """
+        config = self._config()
+        if not config.token:
+            return False
+        allowed, reason = config.spam_protection.check_request(
+            self._client_key(), is_upload=is_upload)
+        if not allowed:
+            self._send_json(429, {"error": "rate limited", "reason": reason})
+            return True
+        return False
+
+    def _csrf_valid(self) -> bool:
+        """Validate CSRF token for state-changing requests."""
+        config = self._config()
+        allowed, reason = validate_csrf(
+            self.headers, self.command, config.csrf_token)
+        if not allowed:
+            self._send_json(403, {"error": "csrf validation failed", "reason": reason})
+            return False
+        return True
 
     def _send_json(self, status: int, payload: dict[str, Any]) -> None:
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -181,13 +224,25 @@ class _ShareHandler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
 
     def do_GET(self) -> None:
+        if not self._authorized():
+            return
+        if self._rate_limited(is_upload=False):
+            return
         self._dispatch(head=False)
 
     def do_HEAD(self) -> None:
+        if not self._authorized():
+            return
+        if self._rate_limited(is_upload=False):
+            return
         self._dispatch(head=True)
 
     def do_POST(self) -> None:
         if not self._authorized():
+            return
+        if self._rate_limited(is_upload=urllib.parse.urlsplit(self.path).path == "/upload"):
+            return
+        if not self._csrf_valid():
             return
         if urllib.parse.urlsplit(self.path).path == "/upload":
             self._serve_upload()
@@ -458,12 +513,13 @@ def _make_server(
     token: str,
     allow_upload: bool,
     max_upload_bytes: int,
+    csrf_token: str | None = None,
 ) -> _ShareServer:
     if max_upload_bytes < 0:
         raise ValueError("max_upload_bytes must be non-negative")
     root_path = Path(root).resolve()
     root_path.mkdir(parents=True, exist_ok=True)
-    return _ShareServer(
+    server = _ShareServer(
         (host, port),
         _ShareHandler,
         root=root_path,
@@ -471,6 +527,8 @@ def _make_server(
         allow_upload=allow_upload,
         max_upload_bytes=max_upload_bytes,
     )
+    server.csrf_token = csrf_token
+    return server
 
 
 def start_server(
@@ -482,6 +540,7 @@ def start_server(
     allow_upload: bool = False,
     max_upload_bytes: int = DEFAULT_MAX_UPLOAD_BYTES,
     upnp: bool = False,
+    csrf_token: str | None = None,
 ) -> None:
     """Serve ``root`` over HTTP on ``host:port`` until interrupted.
 
@@ -490,10 +549,13 @@ def start_server(
     enable ``POST /upload``. With ``upnp=True`` a best-effort UPnP port
     mapping is created so peers outside the LAN can reach the server
     (routers without UPnP simply fall back to LAN-only serving).
+    Pass ``csrf_token`` to require the ``X-CSRF-Token`` header on
+    state-changing requests (POST/PUT/DELETE/PATCH).
     """
     server = _make_server(
         root, host=host, port=port, token=token,
         allow_upload=allow_upload, max_upload_bytes=max_upload_bytes,
+        csrf_token=csrf_token,
     )
     print(
         f"nupm share: serving {server.root} at "
@@ -533,6 +595,7 @@ def _start_background(
     token: str = "",
     allow_upload: bool = False,
     max_upload_bytes: int = DEFAULT_MAX_UPLOAD_BYTES,
+    csrf_token: str | None = None,
 ) -> tuple[_ShareServer, threading.Thread, int]:
     """Start a share server on a daemon thread; return ``(server, thread, port)``.
 
@@ -542,6 +605,7 @@ def _start_background(
     server = _make_server(
         root, host=host, port=port, token=token,
         allow_upload=allow_upload, max_upload_bytes=max_upload_bytes,
+        csrf_token=csrf_token,
     )
     thread = threading.Thread(
         target=server.serve_forever,

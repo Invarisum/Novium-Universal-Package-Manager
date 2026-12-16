@@ -1735,7 +1735,7 @@ def _execute_install_inner(
         sys.stderr.flush()
 
     # Execute post-install hooks across domain handlers (degraded-safe).
-    for handler in [get_handler(k) for k in ("cabi", "lang", "model", "dataset", "crate", "python", "skill", "hardware")]:
+    for handler in [get_handler(k) for k in ("cabi", "lang", "model", "dataset", "crate", "python", "skill", "hardware", "winget")]:
         try:
             handler.post_install(project_dir, plan.nodes)
         except Exception as exc:

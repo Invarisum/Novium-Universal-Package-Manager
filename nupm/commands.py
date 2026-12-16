@@ -1212,6 +1212,46 @@ def _install_external_tool(args: argparse.Namespace, name: str,
     return 1
 
 
+def _install_via_winget_cli(spec: str, version: str) -> int | None:
+    """Install a package via the winget CLI as a fallback for packages
+    not present in the Novium registry.
+
+    Returns the winget exit code, or None if winget is not available
+    or the platform is not Windows.
+    """
+    if not sys.platform.startswith("win"):
+        return None
+    import shutil as _shutil
+    if not _shutil.which("winget"):
+        return None
+
+    pkg_id = spec
+    if "@" in pkg_id and not version:
+        pkg_id = pkg_id.split("@", 1)[0]
+    if version:
+        version_arg = ["--version", version]
+    else:
+        version_arg = []
+
+    import subprocess as _subprocess
+    try:
+        result = _subprocess.run(
+            ["winget", "install", "--id", pkg_id, "--silent",
+             "--accept-source-agreements", *version_arg],
+            capture_output=True, text=True, timeout=600,
+        )
+        if result.returncode in (0, 3010):
+            print(f"nupm i: installed {pkg_id} via winget")
+            return 0
+        print(f"nupm i: winget install failed for {pkg_id}: "
+              f"{(result.stderr or result.stdout or '').strip()[:200]}",
+              file=sys.stderr)
+        return result.returncode
+    except (_subprocess.SubprocessError, OSError) as exc:
+        print(f"nupm i: winget CLI error for {pkg_id}: {exc}", file=sys.stderr)
+        return 1
+
+
 def cmd_install(args: argparse.Namespace) -> int:
     """Install and resolve all dependencies.
 
@@ -1341,7 +1381,16 @@ def cmd_install(args: argparse.Namespace) -> int:
             return cmd_runtime(argparse.Namespace(
                 action="install", name=name, version=version,
                 source=source, kind=kind, active=True))
-        return cmd_add(args)
+        rc = cmd_add(args)
+        if rc != 0 and sys.platform.startswith("win"):
+            # Fall back to winget CLI for packages not in the registry.
+            # This keeps winget support for packages that aren't in the
+            # Novium registry (they install through winget rather than
+            # through nupm's own download pipeline).
+            winget_rc = _install_via_winget_cli(spec, version)
+            if winget_rc is not None:
+                return winget_rc
+        return rc
 
     p_dir = Path.cwd()
     m = NoviumManifest.load(p_dir)
