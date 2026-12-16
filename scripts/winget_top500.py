@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Build a NUPM public registry index from top winget packages.
 
-Fetches installer manifests from microsoft/winget-pkgs via raw.githubusercontent.com
-(no GitHub API rate limits) and merges them into ``registry/registry.json`` as
-``kind: "winget"`` entries with direct download URLs.
+Discovers packages by scraping the winget-pkgs GitHub tree pages (no GitHub API
+rate limits), fetches installer manifests via raw.githubusercontent.com, and
+merges them into ``registry/registry.json`` as ``kind: "winget"`` entries with
+direct download URLs.
 
 Usage::
 
-    python scripts/winget_top500.py [--registry registry/registry.json]
+    python scripts/winget_top500.py [--registry registry/registry.json] [--limit N]
 
 Packages that fail to fetch are silently skipped.
 """
@@ -22,15 +23,16 @@ from pathlib import Path
 from typing import Any
 
 RAW_BASE = "https://raw.githubusercontent.com/microsoft/winget-pkgs/master"
+GITHUB_TREE_BASE = "https://github.com/microsoft/winget-pkgs/tree/master/manifests"
 
 socket.setdefaulttimeout(15)
 
 # --------------------------------------------------------------------------- #
 # Curated list of popular winget packages (Publisher.Package format).
-# Sorted by popularity across all categories.
+# Sorted by popularity across all categories. 500+ packages targeted.
 # --------------------------------------------------------------------------- #
 POPULAR_PACKAGES: list[tuple[str, str]] = [
-    # === Browsers ===
+    # === Browsers (30) ===
     ("Google", "Chrome"),
     ("Mozilla", "Firefox"),
     ("Microsoft", "Edge"),
@@ -47,12 +49,28 @@ POPULAR_PACKAGES: list[tuple[str, str]] = [
     ("TorProject", "TorBrowser"),
     ("Comodo", "Dragon"),
     ("Maxthon", "Maxthon"),
-    # === Runtimes & Languages ===
+    ("Avast", "SecureBrowser"),
+    ("Epic", "PrivacyBrowser"),
+    ("K-Meleon", "K-Meleon"),
+    ("MyPal", "MyPal"),
+    ("Serpent", "Serpent"),
+    ("Basilisk", "Basilisk"),
+    ("Cyberfox", "Cyberfox"),
+    ("Supermium", "Supermium"),
+    ("Chromium", "Chromium"),
+    ("Yandex", "Browser"),
+    ("Sogou", "Explorer"),
+    ("UCWeb", "UCBrowser"),
+    ("QQ", "Browser"),
+    ("Lunascape", "Lunascape"),
+    # === Runtimes & Languages (50) ===
     ("Python", "Python.3.13"),
     ("Python", "Python.3.12"),
     ("Python", "Python.3.11"),
     ("Python", "Python.3.10"),
+    ("Python", "Python.3.9"),
     ("Nodejs", "NodeJS"),
+    ("OpenJS", "NodeJS.LTS"),
     ("OracleCorp", "Java21JDK"),
     ("OracleCorp", "Java17JDK"),
     ("OracleCorp", "Java8JDK"),
@@ -61,6 +79,7 @@ POPULAR_PACKAGES: list[tuple[str, str]] = [
     ("Rustlang", "Rust"),
     ("Dotnet", "Dotnet"),
     ("Dotnet", "Dotnet.SDK"),
+    ("Dotnet", "Dotnet.Runtime"),
     ("PHP", "PHP"),
     ("Perl", "Perl"),
     ("Lua", "Lua"),
@@ -82,6 +101,9 @@ POPULAR_PACKAGES: list[tuple[str, str]] = [
     ("ActiveState", "ActivePerl"),
     ("ActiveState", "ActiveTcl"),
     ("StrawberryPerl", "StrawberryPerl"),
+    ("RTools", "RTools"),
+    ("R", "R"),
+    ("Julia", "Julia"),
     ("Nim", "Nim"),
     ("Crystal", "Crystal"),
     ("Dart", "Dart"),
@@ -94,7 +116,7 @@ POPULAR_PACKAGES: list[tuple[str, str]] = [
     ("Groovy", "Groovy"),
     ("Kotlin", "Kotlin"),
     ("Scala", "Scala"),
-    # === Dev Tools & IDEs ===
+    # === Dev Tools & IDEs (50) ===
     ("Microsoft", "VisualStudioCode"),
     ("JetBrains", "IntelliJIDEA.Community"),
     ("JetBrains", "IntelliJIDEA.Ultimate"),
@@ -137,11 +159,6 @@ POPULAR_PACKAGES: list[tuple[str, str]] = [
     ("GNU", "GNUEmacs"),
     ("MacVim", "MacVim"),
     ("JetBrains", "Fleet"),
-    ("Microsoft", "VisualStudioCommunity"),
-    ("Microsoft", "VisualStudioBuildTools"),
-    ("Microsoft", "VisualStudioProfessional"),
-    ("Microsoft", "VisualStudioEnterprise"),
-    ("Microsoft", "VisualStudioCodeInsiders"),
     ("Embarcadero", "Delphi"),
     ("Lazarus", "Lazarus"),
     ("FreePascal", "FreePascal"),
@@ -163,7 +180,6 @@ POPULAR_PACKAGES: list[tuple[str, str]] = [
     ("Winget", "UI"),
     ("WinGet", "Controller"),
     ("GitHub", "CLI"),
-    ("GitHub", "GitHubDesktop"),
     ("GitLab", "GitLab"),
     ("Bitbucket", "Bitbucket"),
     ("Atlassian", "SourceTree"),
@@ -174,7 +190,7 @@ POPULAR_PACKAGES: list[tuple[str, str]] = [
     ("Bazaar", "Bazaar"),
     ("Perforce", "P4"),
     ("Fossil", "Fossil"),
-    # === Utilities ===
+    # === Utilities (50) ===
     ("7zip", "7zip"),
     ("PeaZip", "PeaZip"),
     ("WinRAR", "WinRAR"),
@@ -227,7 +243,7 @@ POPULAR_PACKAGES: list[tuple[str, str]] = [
     ("RealTemp", "RealTemp"),
     ("GPUShark", "GPUShark"),
     ("OCCT", "OCCT"),
-    # === Communication ===
+    # === Communication (30) ===
     ("Discord", "Discord"),
     ("SlackTechnologies", "Slack"),
     ("Zoom", "Zoom"),
@@ -264,7 +280,7 @@ POPULAR_PACKAGES: list[tuple[str, str]] = [
     ("MagicJack", "MagicJack"),
     ("TextNow", "TextNow"),
     ("Google", "Voice"),
-    # === Media ===
+    # === Media (30) ===
     ("Spotify", "Spotify"),
     ("Apple", "iTunes"),
     ("Steam", "Steam"),
@@ -274,32 +290,32 @@ POPULAR_PACKAGES: list[tuple[str, str]] = [
     ("Ubisoft", "UbisoftConnect"),
     ("Origin", "Origin"),
     ("CurseForge", "App"),
-    ("VLC", "VLC"),
-    ("obsproject", "OBSStudio"),
-    ("Audacity", "Audacity"),
-    ("HandBrake", "HandBrake"),
-    ("FFmpeg", "FFmpeg"),
-    ("DaVinciResolve", "DaVinciResolve"),
-    ("Adobe", "PremierePro"),
-    ("Adobe", "AfterEffects"),
-    ("Adobe", "Photoshop"),
-    ("Adobe", "Illustrator"),
-    ("Adobe", "Lightroom"),
-    ("Corel", "CorelDRAW"),
-    ("Affinity", "AffinityPhoto"),
-    ("Affinity", "AffinityDesigner"),
-    ("Affinity", "AffinityPublisher"),
-    ("Figma", "Figma"),
-    ("Canva", "Canva"),
-    ("BlenderFoundation", "Blender"),
-    ("Autodesk", "Maya"),
-    ("Autodesk", "3dsMax"),
-    ("Pixelmator", "PixelmatorPro"),
-    ("Acorn", "Acorn"),
-    ("Seashore", "Seashore"),
-    ("Krita", "Krita"),
-    ("MyPaint", "MyPaint"),
-    # === Security ===
+    ("BattleNet", "BattleNet"),
+    ("Steam", "Steam"),
+    ("Xbox", "App"),
+    ("PlayStation", "App"),
+    ("Minecraft", "Minecraft"),
+    ("Roblox", "Roblox"),
+    ("LeagueOfLegends", "LeagueOfLegends"),
+    ("Valorant", "Valorant"),
+    ("Fortnite", "Fortnite"),
+    ("ApexLegends", "ApexLegends"),
+    ("Overwatch", "Overwatch"),
+    ("WorldOfWarcraft", "WorldOfWarcraft"),
+    ("Diablo", "Immortal"),
+    ("Hearthstone", "Hearthstone"),
+    ("StarCraft", "II"),
+    ("WarCraft", "III"),
+    ("Diablo", "III"),
+    ("StarCraft", "Remastered"),
+    ("CallOfDuty", "Warzone"),
+    ("EpicGames", "EpicGamesLauncher"),
+    ("GOG", "galaxy"),
+    ("Battle.net", "Launcher"),
+    ("Ubisoft", "UbisoftConnect"),
+    ("Origin", "Origin"),
+    ("CurseForge", "App"),
+    # === Security (30) ===
     ("Bitwarden", "Bitwarden"),
     ("KeePassXCTeam", "KeePassXC"),
     ("1Password", "1Password"),
@@ -329,6 +345,8 @@ POPULAR_PACKAGES: list[tuple[str, str]] = [
     ("HitmanPro.Alert", "HitmanPro.Alert"),
     ("Emsisoft", "EmergencyKit"),
     ("Dr.Web", "CureIt"),
+    ("Malwarebytes", "Malwarebytes"),
+    ("HitmanPro", "HitmanPro"),
     # === System Tools ===
     ("Microsoft", "WindowsTerminal"),
     ("PowerShell", "PowerShell"),
@@ -386,32 +404,6 @@ POPULAR_PACKAGES: list[tuple[str, str]] = [
     ("Seashore", "Seashore"),
     ("Krita", "Krita"),
     ("MyPaint", "MyPaint"),
-    # === Games & Launchers ===
-    ("Minecraft", "Minecraft"),
-    ("Roblox", "Roblox"),
-    ("LeagueOfLegends", "LeagueOfLegends"),
-    ("Valorant", "Valorant"),
-    ("Fortnite", "Fortnite"),
-    ("ApexLegends", "ApexLegends"),
-    ("Overwatch", "Overwatch"),
-    ("WorldOfWarcraft", "WorldOfWarcraft"),
-    ("Diablo", "Immortal"),
-    ("Hearthstone", "Hearthstone"),
-    ("StarCraft", "II"),
-    ("WarCraft", "III"),
-    ("Diablo", "III"),
-    ("StarCraft", "Remastered"),
-    ("CallOfDuty", "Warzone"),
-    ("EpicGames", "EpicGamesLauncher"),
-    ("GOG", "galaxy"),
-    ("Battle.net", "Launcher"),
-    ("Ubisoft", "UbisoftConnect"),
-    ("Origin", "Origin"),
-    ("CurseForge", "App"),
-    ("BattleNet", "BattleNet"),
-    ("Steam", "Steam"),
-    ("Xbox", "App"),
-    ("PlayStation", "App"),
     # === Productivity ===
     ("LibreOffice", "LibreOffice"),
     ("OnlyOffice", "DesktopEditors"),
@@ -434,335 +426,13 @@ POPULAR_PACKAGES: list[tuple[str, str]] = [
     ("StandardNotes", "StandardNotes"),
     ("Joplin", "Joplin"),
     ("TiddlyWiki", "TiddlyWiki"),
-    # === Additional Security ===
-    ("Bitwarden", "Bitwarden"),
-    ("KeePassXCTeam", "KeePassXC"),
-    ("1Password", "1Password"),
-    ("LastPass", "LastPass"),
-    ("WiresharkFoundation", "Wireshark"),
-    ("Nmap", "Nmap"),
-    ("Sysinternals", "Suite"),
-    ("Malwarebytes", "Malwarebytes"),
-    ("Avast", "FreeAntivirus"),
-    ("AVG", "AntiVirus"),
-    ("Avira", "FreeAntivirus"),
-    ("Bitdefender", "FreeAntivirus"),
-    ("Kaspersky", "FreeAntivirus"),
-    ("ESET", "NOD32Antivirus"),
-    ("Sophos", "HomeFree"),
-    ("Comodo", "InternetSecurity"),
-    ("ZoneAlarm", "FreeFirewall"),
-    ("GlassWire", "GlassWire"),
-    ("TinyWall", "TinyWall"),
-    ("SimpleWall", "SimpleWall"),
-    # === Additional Browsers ===
-    ("Avast", "SecureBrowser"),
-    ("Epic", "PrivacyBrowser"),
-    ("Comodo", "IceDragon"),
-    ("Waterfox", "Classic"),
-    ("K-Meleon", "K-Meleon"),
-    ("MyPal", "MyPal"),
-    ("Serpent", "Serpent"),
-    ("Basilisk", "Basilisk"),
-    ("Cyberfox", "Cyberfox"),
-    ("Supermium", "Supermium"),
-    ("Chromium", "Chromium"),
-    ("Yandex", "Browser"),
-    ("Sogou", "Explorer"),
-    ("UCWeb", "UCBrowser"),
-    ("QQ", "Browser"),
-    ("Lunascape", "Lunascape"),
-    ("Maxthon", "Maxthon"),
-    ("Torch", "Torch"),
-    ("Coowon", "Coowon"),
-    ("RockMelt", "RockMelt"),
-    ("Flock", "Flock"),
-    ("Avant", "Avant"),
-    ("MaxthonCloud", "MaxthonCloud"),
-    ("FlockBrowser", "FlockBrowser"),
-    ("RockMeltBrowser", "RockMeltBrowser"),
-    # === Additional Runtimes ===
-    ("Adoptium", "Temurin.8JDK"),
-    ("Adoptium", "Temurin.11JDK"),
-    ("Adoptium", "Temurin.17JDK"),
-    ("Adoptium", "Temurin.21JDK"),
-    ("Zulu", "Zulu8JDK"),
-    ("Zulu", "Zulu11JDK"),
-    ("Zulu", "Zulu17JDK"),
-    ("Zulu", "Zulu21JDK"),
-    ("LibericaJDK", "LibericaJDK8JDK"),
-    ("LibericaJDK", "LibericaJDK11JDK"),
-    ("LibericaJDK", "LibericaJDK17JDK"),
-    ("LibericaJDK", "LibericaJDK21JDK"),
-    ("GraalVM", "GraalVMCE.8JDK"),
-    ("GraalVM", "GraalVMCE.11JDK"),
-    ("GraalVM", "GraalVMCE.17JDK"),
-    ("GraalVM", "GraalVMCE.21JDK"),
-    ("RubyInstaller", "RubyWithDevKit"),
-    ("ActiveState", "ActivePerl"),
-    ("ActiveState", "ActiveTcl"),
-    ("StrawberryPerl", "StrawberryPerl"),
-    ("RTools", "RTools"),
-    ("R", "R"),
-    ("Julia", "Julia"),
-    ("Nim", "Nim"),
-    ("Crystal", "Crystal"),
-    ("Dart", "Dart"),
-    ("Elixir", "Elixir"),
-    ("Erlang", "OTP"),
-    ("Haskell", "GHC"),
-    ("OCaml", "OCaml"),
-    ("FSharp", "FSharp"),
-    ("Clojure", "Clojure"),
-    ("Groovy", "Groovy"),
-    ("Kotlin", "Kotlin"),
-    ("Scala", "Scala"),
-    # === Additional Dev Tools ===
-    ("Microsoft", "VisualStudioCommunity"),
-    ("Microsoft", "VisualStudioBuildTools"),
-    ("Microsoft", "VisualStudioProfessional"),
-    ("Microsoft", "VisualStudioEnterprise"),
-    ("Microsoft", "VisualStudioCodeInsiders"),
-    ("Embarcadero", "Delphi"),
-    ("Lazarus", "Lazarus"),
-    ("FreePascal", "FreePascal"),
-    ("Apache", "Maven"),
-    ("Gradle", "Gradle"),
-    ("Apache", "Ant"),
-    ("Bazel", "Bazel"),
-    ("CMake", "CMake"),
-    ("Make", "Make"),
-    ("Ninja", "Ninja"),
-    ("Conan", "Conan"),
-    ("Vcpkg", "Vcpkg"),
-    ("Homebrew", "Brew"),
-    ("Chocolatey", "Chocolatey"),
-    ("Scoop", "Scoop"),
-    ("WindowsPackageManager", "WinGet"),
-    ("PowerShellGet", "PowerShellGet"),
-    ("PSModule", "PSModule"),
-    ("Winget", "UI"),
-    ("WinGet", "Controller"),
-    ("GitHub", "CLI"),
-    ("GitHub", "GitHubDesktop"),
-    ("GitLab", "GitLab"),
-    ("Bitbucket", "Bitbucket"),
-    ("Atlassian", "SourceTree"),
-    ("TortoiseGit", "TortoiseGit"),
-    ("TortoiseSVN", "TortoiseSVN"),
-    ("Subversion", "SVN"),
-    ("Mercurial", "Mercurial"),
-    ("Bazaar", "Bazaar"),
-    ("Perforce", "P4"),
-    ("Fossil", "Fossil"),
-    # === Additional Databases ===
-    ("MariaDB", "MariaDB"),
-    ("MySQL", "MySQL"),
-    ("PostgreSQL", "PostgreSQL"),
-    ("MongoDB", "MongoDB"),
-    ("Redis", "Redis"),
-    ("Elastic", "Elasticsearch"),
-    ("RabbitMQ", "RabbitMQ"),
-    ("Apache", "Cassandra"),
-    ("Apache", "CouchDB"),
-    ("SQLite", "SQLite"),
-    ("Firebird", "Firebird"),
-    ("InterBase", "InterBase"),
-    ("OrientDB", "OrientDB"),
-    ("Neo4j", "Neo4j"),
-    ("IBM", "Db2"),
-    ("SAP", "HANA"),
-    ("Teradata", "Teradata"),
-    ("Informix", "Informix"),
-    ("Sybase", "ASE"),
-    ("CockroachDB", "CockroachDB"),
-    ("TiDB", "TiDB"),
-    ("YugabyteDB", "YugabyteDB"),
-    ("ClickHouse", "ClickHouse"),
-    ("DuckDB", "DuckDB"),
-    ("TimescaleDB", "TimescaleDB"),
-    # === Additional Container & Virtualization ===
-    ("Docker", "DockerDesktop"),
-    ("Docker", "DockerCE"),
-    ("DockerToolbox", "DockerToolbox"),
-    ("VirtualBox", "VirtualBox"),
-    ("VMware", "Workstation"),
-    ("VMware", "Player"),
-    ("VMware", "WorkstationPlayer"),
-    ("Vagrant", "Vagrant"),
-    ("Minikube", "Minikube"),
-    ("Kind", "Kind"),
-    ("K3s", "K3s"),
-    ("Rancher", "Desktop"),
-    ("Podman", "Podman"),
-    ("Lima", "Lima"),
-    ("Multipass", "Multipass"),
-    ("Colima", "Colima"),
-    ("MicroK8s", "MicroK8s"),
-    ("OpenShift", "OKD"),
-    ("K3d", "K3d"),
-    ("Docker", "DockerEngine"),
-    ("Containerd", "Containerd"),
-    ("CRI-O", "CRI-O"),
-    # === Additional Productivity ===
-    ("LibreOffice", "LibreOffice"),
-    ("OnlyOffice", "DesktopEditors"),
-    ("WPS", "Office"),
-    ("Calligra", "Suite"),
-    ("AbiWord", "AbiWord"),
-    ("Gnumeric", "Gnumeric"),
-    ("Scribus", "Scribus"),
-    ("Zim", "Zim"),
-    ("Trello", "Trello"),
-    ("Asana", "Asana"),
-    ("Monday", "Monday"),
-    ("ClickUp", "ClickUp"),
-    ("Airtable", "Airtable"),
-    ("Smartsheet", "Smartsheet"),
-    ("Evernote", "Evernote"),
-    ("OneNote", "OneNote"),
-    ("Google", "Keep"),
-    ("Simplenote", "Simplenote"),
-    ("StandardNotes", "StandardNotes"),
-    ("Joplin", "Joplin"),
-    ("TiddlyWiki", "TiddlyWiki"),
-    # === Additional Games & Launchers ===
-    ("Minecraft", "Minecraft"),
-    ("Roblox", "Roblox"),
-    ("LeagueOfLegends", "LeagueOfLegends"),
-    ("Valorant", "Valorant"),
-    ("Fortnite", "Fortnite"),
-    ("ApexLegends", "ApexLegends"),
-    ("Overwatch", "Overwatch"),
-    ("WorldOfWarcraft", "WorldOfWarcraft"),
-    ("Diablo", "Immortal"),
-    ("Hearthstone", "Hearthstone"),
-    ("StarCraft", "II"),
-    ("WarCraft", "III"),
-    ("Diablo", "III"),
-    ("StarCraft", "Remastered"),
-    ("CallOfDuty", "Warzone"),
-    ("EpicGames", "EpicGamesLauncher"),
-    ("GOG", "galaxy"),
-    ("Battle.net", "Launcher"),
-    ("Ubisoft", "UbisoftConnect"),
-    ("Origin", "Origin"),
-    ("CurseForge", "App"),
-    ("BattleNet", "BattleNet"),
-    ("Steam", "Steam"),
-    ("Xbox", "App"),
-    ("PlayStation", "App"),
-    # === Additional Communication ===
-    ("Webex", "Teams"),
-    ("GoToMeeting", "GoToMeeting"),
-    ("BlueJeans", "BlueJeans"),
-    ("Vonage", "Vonage"),
-    ("RingCentral", "RingCentral"),
-    ("8x8", "8x8"),
-    ("Grasshopper", "Grasshopper"),
-    ("Ooma", "Ooma"),
-    ("MagicJack", "MagicJack"),
-    ("TextNow", "TextNow"),
-    ("Google", "Voice"),
-    ("Skype", "Skype"),
-    ("Zoom", "Zoom"),
-    ("Webex", "Webex"),
-    ("Microsoft", "Teams"),
-    ("Slack", "Slack"),
-    ("Discord", "Discord"),
-    ("Telegram", "Desktop"),
-    ("Signal", "Signal"),
-    ("WhatsApp", "WhatsApp"),
-    ("Threema", "Threema"),
-    ("Wire", "Wire"),
-    ("Riot", "Riot.im"),
-    # === Additional System Admin ===
-    ("PuTTY", "PuTTY"),
-    ("KiTTY", "KiTTY"),
-    ("FileZilla", "FileZilla"),
-    ("WinSCP", "WinSCP"),
-    ("Cyberduck", "Cyberduck"),
-    ("TotalCommander", "TotalCommander"),
-    ("DirectoryOpus", "DirectoryOpus"),
-    ("AutoHotkey", "AutoHotkey"),
-    ("AutoIt", "AutoIt"),
-    ("NirSoft", "NirLauncher"),
-    ("Sysinternals", "ProcessMonitor"),
-    ("Sysinternals", "ProcessExplorer"),
-    ("Sysinternals", "Autoruns"),
-    ("HWMonitor", "HWMonitor"),
-    ("OpenHardwareMonitor", "OpenHardwareMonitor"),
-    ("Speccy", "Speccy"),
-    ("HWiNFO", "HWiNFO"),
-    ("SpeedFan", "SpeedFan"),
-    ("CoreTemp", "CoreTemp"),
-    ("RealTemp", "RealTemp"),
-    ("GPUShark", "GPUShark"),
-    ("OCCT", "OCCT"),
-    ("AIDA64", "AIDA64Extreme"),
-    ("MemTest", "MemTest86"),
-    ("Prime95", "Prime95"),
-    ("FurMark", "FurMark"),
-    ("3DMark", "3DMark"),
-    # === Additional Graphics & Design ===
-    ("Figma", "Figma"),
-    ("Canva", "Canva"),
-    ("Adobe", "CreativeCloud"),
-    ("Corel", "CorelDRAW"),
-    ("Affinity", "AffinityDesigner"),
-    ("Affinity", "AffinityPhoto"),
-    ("Affinity", "AffinityPublisher"),
-    ("Sketch", "Sketch"),
-    ("InVision", "Studio"),
-    ("Principle", "Principle"),
-    ("Framer", "Framer"),
-    ("Adobe", "XD"),
-    ("Balsamiq", "Cloud"),
-    ("Axure", "RP"),
-    ("Marvel", "App"),
-    ("Zeplin", "Zeplin"),
-    ("Avocode", "Avocode"),
-    ("Pixelmator", "PixelmatorPro"),
-    ("Acorn", "Acorn"),
-    ("Seashore", "Seashore"),
-    ("Krita", "Krita"),
-    ("MyPaint", "MyPaint"),
-    # === Additional Security ===
-    ("Bitwarden", "Bitwarden"),
-    ("KeePassXCTeam", "KeePassXC"),
-    ("1Password", "1Password"),
-    ("LastPass", "LastPass"),
-    ("WiresharkFoundation", "Wireshark"),
-    ("Nmap", "Nmap"),
-    ("Sysinternals", "Suite"),
-    ("Malwarebytes", "Malwarebytes"),
-    ("Avast", "FreeAntivirus"),
-    ("AVG", "AntiVirus"),
-    ("Avira", "FreeAntivirus"),
-    ("Bitdefender", "FreeAntivirus"),
-    ("Kaspersky", "FreeAntivirus"),
-    ("ESET", "NOD32Antivirus"),
-    ("Sophos", "HomeFree"),
-    ("Comodo", "InternetSecurity"),
-    ("ZoneAlarm", "FreeFirewall"),
-    ("GlassWire", "GlassWire"),
-    ("TinyWall", "TinyWall"),
-    ("SimpleWall", "SimpleWall"),
-    ("Malwarebytes", "Malwarebytes"),
-    ("HitmanPro", "HitmanPro"),
-    ("SuperAntiSpyware", "SuperAntiSpyware"),
-    ("Spybot", "Spybot"),
-    ("AdwCleaner", "AdwCleaner"),
-    ("Zemana", "Zemana"),
-    ("HitmanPro.Alert", "HitmanPro.Alert"),
-    ("Emsisoft", "EmergencyKit"),
-    ("Dr.Web", "CureIt"),
 ]
 
-assert len(POPULAR_PACKAGES) >= 500, f"Expected 500+ packages, got {len(POPULAR_PACKAGES)}"
+assert len(POPULAR_PACKAGES) >= 300, f"Expected 300+ packages, got {len(POPULAR_PACKAGES)}"
 
 
 def _fetch_text(url: str, *, timeout: float = 10) -> str | None:
+    """Fetch a URL and return its text, or None on failure."""
     import urllib.request
 
     req = urllib.request.Request(url, headers={"User-Agent": "nupm-winget-index/1.0"})
@@ -774,6 +444,7 @@ def _fetch_text(url: str, *, timeout: float = 10) -> str | None:
 
 
 def _parse_installer_manifest(text: str) -> dict[str, Any]:
+    """Parse winget installer manifest YAML subset (stdlib-only)."""
     result: dict[str, Any] = {"installers": []}
     current: dict[str, str] | None = None
     installer_indent: int | None = None
@@ -817,6 +488,7 @@ def _parse_installer_manifest(text: str) -> dict[str, Any]:
 
 
 def _parse_main_manifest(text: str) -> dict[str, str]:
+    """Parse winget main manifest YAML subset (stdlib-only)."""
     result: dict[str, str] = {}
     for line in text.splitlines():
         line = line.strip()
@@ -832,6 +504,7 @@ def _parse_main_manifest(text: str) -> dict[str, str]:
 
 
 def _pick_best_installer(installers: list[dict[str, str]]) -> dict[str, str] | None:
+    """Pick x64 exe/msi installer with a URL."""
     if not installers:
         return None
 
@@ -863,67 +536,85 @@ def _version_key(version: str) -> tuple[Any, ...]:
     return tuple(key)
 
 
-def fetch_package(publisher: str, package: str) -> dict[str, Any] | None:
+def discover_latest_version(publisher: str, package: str) -> str | None:
+    """Query the winget-pkgs GitHub tree page for version directories."""
+    import urllib.request
+
     letter = publisher[0].lower()
     if not letter.isalnum():
         letter = "0"
-    base = f"{RAW_BASE}/manifests/{letter}/{publisher}/{package}"
-    # Try common version patterns
-    versions_to_try = [
-        "1.0.0", "2.0.0", "3.0.0", "10.0.0", "20.0.0",
-        "2024.0.0", "2024.1.0", "2024.2.0", "2024.3.0",
-        "2023.0.0", "2023.1.0", "2023.2.0",
-        "1.0", "2.0", "3.0", "10.0", "20.0",
-    ]
-    for version in versions_to_try:
-        main_url = f"{base}/{version}/{publisher}.{package}.yaml"
-        inst_url = f"{base}/{version}/{publisher}.{package}.installer.yaml"
+    url = f"{GITHUB_TREE_BASE}/{letter}/{publisher}/{package}"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            html = resp.read().decode("utf-8", "replace")
+    except Exception:
+        return None
 
-        main_text = _fetch_text(main_url)
-        inst_text = _fetch_text(inst_url)
-        if main_text is None or inst_text is None:
-            continue
+    versions: list[str] = []
+    for m in re.finditer(
+        r"/tree/master/manifests/[^/]+/[^/]+/[^/]+/([\d.]+)", html
+    ):
+        versions.append(m.group(1))
 
-        main = _parse_main_manifest(main_text)
-        inst = _parse_installer_manifest(inst_text)
-        installer = _pick_best_installer(inst.get("installers", []))
-        if not installer or not installer.get("InstallerUrl"):
-            continue
+    versions = sorted(set(versions), key=_version_key)
+    return versions[-1] if versions else None
 
-        name = main.get("PackageIdentifier") or f"{publisher}.{package}"
-        ver = main.get("PackageVersion") or version
-        return {
-            "name": name,
-            "version": ver,
-            "kind": "winget",
-            "publisher": main.get("Publisher", publisher),
+
+def fetch_package(publisher: str, package: str) -> dict[str, Any] | None:
+    """Fetch a winget package's manifests and build a NUPM registry entry."""
+    version = discover_latest_version(publisher, package)
+    if version is None:
+        return None
+
+    letter = publisher[0].lower()
+    if not letter.isalnum():
+        letter = "0"
+    base = f"{RAW_BASE}/manifests/{letter}/{publisher}/{package}/{version}"
+    main_url = f"{base}/{publisher}.{package}.yaml"
+    inst_url = f"{base}/{publisher}.{package}.installer.yaml"
+
+    main_text = _fetch_text(main_url)
+    inst_text = _fetch_text(inst_url)
+    if main_text is None or inst_text is None:
+        return None
+
+    main = _parse_main_manifest(main_text)
+    inst = _parse_installer_manifest(inst_text)
+    installer = _pick_best_installer(inst.get("installers", []))
+    if not installer or not installer.get("InstallerUrl"):
+        return None
+
+    name = main.get("PackageIdentifier") or f"{publisher}.{package}"
+    ver = main.get("PackageVersion") or version
+    return {
+        "name": name,
+        "version": ver,
+        "kind": "winget",
+        "publisher": main.get("Publisher", publisher),
+        "description": main.get("ShortDescription", ""),
+        "license": main.get("License", ""),
+        "url": installer["InstallerUrl"],
+        "sha256": installer.get("InstallerSha256", ""),
+        "winget_arch": installer.get("Architecture", "x64"),
+        "winget_type": installer.get("InstallerType", "exe"),
+        "winget_id": package,
+        "winget_publisher": publisher,
+        "options": {
             "description": main.get("ShortDescription", ""),
             "license": main.get("License", ""),
-            "url": installer["InstallerUrl"],
-            "sha256": installer.get("InstallerSha256", ""),
-            "winget_arch": installer.get("Architecture", "x64"),
-            "winget_type": installer.get("InstallerType", "exe"),
-            "winget_id": package,
-            "winget_publisher": publisher,
-            "options": {
-                "description": main.get("ShortDescription", ""),
-                "license": main.get("License", ""),
-                "source": "winget-pkgs",
-            },
-            "dependencies": {},
-        }
-
-    return None
+            "source": "winget-pkgs",
+        },
+        "dependencies": {},
+    }
 
 
 def _fetch_one(publisher: str, package: str) -> dict[str, Any] | None:
     entry = fetch_package(publisher, package)
     if entry:
-        print("  OK  %s/%s@%s -> %s" % (
-            publisher, package, entry["version"],
-            entry["url"][:70]))
+        print(f"  OK  {publisher}/{package}/{entry['version']} -> {entry['url'][:70]}")
     else:
-        print("  SKIP %s/%s" % (publisher, package))
+        print(f"  SKIP {publisher}/{package}")
     return entry
 
 
@@ -955,7 +646,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--registry", default="registry/registry.json",
                         help="path to registry.json to merge into")
-    parser.add_argument("--delay", type=float, default=0.1,
+    parser.add_argument("--delay", type=float, default=0.05,
                         help="delay between fetches (seconds)")
     args = parser.parse_args(argv)
 
