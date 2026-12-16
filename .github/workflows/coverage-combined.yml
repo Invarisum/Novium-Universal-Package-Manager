@@ -1,0 +1,57 @@
+name: Coverage (combined)
+
+# Single-platform runs cannot reach 100% branch coverage (platform-
+# exclusive edges), so merge the per-job .coverage artifacts from the
+# Linux, Windows and macOS workflows for the same commit and gate the
+# combined result at 100%. Triggered whenever any platform workflow
+# completes; the combine only runs once all three have a successful
+# run at the triggering commit (the last finisher's trigger does it).
+on:
+  workflow_run:
+    workflows: ["CI", "CI (Linux)", "CI (macOS)"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  combine:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install coverage
+        run: python -m pip install --disable-pip-version-check coverage
+
+      - name: Download artifacts and combine at 100%
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p coverage-artifacts
+          for wf in ci.yml ci-linux.yml ci-macos.yml; do
+            run_id=$(gh run list --workflow "$wf" --branch main --status success --limit 20 \
+              --json databaseId,headSha \
+              --jq "[.[] | select(.headSha == env.TARGET_SHA)][0].databaseId // empty")
+            if [ -z "$run_id" ]; then
+              echo "No successful $wf run for $TARGET_SHA yet; skipping combine."
+              echo "(A later workflow_run trigger will retry once all three finish.)"
+              exit 0
+            fi
+            gh run download "$run_id" --dir "coverage-artifacts/$wf"
+          done
+          python scripts/combine_ci_coverage.py \
+            --artifacts coverage-artifacts \
+            --workspace "$GITHUB_WORKSPACE" \
+            --repo "${{ github.event.repository.name }}"

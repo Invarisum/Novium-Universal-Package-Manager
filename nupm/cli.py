@@ -838,6 +838,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_publish.add_argument("path", nargs="?", default=".")
     p_publish.add_argument("--key", default="", help="Ed25519 private key file to sign the archive")
     p_publish.add_argument("--publisher", default="", help="Publisher name embedded in the signature")
+    p_publish.add_argument("--url", default="", help="Publish to a share server base URL (e.g. http://host:8901) instead of a local directory")
+    p_publish.add_argument("--token", default="", help="Upload token for --url servers (default: $NOVIUM_REGISTRY_TOKEN)")
     p_publish.set_defaults(func=cmd_publish)
 
     # register-local: track a local file/dir so edits propagate everywhere.

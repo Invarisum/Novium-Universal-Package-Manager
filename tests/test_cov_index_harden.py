@@ -364,7 +364,8 @@ class TestAuthHeaders(unittest.TestCase):
         env = {"NOVIUM_REGISTRY_TOKEN": "tok", "NOVIUM_REGISTRY_USER": "",
                "NOVIUM_REGISTRY_PASS": ""}
         with mock.patch.dict(os.environ, env):
-            self.assertEqual(reg._auth_headers(), {"Authorization": "Bearer tok"})
+            self.assertEqual(reg._auth_headers(), {"Authorization": "Bearer tok",
+                                                    "X-Nupm-Token": "tok"})
 
     def test_basic_auth(self):
         env = {"NOVIUM_REGISTRY_TOKEN": "", "NOVIUM_REGISTRY_USER": "u",

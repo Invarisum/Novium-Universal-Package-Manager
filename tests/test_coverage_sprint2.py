@@ -4177,13 +4177,12 @@ def test_install_correction_no_name_and_no_applied_name(tmp_path, monkeypatch):
         {"name": "app", "version": "1.0.0", "edition": "2024", "kind": "lang",
          "dependencies": {"tool": archive.as_uri(), "curll": "*"}}),
         encoding="utf-8")
-    # The correction retry re-parses all dependencies, where the URL
-    # requirement is not a valid version constraint: ManifestError surfaces.
-    from nupm.manifest import ManifestError
-
-    with pytest.raises(ManifestError):
-        install_mod.execute_install(tmp_path, registry_url="http://x/reg.json",
-                                    jobs=1)
+    # The correction retry must not re-resolve the already-installed URL
+    # spec as a version constraint; it retries with the corrected name
+    # (still unresolvable here) and fails cleanly with rc=1.
+    rc = install_mod.execute_install(tmp_path, registry_url="http://x/reg.json",
+                                     jobs=1)
+    assert rc == 1
 
 
 def test_actions_python_entry_missing_declared_files(tmp_path):
@@ -4328,6 +4327,110 @@ def test_daemon_handle_windll_vanishes_before_restore(monkeypatch):
     finally:
         server_sock.close()
         client_sock.close()
+
+
+def test_publish_remote_roundtrip_and_auth(tmp_path, monkeypatch):
+    import urllib.error
+    import urllib.request
+
+    from nupm import share
+    from nupm.registry import PackageRegistry
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "novium.json").write_text(json.dumps(
+        {"name": "remoteapp", "version": "1.2.3", "edition": "2024",
+         "kind": "lang", "dependencies": {}}), encoding="utf-8")
+    (proj / "hello.txt").write_text("hello remote", encoding="utf-8")
+
+    srv_root = tmp_path / "srvroot"
+    server, thread, port = share._start_background(
+        srv_root, host="127.0.0.1", port=0, token="sekret", allow_upload=True)
+    try:
+        base = f"http://127.0.0.1:{port}"
+        meta = PackageRegistry.publish_remote(proj, base, token="sekret")
+        assert meta["name"] == "remoteapp" and meta["version"] == "1.2.3"
+
+        monkeypatch.setenv("NOVIUM_REGISTRY_TOKEN", "sekret")
+        client = PackageRegistry(f"{base}/files/registry.json")
+        index = client.load_index()
+        entry = index["packages"]["remoteapp"]["1.2.3"]
+        assert entry["url"].endswith("remoteapp-1.2.3.nupkg")
+        req = urllib.request.Request(
+            entry["url"], headers={"X-Nupm-Token": "sekret"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            payload = resp.read()
+        assert payload[:2] == b"PK"
+
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            PackageRegistry.publish_remote(proj, base, token="wrong")
+        assert exc.value.code == 401
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
+
+
+def test_cmd_publish_remote_dispatch(monkeypatch, tmp_path, capsys):
+    calls = {}
+
+    class FakeRegistry:
+        @staticmethod
+        def publish_remote(p_dir, url, token="", sign_key="", publisher=""):
+            calls.update(url=url, token=token)
+            return {"name": "remoteapp", "version": "1.2.3"}
+
+    monkeypatch.setattr(commands, "PackageRegistry", FakeRegistry)
+    monkeypatch.setenv("NOVIUM_REGISTRY_TOKEN", "envtok")
+    rc = commands.cmd_publish(argparse.Namespace(
+        path=str(tmp_path), registry="", key="", publisher="",
+        url="http://127.0.0.1:8911", token=""))
+    assert rc == 0
+    assert calls == {"url": "http://127.0.0.1:8911", "token": "envtok"}
+    assert "/files/registry.json" in capsys.readouterr().out
+
+
+def test_publish_remote_defensive_index_branches(tmp_path, monkeypatch):
+    from nupm.registry import PackageRegistry
+
+    uploaded: dict[str, bytes] = {}
+
+    class Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self):
+            return b"{}"
+
+    def fake_publish_local(project_dir, stage, **kw):
+        (stage / "pkgs").mkdir(parents=True, exist_ok=True)
+        (stage / "pkgs" / "app-1.0.0.nupkg").write_bytes(b"PK-dummy")
+        (stage / "registry.json").write_text(json.dumps({"packages": {
+            "app": {"1.0.0": {"url": (stage / "pkgs" / "app-1.0.0.nupkg").as_uri()}},
+            "junk": "not-a-dict",
+            "mixed": {"bad": "not-a-dict",
+                      "2.0": {"url": "https://example.com/y.nupkg"}},
+        }}), encoding="utf-8")
+        return {"name": "app", "version": "1.0.0"}
+
+    def fake_urlopen(request, timeout=None):
+        name = next(v for k, v in request.headers.items()
+                    if k.lower() == "x-nupm-name")
+        uploaded[name] = request.data
+        return Resp()
+
+    monkeypatch.setattr(PackageRegistry, "publish_local",
+                        staticmethod(fake_publish_local))
+    monkeypatch.setattr("nupm.registry.urllib.request.urlopen", fake_urlopen)
+    meta = PackageRegistry.publish_remote(tmp_path, "http://127.0.0.1:9")
+    assert meta == {"name": "app", "version": "1.0.0"}
+    assert list(uploaded) == ["app-1.0.0.nupkg", "registry.json"]
+    index = json.loads(uploaded["registry.json"])
+    assert index["packages"]["app"]["1.0.0"]["url"] == "app-1.0.0.nupkg"
+    assert index["packages"]["mixed"]["2.0"]["url"] == "https://example.com/y.nupkg"
 
 
 def test_engine_install_existing_and_reporter(tmp_path, monkeypatch, capsys):

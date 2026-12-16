@@ -46,7 +46,12 @@ There's no way to eliminate this warning without a paid EV code-signing
 certificate. The one-liner above avoids the EXE entirely.
 (**Decision, 2026-12-15:** accept the warning for the beta; signing can be
 enabled later by setting the `NOVIUM_CODESIGN_PFX`/`NOVIUM_CODESIGN_PASSWORD`
-secrets — the release workflow then signs automatically.)
+secrets — the release workflow then signs automatically. Azure Trusted
+Signing is also wired into the release workflow: set repository variable
+`NOVIUM_TRUSTED_SIGNING=true` plus the `NOVIUM_AZURE_CREDENTIALS`,
+`NOVIUM_AZURE_ENDPOINT`, `NOVIUM_AZURE_ACCOUNT` and
+`NOVIUM_AZURE_PROFILE` secrets and the workflow signs with
+`signtool` + `Azure.CodeSigning.Dlib` automatically.)
 
 Other methods, in order of preference:
 

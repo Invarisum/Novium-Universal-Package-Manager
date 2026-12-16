@@ -168,6 +168,46 @@ jobs:
                      'dist\windows\nupm-setup.exe','dist\windows\nupm-fast.exe')
           exit 0
 
+      # Azure Trusted Signing (opt-in): set repository variable
+      # NOVIUM_TRUSTED_SIGNING=true plus the NOVIUM_AZURE_* secrets.
+      # Skipped entirely unless enabled, so unsigned builds are unaffected.
+      - name: Log in to Azure (Trusted Signing)
+        if: vars.NOVIUM_TRUSTED_SIGNING == 'true'
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.NOVIUM_AZURE_CREDENTIALS }}
+
+      - name: Sign Windows executables (Azure Trusted Signing)
+        if: vars.NOVIUM_TRUSTED_SIGNING == 'true'
+        shell: powershell
+        env:
+          NOVIUM_AZURE_ENDPOINT: ${{ secrets.NOVIUM_AZURE_ENDPOINT }}
+          NOVIUM_AZURE_ACCOUNT: ${{ secrets.NOVIUM_AZURE_ACCOUNT }}
+          NOVIUM_AZURE_PROFILE: ${{ secrets.NOVIUM_AZURE_PROFILE }}
+        run: |
+          if (-not $env:NOVIUM_AZURE_ENDPOINT -or -not $env:NOVIUM_AZURE_ACCOUNT -or -not $env:NOVIUM_AZURE_PROFILE) {
+            Write-Error "NOVIUM_TRUSTED_SIGNING=true but NOVIUM_AZURE_ENDPOINT / NOVIUM_AZURE_ACCOUNT / NOVIUM_AZURE_PROFILE secrets are missing"
+            exit 1
+          }
+          $index = Invoke-RestMethod "https://api.nuget.org/v3-flatcontainer/azure.codesigning.dlib/index.json"
+          $dlibVersion = $index.versions[-1]
+          $nupkg = Join-Path $env:RUNNER_TEMP "azure.codesigning.dlib.$dlibVersion.nupkg"
+          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/azure.codesigning.dlib/$dlibVersion/azure.codesigning.dlib.$dlibVersion.nupkg" -OutFile $nupkg
+          $dlibDir = Join-Path $env:RUNNER_TEMP "azure-dlib"
+          Expand-Archive $nupkg -DestinationPath $dlibDir -Force
+          $dlib = (Get-ChildItem $dlibDir -Recurse -Filter "Azure.CodeSigning.Dlib.dll" | Select-Object -First 1).FullName
+          if (-not $dlib) { Write-Error "Azure.CodeSigning.Dlib.dll not found in package"; exit 1 }
+          $metadata = @{ Endpoint = $env:NOVIUM_AZURE_ENDPOINT; CodeSigningAccountName = $env:NOVIUM_AZURE_ACCOUNT; CertificateProfileName = $env:NOVIUM_AZURE_PROFILE } | ConvertTo-Json
+          $metadataPath = Join-Path $env:RUNNER_TEMP "azure-codesign-metadata.json"
+          Set-Content $metadataPath $metadata -Encoding ascii
+          $signtool = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter "signtool.exe" | Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+          if (-not $signtool) { Write-Error "signtool.exe not found on runner"; exit 1 }
+          foreach ($file in @('dist\windows\nupm.exe','dist\windows\novium.exe','dist\windows\nupm-setup.exe','dist\windows\nupm-fast.exe')) {
+            & $signtool sign /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256 /dlib $dlib /dmdf $metadataPath $file
+            if ($LASTEXITCODE -ne 0) { Write-Error "signtool failed for $file"; exit 1 }
+          }
+          exit 0
+
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:

@@ -66,6 +66,9 @@ def _auth_headers() -> dict[str, str]:
     token = os.environ.get("NOVIUM_REGISTRY_TOKEN", "").strip()
     if token:
         headers["Authorization"] = f"Bearer {token}"
+        # Share servers (remote publish targets) authenticate via the
+        # dedicated token header instead of Authorization.
+        headers["X-Nupm-Token"] = token
     user = os.environ.get("NOVIUM_REGISTRY_USER", "").strip()
     password = os.environ.get("NOVIUM_REGISTRY_PASS", "").strip()
     if user:
@@ -402,6 +405,54 @@ class PackageRegistry:
         from . import fastcache
 
         fastcache.invalidate_prefix("registry-index:v1:")
+        return meta
+
+    @staticmethod
+    def publish_remote(project_dir: Path, base_url: str, token: str = "",
+                       version_override: str | None = None,
+                       sign_key: str = "", publisher: str = "") -> dict[str, Any]:
+        """Publish to a ``nupm share serve --allow-upload`` server.
+
+        Stages a local publish, uploads the ``.nupkg`` archive and then
+        the index (last, so readers never see an entry whose archive is
+        missing) via the server's token-authenticated ``/upload``
+        endpoint. Package URLs in the uploaded index are rewritten to
+        bare archive file names, which the registry client resolves
+        against the index location.
+        """
+        from . import share as _share
+
+        base = base_url.rstrip("/")
+        with tempfile.TemporaryDirectory(prefix="nupm-publish-") as td:
+            stage = Path(td)
+            meta = PackageRegistry.publish_local(
+                project_dir, stage, version_override=version_override,
+                sign_key=sign_key, publisher=publisher)
+            archive_path = stage / "pkgs" / f"{meta['name']}-{meta['version']}.nupkg"
+            index = json.loads((stage / "registry.json").read_text(encoding="utf-8"))
+            for versions in (index.get("packages") or {}).values():
+                if not isinstance(versions, dict):
+                    continue
+                for entry in versions.values():
+                    if not isinstance(entry, dict):
+                        continue
+                    url = str(entry.get("url", ""))
+                    if url.startswith("file:"):
+                        entry["url"] = Path(urllib.request.url2pathname(
+                            urllib.parse.urlparse(url).path)).name
+
+            def _upload(name: str, data: bytes) -> None:
+                headers = {_share._NAME_HEADER: name}
+                if token:
+                    headers[_share._TOKEN_HEADER] = token
+                request = urllib.request.Request(
+                    f"{base}/upload", data=data, headers=headers, method="POST")
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    response.read()
+
+            _upload(archive_path.name, archive_path.read_bytes())
+            _upload("registry.json",
+                    (json.dumps(index, indent=2, sort_keys=True) + "\n").encode("utf-8"))
         return meta
 
     @staticmethod

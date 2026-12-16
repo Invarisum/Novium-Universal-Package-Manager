@@ -1642,6 +1642,17 @@ def cmd_publish(args: argparse.Namespace) -> int:
             print("nupm: --publisher requires --key", file=sys.stderr)
             return 2
         sign_key = Path(key_arg).read_text(encoding="utf-8").strip()
+    remote_url = getattr(args, "url", "") or ""
+    if remote_url:
+        token = getattr(args, "token", "") or os.environ.get(
+            "NOVIUM_REGISTRY_TOKEN", "")
+        meta = PackageRegistry.publish_remote(
+            p_dir, remote_url, token=token, sign_key=sign_key,
+            publisher=publisher)
+        signed = " (signed)" if sign_key else ""
+        print(f"Published {meta['name']}@{meta['version']} to "
+              f"{remote_url.rstrip('/')}/files/registry.json{signed}")
+        return 0
     meta = PackageRegistry.publish_local(p_dir, reg_path, sign_key=sign_key, publisher=publisher)
     signed = " (signed)" if sign_key else ""
     print(f"Published {meta['name']}@{meta['version']} to {reg_path}{signed}")

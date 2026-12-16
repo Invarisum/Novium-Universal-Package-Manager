@@ -63,19 +63,42 @@ mypy + coverage + lock + harden), 2026-12-15, via PR #8.
 - **Test coverage:** 100% statements and 100% branches when the per-job
   coverage data from Linux, Windows and macOS CI is merged (each job
   uploads its `.coverage` artifact; `coverage combine` with a `[paths]`
-  prefix mapping unifies the runner-specific file paths). A single
-  platform run cannot reach 100% branches because of platform-exclusive
-  edges, so the per-job CI floor in `pyproject.toml` stays at 95%.
+  prefix mapping unifies the runner-specific file paths). This merge is
+  now automated: `.github/workflows/coverage-combined.yml` runs on every
+  platform-workflow completion, downloads the artifacts for that commit
+  once all three platforms have succeeded, and gates the combined
+  report at 100% (`scripts/combine_ci_coverage.py`). A single platform
+  run cannot reach 100% branches because of platform-exclusive edges,
+  so the per-job CI floor in `pyproject.toml` stays at 95%.
+- **Install correction with URL dependencies:** retrying resolution
+  after a typo correction re-parsed every manifest dependency as a
+  version constraint, so a URL dependency raised `ManifestError`
+  instead of failing cleanly. The retry now filters URL specs (already
+  installed) exactly like the main flow.
+- **Remote registry publishing:** `nupm publish --url <server>` uploads
+  the `.nupkg` and rewritten index to a token-authenticated
+  `nupm share serve --allow-upload` server (index last, relative URLs);
+  `NOVIUM_REGISTRY_TOKEN` now sends both `Authorization: Bearer` and
+  the share server's `X-Nupm-Token` header, so one token covers publish
+  and consumption. See the remaining hosted-operation items below.
+- **Parser perf budget on emulated hosts:** the <1000 ms parser-build
+  assertion now scales by a measured CPU-calibration factor (and takes
+  the best of three builds), so QEMU/TCG guests no longer fail it while
+  native CI keeps the tight budget.
 
 ## Remaining — external blockers (cannot be closed by code alone)
 
 - **SmartScreen "unknown publisher":** eliminating it requires a paid
   EV/OV code-signing certificate. The release workflow already signs when
   `NOVIUM_CODESIGN_PFX`/`NOVIUM_CODESIGN_PASSWORD` secrets are set
-  (`scripts/sign_windows_exes.ps1`). **Decision (2026-12-15): accept the
-  warning** — the source-first one-liner installer remains the hero path
-  (see [WINDOWS.md](WINDOWS.md)); signing can be enabled later by setting
-  the secrets, no code change needed.
+  (`scripts/sign_windows_exes.ps1`), and Azure Trusted Signing is wired
+  in as an opt-in (repository variable `NOVIUM_TRUSTED_SIGNING=true`
+  plus `NOVIUM_AZURE_*` secrets; `signtool` + `Azure.CodeSigning.Dlib`).
+  **Decision (2026-12-15): accept the warning for the beta** — the
+  source-first one-liner installer remains the hero path
+  (see [WINDOWS.md](WINDOWS.md)). Remaining step is purely account-side:
+  create a Trusted Signing account / buy a certificate and set the
+  secrets; no code change needed.
 - **GitHub `/latest` endpoint:** GitHub only creates it after the first
   stable (non-prerelease) release. **Decision (2026-12-15): stay on the
   prerelease train** — v1.4-b3 is a prerelease by design, so `/latest`
@@ -84,14 +107,19 @@ mypy + coverage + lock + harden), 2026-12-15, via PR #8.
 - **Public registry:** a static registry is now published via GitHub Pages
   (`.github/workflows/pages.yml` + `scripts/publish_pages_registry.py`):
   `https://invarisum.github.io/Novium-Universal-Package-Manager/registry.json`.
-  A full hosted ecosystem (accounts, uploads, moderation) still needs
-  hosting/operations outside this repo; local/embedded registries plus
-  upstream index translation (`nupm index`) remain available regardless.
+  Self-hosted publishing is covered in-repo (`nupm publish --url` to a
+  token-authenticated share server, index uploaded last with relative
+  URLs). What still needs hosting/operations outside this repo: an
+  operated endpoint, per-user accounts/identity (the server model is a
+  single shared upload token), and a moderation workflow. Local/
+  embedded registries plus upstream index translation (`nupm index`)
+  remain available regardless.
 - **Native-hardware breadth:** macOS (`macos-latest`), Ubuntu (22.04 +
   latest), **Windows ARM64 (`windows-11-arm`, native)**, **Windows
   Server 2022 (`windows-2022`, pre-11 generation)**, Fedora 44 ARM64
-  (QEMU full suite: 2520 passed; the one failure is the parser-build
-  <1000 ms perf budget exceeded under TCG emulation at 1149 ms), and
+  (QEMU full suite: 2520 passed; the one failure was the parser-build
+  <1000 ms perf budget under TCG emulation at 1149 ms — the budget is
+  now calibration-scaled, see above), and
   Arch Linux ARM (QEMU full suite: 2521 passed, 0 failed) are all
   executed at the same suite level as the Windows 11 build. **Decision (2026-12-15): macOS under QEMU is not pursued** —
   there is no legitimate downloadable macOS installer image for QEMU
@@ -103,8 +131,10 @@ mypy + coverage + lock + harden), 2026-12-15, via PR #8.
   interactive and cannot run in CI; the paths are unit-tested with fake
   elevation APIs.
 - **Hard NAT cases:** UPnP covers the common home-router case; double-NAT
-  / CGNAT networks still need an external tunnel or relay, which is out
-  of scope for the stdlib-only share/serve servers.
+  / CGNAT networks still need an external tunnel or relay endpoint,
+  which this project does not operate (and the stdlib-only share/serve
+  servers have no built-in relay). Self-hosters can port-forward or
+  tunnel the share port themselves.
 - **Unsigned PyInstaller EXEs** may still trigger Defender heuristics on
   some machines; with the embedded VERSIONINFO and optional signing the
   remaining exposure is the missing certificate (above).

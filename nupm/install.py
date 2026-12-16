@@ -1483,7 +1483,12 @@ def _execute_install_inner(
                                 spec_applied = True
                                 applied_name = chosen
                                 applied_kind = chosen_kind
-                                all_specs = manifest.all_dependencies()
+                                # URL specs were already installed above;
+                                # re-resolving them as version constraints
+                                # would fail, so filter them back out.
+                                all_specs = [
+                                    s for s in manifest.all_dependencies()
+                                    if not is_url_spec(s.requirement)]
                                 tried_correction = True
                                 continue
                     _print_not_found_suggestion(message, reg_index,
