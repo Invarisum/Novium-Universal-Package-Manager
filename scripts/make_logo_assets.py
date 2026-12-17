@@ -71,9 +71,13 @@ def make_social_preview(logo_png: bytes) -> Path:
     logo = Image.open(io.BytesIO(logo_png)).convert("RGBA").resize((540, 540))
     canvas.paste(logo, (36, 45), logo)
     draw = ImageDraw.Draw(canvas)
-    mono = lambda s: _font((r"C:\Windows\Fonts\consola.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"), s)
-    bold = lambda s: _font((r"C:\Windows\Fonts\consolab.ttf", r"C:\Windows\Fonts\segoeuib.ttf",
-                            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"), s)
+    def mono(s: str) -> object:
+        return _font((r"C:\Windows\Fonts\consola.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"), s)
+
+    def bold(s: str) -> object:
+        return _font((r"C:\Windows\Fonts\consolab.ttf", r"C:\Windows\Fonts\segoeuib.ttf",
+                      "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"), s)
+
     x = 622
     draw.text((x, 88), "NOVIUM UNIVERSAL PACKAGE MANAGER", font=mono(24), fill=(45, 212, 191))
     draw.text((x, 122), "NUPM", font=bold(104), fill=(240, 246, 252))
@@ -120,7 +124,7 @@ def main() -> int:
               sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)])
 
     social = make_social_preview(png1024)
-    for path in sorted(ASSETS.glob("logo-nupm.*")) + [social]:
+    for path in [*sorted(ASSETS.glob("logo-nupm.*")), social]:
         print(f"{path.name}: {path.stat().st_size / 1024:.0f} KiB")
     return 0
 

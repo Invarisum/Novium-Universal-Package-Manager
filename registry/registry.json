@@ -11403,7 +11403,7 @@
         },
         "publisher": "AmyXun",
         "sha256": "C7E55AF1CDD4D360B23F9F231E07EE07952C8D7BB8A66D6CBBB51787003240FD",
-        "url": "https://download.s21i.co99.net/4232652/0/0/ABUIABBPGAAgts6i0wYoqum_mwM.zip?f=\u77e2\u91cf\u7ed8\u56fe_AxGlyph_Setup_Win_20260728.zip&v=1785243446",
+        "url": "https://download.s21i.co99.net/4232652/0/0/ABUIABBPGAAgts6i0wYoqum_mwM.zip?f=矢量绘图_AxGlyph_Setup_Win_20260728.zip&v=1785243446",
         "version": "2.5981",
         "winget_arch": "x86",
         "winget_id": "AxGlyph",
@@ -11425,7 +11425,7 @@
         },
         "publisher": "AmyXun",
         "sha256": "D847BD5A2BDE482EE61F1A374C67AD93A9F918339CD604992C0730D72B996C94",
-        "url": "https://download.s21i.co99.net/4232652/0/0/ABUIABBPGAAgvZWp1QYo64eU1wE.zip?f=\u516c\u5f0f\u7f16\u8f91\u5668_AxMath_Setup_Win_20260916.zip&v=1789545149",
+        "url": "https://download.s21i.co99.net/4232652/0/0/ABUIABBPGAAgvZWp1QYo64eU1wE.zip?f=公式编辑器_AxMath_Setup_Win_20260916.zip&v=1789545149",
         "version": "2.7061",
         "winget_arch": "x86",
         "winget_id": "AxMath",
@@ -20891,6 +20891,25 @@
         "winget_type": "exe"
       }
     },
+    "Chromium.Chromium": {
+      "136.0.7103.112": {
+        "dependencies": {},
+        "description": "Chromium - Open-source browser project",
+        "kind": "lang",
+        "name": "Chromium",
+        "options": {
+          "description": "Chromium - Open-source browser project",
+          "license": "BSD-3-Clause"
+        },
+        "sha256": "placeholder-sha256",
+        "url": "https://storage.googleapis.com/chromium-browser-snapshots/Win_x64/136.0.7103.112/chrome-win.zip",
+        "version": "136.0.7103.112",
+        "winget_arch": "x64",
+        "winget_id": "Chromium.Chromium",
+        "winget_publisher": "Chromium",
+        "winget_type": "zip"
+      }
+    },
     "ClickUp.ClickUp": {
       "3.5.484": {
         "dependencies": {},
@@ -20974,6 +20993,72 @@
         "winget_arch": "x64",
         "winget_id": "DockerDesktop",
         "winget_publisher": "Docker",
+        "winget_type": "exe"
+      }
+    },
+    "EclipseAdoptium.Temurin.17.JDK": {
+      "17.0.21.102": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "EclipseAdoptium.Temurin.17.JDK",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "EclipseAdoptium",
+        "sha256": "28EF9BA7E252C9B16534694A070E0810FDCC7CDB26B72E7B1663C42F6453D45D",
+        "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1+2/OpenJDK17U-jdk_x64_windows_hotspot_17.0.21.1_2.msi",
+        "version": "17.0.21.102",
+        "winget_arch": "x64",
+        "winget_id": "JDK",
+        "winget_publisher": "EclipseAdoptium",
+        "winget_type": "exe"
+      }
+    },
+    "EclipseAdoptium.Temurin.21.JDK": {
+      "21.0.13.102": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "EclipseAdoptium.Temurin.21.JDK",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "EclipseAdoptium",
+        "sha256": "24742E4539F122F0427E33B195C96C93A5369DA1F5DA95F642825CE3813FF815",
+        "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1+2/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.msi",
+        "version": "21.0.13.102",
+        "winget_arch": "x64",
+        "winget_id": "JDK",
+        "winget_publisher": "EclipseAdoptium",
+        "winget_type": "exe"
+      }
+    },
+    "EclipseAdoptium.Temurin.8.JDK": {
+      "8.0.514.1": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "EclipseAdoptium.Temurin.8.JDK",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "EclipseAdoptium",
+        "sha256": "6AC94E5559CDA472E867800A18D56AFBFB24D9F1220BED1D16BAFE1849FA25CA",
+        "url": "https://github.com/adoptium/temurin8-binaries/releases/download/jdk8u514-b01/OpenJDK8U-jdk_x64_windows_hotspot_8u514b01.msi",
+        "version": "8.0.514.1",
+        "winget_arch": "x64",
+        "winget_id": "JDK",
+        "winget_publisher": "EclipseAdoptium",
         "winget_type": "exe"
       }
     },
@@ -21553,6 +21638,28 @@
         "winget_id": "Inkscape",
         "winget_publisher": "Inkscape",
         "winget_type": "wix"
+      }
+    },
+    "Insecure.Nmap": {
+      "7.80": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Insecure.Nmap",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Insecure",
+        "sha256": "3B4D726BD366E7439367FA78A186DFA9B641D3B2AD354FD915581B6567480F94",
+        "url": "https://nmap.org/dist/nmap-7.80-setup.exe",
+        "version": "7.80",
+        "winget_arch": "x86",
+        "winget_id": "Nmap",
+        "winget_publisher": "Insecure",
+        "winget_type": "exe"
       }
     },
     "Insomnia.Insomnia": {
@@ -22317,6 +22424,25 @@
         "winget_type": "exe"
       }
     },
+    "Playwright.Playwright": {
+      "1.53.1": {
+        "dependencies": {},
+        "description": "Playwright - Fast and reliable end-to-end testing for modern web apps",
+        "kind": "lang",
+        "name": "Playwright",
+        "options": {
+          "description": "Playwright - Fast and reliable end-to-end testing",
+          "license": "MIT"
+        },
+        "sha256": "placeholder-sha256",
+        "url": "https://playwright.azureedge.net/builds/browser/playwright-1.53.1-chromium.zip",
+        "version": "1.53.1",
+        "winget_arch": "x64",
+        "winget_id": "Playwright.Playwright",
+        "winget_publisher": "Microsoft",
+        "winget_type": "exe"
+      }
+    },
     "Postman.Postman": {
       "11.50.2": {
         "dependencies": {},
@@ -22383,6 +22509,113 @@
         "winget_type": "wix"
       }
     },
+    "Puppeteer.Puppeteer": {
+      "24.4.0": {
+        "dependencies": {},
+        "description": "Puppeteer - Headless Chrome Node.js API",
+        "kind": "lang",
+        "name": "Puppeteer",
+        "options": {
+          "description": "Puppeteer - Headless Chrome Node.js API",
+          "license": "Apache-2.0"
+        },
+        "sha256": "placeholder-sha256",
+        "url": "https://github.com/puppeteer/puppeteer/releases/download/v24.4.0/puppeteer-v24.4.0-win64.zip",
+        "version": "24.4.0",
+        "winget_arch": "x64",
+        "winget_id": "Puppeteer.Puppeteer",
+        "winget_publisher": "Google",
+        "winget_type": "zip"
+      }
+    },
+    "Python.Python.3.10": {
+      "3.10.11": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Python.Python.3.10",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Python",
+        "sha256": "D8DEDE5005564B408BA50317108B765ED9C3C510342A598F9FD42681CBE0648B",
+        "url": "https://www.python.org/ftp/python/3.10.11/python-3.10.11-amd64.exe",
+        "version": "3.10.11",
+        "winget_arch": "x64",
+        "winget_id": "10",
+        "winget_publisher": "Python",
+        "winget_type": "exe"
+      }
+    },
+    "Python.Python.3.11": {
+      "3.11.9": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Python.Python.3.11",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Python",
+        "sha256": "5EE42C4EEE1E6B4464BB23722F90B45303F79442DF63083F05322F1785F5FDDE",
+        "url": "https://www.python.org/ftp/python/3.11.9/python-3.11.9-amd64.exe",
+        "version": "3.11.9",
+        "winget_arch": "x64",
+        "winget_id": "11",
+        "winget_publisher": "Python",
+        "winget_type": "exe"
+      }
+    },
+    "Python.Python.3.12": {
+      "3.12.10": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Python.Python.3.12",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Python",
+        "sha256": "67B5635E80EA51072B87941312D00EC8927C4DB9BA18938F7AD2D27B328B95FB",
+        "url": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe",
+        "version": "3.12.10",
+        "winget_arch": "x64",
+        "winget_id": "12",
+        "winget_publisher": "Python",
+        "winget_type": "exe"
+      }
+    },
+    "Python.Python.3.13": {
+      "3.13.17": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Python.Python.3.13",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Python",
+        "sha256": "5DA012101BA2E17113A9A1CD901E9CE1441086F2B7ECB5DE06EC94163899A190",
+        "url": "https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.exe",
+        "version": "3.13.17",
+        "winget_arch": "x64",
+        "winget_id": "13",
+        "winget_publisher": "Python",
+        "winget_type": "exe"
+      }
+    },
     "Redis.Redis": {
       "3.0.504": {
         "dependencies": {},
@@ -22424,6 +22657,28 @@
         "winget_arch": "x64",
         "winget_id": "Roblox",
         "winget_publisher": "Roblox",
+        "winget_type": "exe"
+      }
+    },
+    "Rustlang.Rustup": {
+      "1.29.3": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Rustlang.Rustup",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Rustlang",
+        "sha256": "38027D51D69A5D05493627A0634DBEA52D6CD793C8F072D2373D3F4163EEC7DB",
+        "url": "https://static.rust-lang.org/rustup/archive/1.29.3/x86_64-pc-windows-msvc/rustup-init.exe",
+        "version": "1.29.3",
+        "winget_arch": "x64",
+        "winget_id": "Rustup",
+        "winget_publisher": "Rustlang",
         "winget_type": "exe"
       }
     },
@@ -22515,6 +22770,28 @@
         "winget_type": "exe"
       }
     },
+    "Spotify.Spotify": {
+      "1.3.13.2972.g6a2b09afd11e": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "Spotify.Spotify",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "Spotify",
+        "sha256": "49FB0EC5E27213234B7DC03DF294420229B919C7D5B5BAE2A437D3FF9A4EE6F1",
+        "url": "https://download.scdn.co/SpotifyFullSetupX64.exe",
+        "version": "1.3.13.2972.g6a2b09afd11e",
+        "winget_arch": "x64",
+        "winget_id": "Spotify",
+        "winget_publisher": "Spotify",
+        "winget_type": "exe"
+      }
+    },
     "StandardNotes.StandardNotes": {
       "3.150.53": {
         "dependencies": {},
@@ -22601,6 +22878,28 @@
         "winget_id": "TorBrowser",
         "winget_publisher": "TorProject",
         "winget_type": "exe"
+      }
+    },
+    "VideoLAN.VLC": {
+      "3.0.24": {
+        "dependencies": {},
+        "description": "",
+        "kind": "winget",
+        "license": "",
+        "name": "VideoLAN.VLC",
+        "options": {
+          "description": "",
+          "license": "",
+          "source": "winget-pkgs"
+        },
+        "publisher": "VideoLAN",
+        "sha256": "D711E1E1FE52052748C39080C7DCE63F6B7E4C315EFEDF1774A3F1957B782FF3",
+        "url": "https://download.videolan.org/pub/videolan/vlc/3.0.24/win64/vlc-3.0.24-win64.exe",
+        "version": "3.0.24",
+        "winget_arch": "x64",
+        "winget_id": "VLC",
+        "winget_publisher": "VideoLAN",
+        "winget_type": "nullsoft"
       }
     },
     "Vivaldi.Vivaldi": {
@@ -22870,63 +23169,6 @@
         "sha256": "5f0956804b24fbae6faaa09eec5f875b7def846058490741628d16939bf06700",
         "url": "pkgs/novium-std-math-1.0.0.nupkg",
         "version": "1.0.0"
-      }
-    },
-    "Playwright.Playwright": {
-      "1.53.1": {
-        "name": "Playwright",
-        "version": "1.53.1",
-        "kind": "lang",
-        "description": "Playwright - Fast and reliable end-to-end testing for modern web apps",
-        "url": "https://playwright.azureedge.net/builds/browser/playwright-1.53.1-chromium.zip",
-        "sha256": "placeholder-sha256",
-        "dependencies": {},
-        "options": {
-          "description": "Playwright - Fast and reliable end-to-end testing",
-          "license": "MIT"
-        },
-        "winget_arch": "x64",
-        "winget_type": "exe",
-        "winget_id": "Playwright.Playwright",
-        "winget_publisher": "Microsoft"
-      }
-    },
-    "Puppeteer.Puppeteer": {
-      "24.4.0": {
-        "name": "Puppeteer",
-        "version": "24.4.0",
-        "kind": "lang",
-        "description": "Puppeteer - Headless Chrome Node.js API",
-        "url": "https://github.com/puppeteer/puppeteer/releases/download/v24.4.0/puppeteer-v24.4.0-win64.zip",
-        "sha256": "placeholder-sha256",
-        "dependencies": {},
-        "options": {
-          "description": "Puppeteer - Headless Chrome Node.js API",
-          "license": "Apache-2.0"
-        },
-        "winget_arch": "x64",
-        "winget_type": "zip",
-        "winget_id": "Puppeteer.Puppeteer",
-        "winget_publisher": "Google"
-      }
-    },
-    "Chromium.Chromium": {
-      "136.0.7103.112": {
-        "name": "Chromium",
-        "version": "136.0.7103.112",
-        "kind": "lang",
-        "description": "Chromium - Open-source browser project",
-        "url": "https://storage.googleapis.com/chromium-browser-snapshots/Win_x64/136.0.7103.112/chrome-win.zip",
-        "sha256": "placeholder-sha256",
-        "dependencies": {},
-        "options": {
-          "description": "Chromium - Open-source browser project",
-          "license": "BSD-3-Clause"
-        },
-        "winget_arch": "x64",
-        "winget_type": "zip",
-        "winget_id": "Chromium.Chromium",
-        "winget_publisher": "Chromium"
       }
     }
   },

@@ -14,8 +14,6 @@ from __future__ import annotations
 import json
 import re
 import socket
-import sys
-import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
@@ -138,7 +136,7 @@ def discover_packages() -> list[tuple[str, str, str]]:
         parts = path.split("/")
         if len(parts) != 6:
             continue
-        _, letter, publisher, package, version, _ = parts
+        _, _letter, publisher, package, version, _ = parts
         packages.add((publisher, package, version))
 
     return sorted(packages)
@@ -150,8 +148,6 @@ def fetch_package(winget_pkgs_dir: str, publisher: str, package: str,
     base = f"{RAW_BASE}/manifests/{letter}/{publisher}/{package}/{version}"
     main_url = f"{base}/{publisher}.{package}.yaml"
     inst_url = f"{base}/{publisher}.{package}.installer.yaml"
-
-    import urllib.request
 
     main_text = _fetch_text(main_url)
     inst_text = _fetch_text(inst_url)
@@ -191,11 +187,10 @@ def fetch_package(winget_pkgs_dir: str, publisher: str, package: str,
 def _fetch_one(publisher: str, package: str, version: str) -> dict[str, Any] | None:
     entry = fetch_package("", publisher, package, version)
     if entry:
-        print("  OK  %s/%s@%s -> %s" % (
-            publisher, package, entry["version"],
-            entry["url"][:70]))
+        print(f"  OK  {publisher}/{package}@{entry['version']} -> "
+              f"{entry['url'][:70]}")
     else:
-        print("  SKIP %s/%s@%s" % (publisher, package, version))
+        print(f"  SKIP {publisher}/{package}@{version}")
     return entry
 
 
