@@ -468,9 +468,13 @@ def _install_from_url(
         actual_checksum = hash_file(archive_path)
         declared = str(meta.get("checksum", "")).strip().lower()
         if declared and declared != actual_checksum.lower():
+            from .errors import format_error
+
             print(f"nupm install: checksum mismatch for {url}: "
                   f"archive declares {declared}, actual {actual_checksum}",
                   file=sys.stderr)
+            print(format_error("2-04", f"{url}: declared {declared}, "
+                               f"actual {actual_checksum}"), file=sys.stderr)
             return 1
         pkg_checksum = actual_checksum
 
@@ -1493,6 +1497,9 @@ def _execute_install_inner(
                                 continue
                     _print_not_found_suggestion(message, reg_index,
                                                 package_spec)
+                    from .errors import format_error
+
+                    print(format_error("2-02", message), file=sys.stderr)
                     return 1
                 break
 

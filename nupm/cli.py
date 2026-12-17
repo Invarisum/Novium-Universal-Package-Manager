@@ -217,17 +217,56 @@ def _json_requested(argv: list[str] | None = None) -> bool:
     return "--json" in argv
 
 
-def _json_error(message: str, *, exit_code: int = 2, **extra) -> None:
+def _json_error(message: str, *, exit_code: int = 2, code: str = "",
+                **extra) -> None:
     """Emit one machine-readable error line on stderr.
 
     Agents get a stable envelope instead of decorated human text (and no
-    troll joke): {"error": ..., "exit_code": ..., ...}.
+    troll joke): {"error": ..., "exit_code": ..., ...}. A catalog code
+    (``X-XX``) is included when known.
     """
     import json as _json
 
     payload = {"error": message, "exit_code": exit_code}
+    if code:
+        payload["code"] = code
     payload.update(extra)
     print(_json.dumps(payload), file=sys.stderr)
+
+
+def _error_code(exc: BaseException) -> str:
+    """Look up the catalog code (``X-XX``) for a raised exception."""
+    from . import errors
+
+    _register_exception_codes()
+    code = errors.EXCEPTION_CODES.get(type(exc))
+    if code:
+        return code
+    for base in type(exc).__mro__[1:]:
+        code = errors.EXCEPTION_CODES.get(base)
+        if code:
+            return code
+    return ""
+
+
+def _register_exception_codes() -> None:
+    """Map well-known exceptions to error-catalog codes (idempotent)."""
+    from . import errors
+
+    if errors.EXCEPTION_CODES:
+        return
+    from .backends import BackendError
+    from .manifest import ManifestError
+    from .registry import RegistryError, RegistrySignatureError
+    from .resolver import ResolverError
+    from .security import SecurityError
+
+    errors.register_exception(ManifestError, "1-02")
+    errors.register_exception(ResolverError, "2-01")
+    errors.register_exception(SecurityError, "2-14")
+    errors.register_exception(RegistrySignatureError, "2-09")
+    errors.register_exception(RegistryError, "3-05")
+    errors.register_exception(BackendError, "2-06")
 
 
 def _interactive_picker() -> int:
@@ -1899,11 +1938,13 @@ def main(argv: list[str] | None = None) -> int:
             from . import troll
             from .guard import redact
 
+            _register_exception_codes()
+            code = getattr(e, "code", "") or _error_code(e)
             if ux.flag("json"):
-                _json_error(redact(str(e)), exit_code=1,
+                _json_error(redact(str(e)), exit_code=1, code=code,
                             command=getattr(args, "command", "") or "")
                 return 1
-            ux.error(redact(str(e)))
+            ux.error(redact(str(e)), code=code)
             joke = troll.line()
             if joke:
                 print(joke, file=sys.stderr)

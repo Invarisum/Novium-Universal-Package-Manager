@@ -142,15 +142,22 @@ def mark(text: str, token: str, *styles: str) -> str:
     return before + paint(token, *styles) + after
 
 
-def error(message: object, *, hint: str = "") -> str:
+def error(message: object, *, hint: str = "", code: str = "") -> str:
     """Print a styled one-line error to stderr and return the plain text.
 
     The ``nupm: error: <message>`` substring is kept contiguous at all times.
+    When ``code`` (an ``X-XX`` catalog code) is given, a structured block is
+    appended: the code, a one-line inspection of what is wrong, and a link
+    to the code's entry in the repository's ``docs/error_codes.md``.
     """
     plain = f"nupm: error: {message}"
     print(f"{theme.paint(theme.g().cross, 'red')} {red(plain)}", file=sys.stderr, flush=True)
     if hint:
         print(f"  {cyan('Try:')} {hint}", file=sys.stderr, flush=True)
+    if code:
+        from .errors import format_error
+
+        print(format_error(code, str(message)), file=sys.stderr, flush=True)
     return plain
 
 
