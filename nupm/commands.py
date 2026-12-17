@@ -1353,6 +1353,30 @@ def cmd_install(args: argparse.Namespace) -> int:
                                  bool(getattr(args, "json", False)))
     if getattr(args, "via", ""):
         spec = (getattr(args, "package", "") or "").strip()
+        if getattr(args, "via", "") == "winget":
+            # Explicit winget-CLI install (`nupm i --via winget Git.Git`).
+            if not spec:
+                print("nupm install: --via winget needs a package id "
+                      "(e.g. Git.Git)", file=sys.stderr)
+                return 2
+            if not sys.platform.startswith("win"):
+                from . import ux
+                from .errors import format_error
+
+                ux.error("winget installs require Windows", code="5-06")
+                print(format_error("5-06", f"--via winget {spec}"),
+                      file=sys.stderr)
+                return 1
+            rc = _install_via_winget_cli(
+                spec, getattr(args, "version", "")
+                or getattr(args, "flag_version", ""))
+            if rc is None:
+                from .errors import format_error
+
+                print(format_error("2-11", "winget CLI not found on PATH"),
+                      file=sys.stderr)
+                return 1
+            return rc
         packages = [spec] if spec else [
             d.name for d in NoviumManifest.load(Path.cwd()).all_dependencies()]
         return _delegate_backend(args, "install", packages)
@@ -3357,6 +3381,21 @@ def cmd_tree(args: argparse.Namespace) -> int:
     p_dir = Path.cwd()
     m = NoviumManifest.load(p_dir)
     lock = Lockfile.load(p_dir)
+    if getattr(args, "json", False):
+        rows = []
+        if lock and lock.packages:
+            direct = {d.name for d in m.all_dependencies()}
+            for key, entry in sorted(lock.packages.items()):
+                rows.append({
+                    "name": entry.name or key.split(":", 1)[-1],
+                    "kind": entry.kind,
+                    "version": str(entry.version),
+                    "direct": (entry.name or key.split(":", 1)[-1]) in direct,
+                    "dependencies": sorted(entry.dependencies),
+                })
+        print(json.dumps({"root": m.name, "version": str(m.version),
+                          "packages": rows}, indent=2, sort_keys=True))
+        return 0
     print(f"{m.name} v{m.version} ({p_dir})")
 
     if not lock or not lock.packages:
@@ -3408,20 +3447,40 @@ def cmd_why(args: argparse.Namespace) -> int:
 
     direct_names = {d.name: d for d in m.all_dependencies()}
     found_reasons: list[str] = []
+    reasons: list[dict[str, Any]] = []
 
     if target in direct_names:
         d = direct_names[target]
+        reasons.append({"type": "direct", "kind": d.kind,
+                        "requirement": d.requirement})
         found_reasons.append(f"Direct dependency in novium.json ([{d.kind}] requirement: {d.requirement})")
 
     if lock and lock.packages:
         for p_name, entry in lock.packages.items():
             if target in entry.dependencies:
                 req = entry.dependencies[target]
+                reasons.append({
+                    "type": "dependency",
+                    "name": entry.name or p_name.split(":", 1)[-1],
+                    "version": str(entry.version),
+                    "kind": entry.kind,
+                    "requirement": req,
+                })
                 found_reasons.append(f"Dependency of [{entry.kind}] {p_name} v{entry.version} (requirement: {req})")
 
     if not found_reasons:
-        print(f"'{target}' is not required by any manifest dependency or locked package.")
+        if getattr(args, "json", False):
+            print(json.dumps({"package": target, "present": False,
+                              "reasons": []}, indent=2, sort_keys=True))
+        else:
+            print(f"'{target}' is not required by any manifest dependency "
+                  f"or locked package.")
         return 1
+
+    if getattr(args, "json", False):
+        print(json.dumps({"package": target, "present": True,
+                          "reasons": reasons}, indent=2, sort_keys=True))
+        return 0
 
     print(f"Why '{target}' is present in {p_dir.name}:")
     for r in found_reasons:
@@ -3432,12 +3491,19 @@ def cmd_why(args: argparse.Namespace) -> int:
 def cmd_verify(args: argparse.Namespace) -> int:
     p_dir = Path.cwd()
     lock = Lockfile.load(p_dir)
+    json_out = bool(getattr(args, "json", False))
     if not lock or not lock.packages:
-        print("No packages locked. Nothing to verify.")
+        if json_out:
+            print(json.dumps({"ok": True, "checked": 0, "issues": 0,
+                              "problems": []}, indent=2, sort_keys=True))
+        else:
+            print("No packages locked. Nothing to verify.")
         return 0
 
     print(f"Verifying integrity of {len(lock.packages)} package(s) in {p_dir.name}...")
     problems = lock.verify_checksums()
+    problem_rows: list[dict[str, str]] = [
+        {"kind": "lockfile", "detail": prob} for prob in problems]
     for prob in problems:
         print(f"  [LOCKFILE] {prob}")
     issues = len(problems)
@@ -3449,12 +3515,16 @@ def cmd_verify(args: argparse.Namespace) -> int:
         folder = local_store_dir(p_dir, entry.kind, entry.name, entry.version)
         if not folder.is_dir():
             print(f"  [MISSING] [{entry.kind}] {name} v{entry.version} not found at {folder}")
+            problem_rows.append({"kind": "missing", "name": name,
+                                 "detail": str(folder)})
             issues += 1
             continue
 
         pkg_json = folder / ".novium-package.json"
         if not pkg_json.is_file():
             print(f"  [CORRUPT] [{entry.kind}] {name} v{entry.version} is missing .novium-package.json")
+            problem_rows.append({"kind": "corrupt", "name": name,
+                                 "detail": ".novium-package.json missing"})
             issues += 1
             continue
 
@@ -3462,17 +3532,24 @@ def cmd_verify(args: argparse.Namespace) -> int:
             meta = json.loads(pkg_json.read_text(encoding="utf-8"))
             if entry.checksum and meta.get("checksum") and entry.checksum != meta.get("checksum"):
                 print(f"  [CHECKSUM MISMATCH] [{entry.kind}] {name}: expected {entry.checksum}, got {meta.get('checksum')}")
+                problem_rows.append({"kind": "checksum", "name": name,
+                                     "detail": f"expected {entry.checksum}, "
+                                               f"got {meta.get('checksum')}"})
                 issues += 1
         except Exception as e:
             print(f"  [ERROR] [{entry.kind}] {name}: {e}")
+            problem_rows.append({"kind": "error", "name": name,
+                                 "detail": str(e)})
             issues += 1
-
-    if issues == 0:
+    if json_out:
+        print(json.dumps({"ok": issues == 0, "checked": len(lock.packages),
+                          "issues": issues, "problems": problem_rows},
+                         indent=2, sort_keys=True))
+    elif issues == 0:
         print("All installed packages verified and match lockfile.")
-        return 0
     else:
         print(f"Verification completed with {issues} issue(s) detected.", file=sys.stderr)
-        return 1
+    return 0 if issues == 0 else 1
 
 
 def cmd_clean(args: argparse.Namespace) -> int:
@@ -4391,6 +4468,104 @@ def cmd_help(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_error_code(args: argparse.Namespace) -> int:
+    """Explain an error-catalog code (``X-XX``) without leaving the terminal."""
+    from . import errors
+
+    code = (getattr(args, "code", "") or "").strip()
+    json_out = bool(getattr(args, "json", False))
+    listing = bool(getattr(args, "list", False)) or not code
+
+    if json_out:
+        if listing:
+            print(json.dumps(
+                [errors.describe(c) for c in sorted(errors.ERRORS)],
+                indent=2, sort_keys=True))
+            return 0
+        print(json.dumps(errors.describe(code), indent=2, sort_keys=True))
+        return 0
+    if listing:
+        print("NUPM error codes (X-XX) — details: docs/error_codes.md")
+        for c in sorted(errors.ERRORS):
+            print(f"  {c}  {errors.ERRORS[c][0]}")
+        return 0
+    if not errors.is_valid(code):
+        from . import ux
+
+        ux.error(f"unknown error code: {code}", code=code)
+        return 1
+    print(errors.format_error(code))
+    return 0
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    """One-glance project + machine health dashboard (offline, read-only)."""
+    from . import daemon
+    from .smart import needs_sync
+
+    p_dir = Path(getattr(args, "path", ".") or ".").resolve()
+    json_out = bool(getattr(args, "json", False))
+
+    manifest: dict[str, Any] = {}
+    manifest_error = ""
+    try:
+        m = NoviumManifest.load(p_dir)
+        manifest = {"name": m.name, "version": str(m.version),
+                    "kind": m.kind,
+                    "dependencies": len(m.all_dependencies())}
+    except Exception as exc:
+        manifest_error = str(exc)
+
+    sync_ok, sync_reason = needs_sync(p_dir)
+    lock = Lockfile.load(p_dir)
+    lock_info = ({"packages": len(lock.packages), "version": lock.version}
+                 if lock else {"packages": 0, "version": None})
+
+    cache = PackageCache()
+
+    cache_info: dict[str, Any] = {
+        "root": str(cache.root),
+        "total_bytes": _dir_size(cache.root),
+    }
+    daemon_info = daemon.status()
+    payload: dict[str, Any] = {
+        "project_dir": str(p_dir),
+        "manifest": manifest or None,
+        "manifest_error": manifest_error or None,
+        "sync": {"ok": sync_ok, "reason": sync_reason},
+        "lockfile": lock_info,
+        "cache": cache_info,
+        "daemon": {"running": bool(daemon_info.get("running")),
+                   "port": daemon_info.get("port")},
+    }
+    if json_out:
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+
+    name = (manifest or {}).get("name") or p_dir.name
+    print(f"Project: {name} ({p_dir})")
+    if manifest:
+        print(f"  manifest:   {manifest['name']}@{manifest['version']} "
+              f"[{manifest['kind']}] ({manifest['dependencies']} deps)")
+    else:
+        print(f"  manifest:   INVALID ({manifest_error})  [code 1-02]")
+    if sync_ok:
+        print("  sync:       up to date")
+    else:
+        print(f"  sync:       DRIFT ({sync_reason})  [code 1-05]")
+    print(f"  lockfile:   {lock_info['packages']} package(s), "
+          f"schema v{lock_info['version']}")
+    from .ux import human_bytes
+
+    print(f"  cache:      {human_bytes(int(cache_info['total_bytes']))} "
+          f"({cache_info['root']})")
+    if daemon_info.get("running"):
+        print(f"  daemon:     running on port {daemon_info.get('port')}")
+    else:
+        print("  daemon:     stopped  [code 1-15]")
+    return 0
+
+
 def cmd_explain(args: argparse.Namespace) -> int:
     """Explain current policy, recent audit history and tool recommendations."""
     import json as _json
@@ -5068,6 +5243,48 @@ def cmd_lock(args: argparse.Namespace) -> int:
         print(f"  python:      {lock.python}")
         print(f"  generatedAt: {lock.generated_at or '(none)'}")
         print(f"  contentHash: {lock.compute_content_hash()}")
+        return 0
+
+    if args.action == "explain":
+        try:
+            manifest = NoviumManifest.load(p_dir)
+            direct = {d.name: d.requirement
+                      for d in manifest.all_dependencies()}
+            project_name = manifest.name
+        except Exception:
+            direct, project_name = {}, ""
+        pulled_by: dict[str, list[str]] = {}
+        for key, entry in lock.packages.items():
+            requirer = entry.name or key.split(":", 1)[-1]
+            for dep in entry.dependencies:
+                pulled_by.setdefault(dep, []).append(requirer)
+        rows = []
+        for key, entry in sorted(lock.packages.items()):
+            base = entry.name or key.split(":", 1)[-1]
+            rows.append({
+                "name": base, "kind": entry.kind,
+                "version": str(entry.version),
+                "direct": base in direct,
+                "requirement": direct.get(base, ""),
+                "pulled_by": sorted(set(pulled_by.get(base, []))),
+            })
+        if getattr(args, "json", False):
+            print(json.dumps({
+                "project": project_name,
+                "lockfile_version": lock.version,
+                "content_hash": lock.compute_content_hash(),
+                "packages": rows,
+            }, indent=2, sort_keys=True))
+            return 0
+        print(f"Why the lockfile is what it is ({p_dir / 'novium.lock.json'}):")
+        print(f"  schema v{lock.version}, {len(rows)} package(s), "
+              f"contentHash {lock.compute_content_hash()[:12]}...")
+        for r in rows:
+            tag = "direct dependency" if r["direct"] else "transitive"
+            via = (f" (pulled by {', '.join(r['pulled_by'])})"
+                   if r["pulled_by"] else "")
+            req = f" (requirement: {r['requirement']})" if r["requirement"] else ""
+            print(f"  [{r['kind']}] {r['name']}@{r['version']}  {tag}{req}{via}")
         return 0
 
     # verify

@@ -30,6 +30,16 @@ commands print a `[dry-run] would …` plan and change nothing; read-only
 commands simply accept the flag. Install-family commands additionally honor
 `--json` with `--dry-run` for a machine-readable plan.
 
+**Preview-by-default:** set `nupm config set dry_run true` (or export
+`NOVIUM_DRY_RUN=1`) to make every install-family command a dry run until you
+flip it back — handy for demos and CI rehearsals.
+
+**Error codes:** failures print a code of the form `X-XX` (1 nupm core ·
+2 install · 3 network · 4 build/test · 5 other) with a one-line inspection
+and a deep link; look codes up with `nupm code <X-XX>`. The full catalog
+lives at [docs/error_codes.md](docs/error_codes.md), and JSON errors carry
+the code in their `code` field.
+
 ---
 
 ## 1. Getting started / onboarding
@@ -43,6 +53,8 @@ commands simply accept the flag. Install-family commands additionally honor
 | `nupm quickstart` | Friendly first-run check: manifest, tools, next steps |
 | `nupm daemon [start\|stop\|status]` | Control the persistent server used by the native fast client |
 | `nupm explain [command]` | Policy, audit history and tool recommendations |
+| `nupm status` | One-glance project + machine dashboard: manifest, sync/drift, lockfile, cache size, daemon (`--json`) |
+| `nupm code [X-XX]` | Explain an error code from the catalog (`--list`, `--json`; alias `error-code`) — same entries the CLI's error blocks deep-link to |
 | `nupm benchmark` | Startup/latency medians and install verify throughput → ETA |
 
 `setup` options: `--global` (machine-wide), `--yes`, `--dry-run`, `--json`,
@@ -94,14 +106,15 @@ nupm i --from-page https://example.com/downloads --pick 2
 | `nupm add <spec>` | Add and install a dependency (`[kind:]name[@version]`, URL, `--editable`) |
 | `nupm i <spec>` | Alias for `install`; with a spec, adds + installs |
 | `nupm install` / `sync` | Resolve and install all declared dependencies, write the lockfile |
-| `nupm update` / `up` / `upgrade` | Update dependencies to newest compatible versions (`--bump`) |
+| `nupm update` / `up` / `upgrade` | Update dependencies to newest compatible versions (`--bump`; `--dry-run --json` previews the per-package from → to list) |
+| `nupm install --via winget <id>` | Install explicitly through the winget CLI (Windows; `--thru` alias works: `nupm i --thru winget Git.Git`) |
 | `nupm reinstall` | Force re-download/re-install all locked packages |
 | `nupm remove <pkg>` | Remove a dependency and re-sync |
 | `nupm uninstall <pkg>` | Remove a package from the store only |
 | `nupm rollback` | Revert to the previous install snapshot |
 | `nupm list` | List installed packages (`--kind`, `--profile`, `--json`) |
-| `nupm tree` | Display the dependency tree |
-| `nupm why <pkg>` | Explain why a package is in the dependency graph |
+| `nupm tree` | Display the dependency tree (`--json` for agents) |
+| `nupm why <pkg>` | Explain why a package is in the dependency graph (`--json`) |
 | `nupm why-not <spec>` | Explain whether a version is installable here |
 | `nupm outdated` | Show newer versions (`--digest`, `--json`) |
 | `nupm search [query]` | Search registries (`--kind`, `--json`, `--via`) |
@@ -137,7 +150,7 @@ Common install flags: `--no-source`, `--jobs N`, `--registry`, `--frozen`,
 | `nupm clean` | Remove `.novium` caches and link maps (`--all` also removes lockfiles; `--dry-run`, `--software <member>`) |
 | `nupm harden` / `h` | Security & consistency gate |
 | `nupm audit` | Audit manifest, lockfile and advisories (`--json`) |
-| `nupm verify` | Verify installation and lockfile checksums |
+| `nupm verify` | Verify installation and lockfile checksums (`--json`) |
 | `nupm fix` | Diagnose and auto-repair common project issues |
 | `nupm repair` | Verify and reinstall missing/corrupt locked packages |
 | `nupm keygen` | Generate an Ed25519 signing keypair |
@@ -184,7 +197,7 @@ Common install flags: `--no-source`, `--jobs N`, `--registry`, `--frozen`,
 | `nupm job <action>` | Background jobs: `list`, `status`, `cancel` |
 | `nupm self-update` / `up-self` | Update NUPM itself (`--check`) |
 | `nupm completion <shell>` | `bash`, `zsh`, `powershell` |
-| `nupm lock <action>` | `verify`, `hash`, `show` |
+| `nupm lock <action>` | `verify`, `hash`, `show`, `explain` (why each package is locked; `--json`), `create` |
 | `nupm help [all]` | Full help (`nupm help all` lists every command) |
 
 ---

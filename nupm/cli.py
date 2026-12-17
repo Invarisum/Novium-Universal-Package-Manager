@@ -77,7 +77,8 @@ for _cmd in (
     # (They are overridden just below.)
     "_add_common_install_flags", "_add_frozen_flag",
     "cmd_add", "cmd_audit", "cmd_b", "cmd_bundle", "cmd_cache", "cmd_ci",
-    "cmd_clean", "cmd_completion", "cmd_config", "cmd_daemon", "cmd_devtools", "cmd_doctor", "cmd_env",
+    "cmd_clean", "cmd_completion", "cmd_config", "cmd_daemon",
+    "cmd_devtools", "cmd_doctor", "cmd_env", "cmd_error_code",
     "cmd_explain", "cmd_export", "cmd_export_cdeps", "cmd_fetch", "cmd_fix",
     "cmd_git", "cmd_harden", "cmd_help", "cmd_import", "cmd_index", "cmd_info",
     "cmd_init", "cmd_install", "cmd_job", "cmd_joke", "cmd_keygen",
@@ -87,7 +88,8 @@ for _cmd in (
     "cmd_register", "cmd_register_cloud", "cmd_register_local", "cmd_reinstall",
     "cmd_remove", "cmd_repair", "cmd_rollback", "cmd_runtime", "cmd_sbom",
     "cmd_search", "cmd_self_update", "cmd_serve", "cmd_share", "cmd_shell",
-    "cmd_sign_index", "cmd_software", "cmd_stress", "cmd_t", "cmd_task",
+    "cmd_sign_index", "cmd_software", "cmd_status", "cmd_stress", "cmd_t",
+    "cmd_task",
     "cmd_toolchain", "cmd_tree", "cmd_trust", "cmd_uninstall", "cmd_update",
     "cmd_vendor", "cmd_verify", "cmd_why", "cmd_why_not", "cmd_workspace",
     "cmd_x", "cmd_setup", "cmd_benchmark", "cmd_fun",
@@ -157,6 +159,8 @@ def __dir__():
 #: ~170 ms; the authoritative values are still resolved lazily on first
 #: attribute access and are asserted against these mirrors by the test suite.
 _BACKEND_NAMES = ("apt", "cargo", "go", "pip", "uv")
+#: Install additionally supports the winget CLI as an explicit delegate.
+_INSTALL_BACKEND_NAMES = (*_BACKEND_NAMES, "winget")
 _SHELL_NAMES = ("powershell", "pwsh", "bash", "zsh")
 _DEFAULT_TIMEOUT = 30.0
 
@@ -247,6 +251,25 @@ def _error_code(exc: BaseException) -> str:
         if code:
             return code
     return ""
+
+
+def _print_bug_report(exc: BaseException, args: argparse.Namespace) -> None:
+    """Print a ready-to-paste bug report for unexpected (uncoded) errors."""
+    import platform as _platform
+
+    from . import __version__
+    from .guard import redact
+
+    print("---", file=sys.stderr)
+    print("This looks like a NUPM bug (error code 5-05).", file=sys.stderr)
+    print(f"  nupm:     {_pkg_version or __version__}", file=sys.stderr)
+    print(f"  python:   {_platform.python_version()} ({sys.platform})",
+          file=sys.stderr)
+    print(f"  command:  nupm {getattr(args, 'command', '')}",
+          file=sys.stderr)
+    print(f"  error:    {redact(str(exc))[:200]}", file=sys.stderr)
+    print("  Please report: https://github.com/Invarisum/"
+          "Novium-Universal-Package-Manager/issues", file=sys.stderr)
 
 
 def _register_exception_codes() -> None:
@@ -616,6 +639,27 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_explain.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
     p_explain.set_defaults(func=cmd_explain)
 
+    # Error-code catalog lookup: `nupm code 2-04` explains any X-XX code
+    # without leaving the terminal (the CLI's error blocks deep-link here).
+    p_code = subparsers.add_parser(
+        "code", aliases=["error-code"],
+        help="Explain an error code (X-XX) from docs/error_codes.md")
+    p_code.add_argument("code", nargs="?", default="",
+                        help="Error code like 2-04 (omit with --list)")
+    p_code.add_argument("--list", action="store_true",
+                        help="List every catalog code")
+    p_code.add_argument("--json", action="store_true",
+                        help="Emit machine-readable JSON")
+    p_code.set_defaults(func=cmd_error_code)
+
+    # One-glance health dashboard: project, sync state, cache, daemon.
+    p_status = subparsers.add_parser(
+        "status", help="One-glance project + machine health dashboard")
+    p_status.add_argument("--path", default=".", help="Project directory (default: cwd)")
+    p_status.add_argument("--json", action="store_true",
+                          help="Emit machine-readable JSON")
+    p_status.set_defaults(func=cmd_status)
+
     # init
     p_init = subparsers.add_parser("init", help="Initialize a new novium.json manifest")
     p_init.add_argument("name", nargs="?", help="Package name")
@@ -736,8 +780,10 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     _add_frozen_flag(p_install)
     p_install.add_argument("--estimate", action="store_true",
                            help="Preview packages, sizes and rough download time only")
-    p_install.add_argument("--via", choices=_BACKEND_NAMES, default="",
-                           help="Delegate this operation to pip/uv/cargo/go/apt")
+    p_install.add_argument("--via", "--thru", dest="via",
+                           choices=_INSTALL_BACKEND_NAMES, default="",
+                           help="Delegate to pip/uv/cargo/go/apt, or install "
+                                "explicitly through the winget CLI (Windows)")
     p_install.set_defaults(func=cmd_install)
 
     p_sync = subparsers.add_parser("sync", help="Synchronize dependencies with lockfile")
@@ -797,11 +843,15 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
 
     # tree
     p_tree = subparsers.add_parser("tree", help="Display dependency tree")
+    p_tree.add_argument("--json", action="store_true",
+                        help="Emit machine-readable JSON")
     p_tree.set_defaults(func=cmd_tree)
 
     # why
     p_why = subparsers.add_parser("why", help="Explain why a package is in dependencies")
     p_why.add_argument("package", help="Package name")
+    p_why.add_argument("--json", action="store_true",
+                       help="Emit machine-readable JSON")
     p_why.set_defaults(func=cmd_why)
 
     # why-not: can a specific version be installed here?
@@ -853,6 +903,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
 
     # verify
     p_verify = subparsers.add_parser("verify", help="Verify package installation and lockfile checksums")
+    p_verify.add_argument("--json", action="store_true",
+                          help="Emit machine-readable JSON")
     p_verify.set_defaults(func=cmd_verify)
 
     # clean
@@ -1385,8 +1437,10 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     _add_frozen_flag(p_i)
     p_i.add_argument("--estimate", action="store_true",
                      help="Preview packages, sizes and rough download time only")
-    p_i.add_argument("--via", choices=_BACKEND_NAMES, default="",
-                     help="Delegate this operation to pip/uv/cargo/go/apt")
+    p_i.add_argument("--via", "--thru", dest="via",
+                     choices=_INSTALL_BACKEND_NAMES, default="",
+                     help="Delegate to pip/uv/cargo/go/apt, or install "
+                          "explicitly through the winget CLI (Windows)")
     p_i.set_defaults(func=cmd_install)
 
     p_up = subparsers.add_parser("up", help="Alias for update (new compatible deps)")
@@ -1421,9 +1475,11 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
 
     # lock: deterministic lockfile integrity (contentHash + checksums)
     p_lock = subparsers.add_parser("lock", help="Deterministic lockfile utilities")
-    p_lock.add_argument("action", choices=["verify", "hash", "show", "create"])
+    p_lock.add_argument("action", choices=["verify", "hash", "show", "create", "explain"])
     p_lock.add_argument("--path", default=".")
     p_lock.add_argument("--registry-url", default=None, help="Registry URL for `create` action (or set NOVIUM_REGISTRY)")
+    p_lock.add_argument("--json", action="store_true",
+                        help="For `explain`: machine-readable output")
     p_lock.set_defaults(func=cmd_lock)
 
     # env: isolated environment management (venv + activation scripts)
@@ -1945,6 +2001,10 @@ def main(argv: list[str] | None = None) -> int:
                             command=getattr(args, "command", "") or "")
                 return 1
             ux.error(redact(str(e)), code=code)
+            if not code:
+                # Uncoded failure => likely a NUPM bug: give the user a
+                # ready-to-paste report instead of a bare traceback hint.
+                _print_bug_report(e, args)
             joke = troll.line()
             if joke:
                 print(joke, file=sys.stderr)
