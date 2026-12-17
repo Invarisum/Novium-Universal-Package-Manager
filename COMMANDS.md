@@ -34,11 +34,12 @@ commands simply accept the flag. Install-family commands additionally honor
 `NOVIUM_DRY_RUN=1`) to make every install-family command a dry run until you
 flip it back — handy for demos and CI rehearsals.
 
-**Error codes:** failures print a code of the form `X-XX` (1 nupm core ·
-2 install · 3 network · 4 build/test · 5 other) with a one-line inspection
-and a deep link; look codes up with `nupm code <X-XX>`. The full catalog
-lives at [docs/error_codes.md](docs/error_codes.md), and JSON errors carry
-the code in their `code` field.
+**Error codes:** failures print a code of the form `X-XX` (0 success/info ·
+1 nupm core · 2 install · 3 network · 4 build/test · 5 other) with a one-line
+inspection, an always-works **fix route**, and a deep link; look codes up
+with `nupm code <X-XX>`. The full catalog lives at
+[docs/error_codes.md](docs/error_codes.md), and JSON errors carry the code
+in their `code` field.
 
 ---
 
@@ -54,7 +55,7 @@ the code in their `code` field.
 | `nupm daemon [start\|stop\|status]` | Control the persistent server used by the native fast client |
 | `nupm explain [command]` | Policy, audit history and tool recommendations |
 | `nupm status` | One-glance project + machine dashboard: manifest, sync/drift, lockfile, cache size, daemon (`--json`) |
-| `nupm code [X-XX]` | Explain an error code from the catalog (`--list`, `--json`; alias `error-code`) — same entries the CLI's error blocks deep-link to |
+| `nupm code [X-XX]` | Explain any catalog code — errors (1–5) *and* success/info notices (0) — with its fix route (`--list`, `--json`; alias `error-code`) |
 | `nupm benchmark` | Startup/latency medians and install verify throughput → ETA |
 
 `setup` options: `--global` (machine-wide), `--yes`, `--dry-run`, `--json`,

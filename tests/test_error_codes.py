@@ -12,7 +12,7 @@ from nupm.errors import CATEGORIES, DOCS_BASE, ERRORS
 from nupm.ux import error as ux_error
 
 ROOT = Path(__file__).resolve().parent.parent
-CODE_RE = re.compile(r"^[1-5]-\d{2}$")
+CODE_RE = re.compile(r"^[0-5]-\d{2}$")
 
 
 class TestCatalog:
@@ -26,9 +26,9 @@ class TestCatalog:
         seen = {int(code.split("-", 1)[0]) for code in ERRORS}
         assert seen == set(CATEGORIES)
 
-    def test_titles_and_inspections_are_nonempty(self):
-        for title, inspection in ERRORS.values():
-            assert title and inspection
+    def test_titles_inspections_and_fixes_are_nonempty(self):
+        for title, inspection, fix in ERRORS.values():
+            assert title and inspection and fix
 
     def test_is_valid_accepts_known_and_rejects_unknown(self):
         assert errors.is_valid("2-04") is True
@@ -50,22 +50,31 @@ class TestCatalog:
 
 
 class TestFormatError:
-    def test_block_contains_code_inspection_and_link(self):
+    def test_block_contains_code_inspection_fix_and_link(self):
         block = errors.format_error("2-04", "hash differs for math-1.0.zip")
-        assert "error 2-04: checksum mismatch" in block
+        assert "code 2-04: checksum mismatch" in block
         assert "detail:     hash differs for math-1.0.zip" in block
         assert "inspection: downloaded artifact hash does not match" in block
+        assert "fix route:  nupm i --reinstall <pkg>" in block
         assert f"reference:  {DOCS_BASE}#2-04" in block
 
     def test_block_without_detail_has_no_detail_line(self):
         block = errors.format_error("1-03")
         assert "detail:" not in block
-        assert block.splitlines()[0] == "error 1-03: lockfile missing"
+        assert block.splitlines()[0] == "code 1-03: lockfile missing"
 
     def test_unknown_code_falls_back_gracefully(self):
         block = errors.format_error("9-99")
-        assert "unknown error code" in block
+        assert "unknown code" in block
         assert DOCS_BASE in block
+
+    def test_success_codes_are_not_errors(self):
+        for code in ("0-01", "0-04", "0-05"):
+            assert errors.is_valid(code)
+            title, _inspection, _fix = errors.ERRORS[code]
+            assert int(code.split("-", 1)[0]) == 0
+            assert errors.describe(code)["category"] == 0
+            assert "fail" not in title.lower()
 
 
 class TestCodedError:
@@ -91,7 +100,7 @@ def test_ux_error_with_code_prints_block(capsys):
     ux_error("download failed", code="3-01")
     err = capsys.readouterr().err
     assert "nupm: error: download failed" in err
-    assert "error 3-01: network unreachable" in err
+    assert "code 3-01: network unreachable" in err
     assert "inspection: DNS resolution or the TCP connection" in err
     assert f"{DOCS_BASE}#3-01" in err
 
@@ -141,7 +150,7 @@ def test_main_surfaces_code_for_typed_exception(tmp_path, monkeypatch,
         rc = cli.main(["list"])
     err = capsys.readouterr().err
     assert rc == 1
-    assert "error 1-02" in err
+    assert "code 1-02" in err
     assert f"{DOCS_BASE}#1-02" in err
 
 
@@ -156,7 +165,7 @@ def test_main_surfaces_code_for_coded_exception(tmp_path, monkeypatch,
         rc = cli.main(["list"])
     err = capsys.readouterr().err
     assert rc == 1
-    assert "error 2-02: package not found" in err
+    assert "code 2-02: package not found" in err
     assert "ghost" in err
     assert f"{DOCS_BASE}#2-02" in err
 

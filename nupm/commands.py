@@ -5194,6 +5194,9 @@ def cmd_self_update(args: argparse.Namespace) -> int:
             print(f"nupm: {current} -> {newest} available")
             return 0
         print(f"nupm: already current ({current})")
+        from .errors import format_error
+
+        print(format_error("0-04"))
         return 0
     if bool(getattr(args, "dry_run", False)):
         avail, current, newest = check_self_update(

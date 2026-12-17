@@ -1,13 +1,16 @@
-# NUPM error codes
+# NUPM codes: errors and success notices
 
-Every failure NUPM reports carries a code of the form **`X-XX`** — the
-`XzXX` pattern: `X` is the category digit, `z` is the fixed `-`
-separator, and `XX` is the specific failure. The CLI prints the code, a
-one-line inspection of what is wrong, and a link straight to the entry
-below. JSON consumers get the same code in the `code` field.
+Every surfaced code has the form **`X-XX`** — the `XzXX` pattern: `X`
+is the category digit, `z` is the fixed `-` separator, and `XX` is the
+specific case. Categories `1`-`5` are failures; category `0` covers
+success/informational notices. The CLI prints the code, a one-line
+inspection, a **fix route** (the small canonical recovery that always
+works), and a link straight to the entry below. JSON consumers get the
+same code in the `code` field.
 
 | Category | Area |
 |----------|------|
+| `0` | success / informational (not a failure) |
 | `1` | nupm core (manifest, lockfile, config, cache, CLI) |
 | `2` | install (resolve, fetch, verify, handlers, winget) |
 | `3` | network (DNS, TLS, HTTP, registry endpoints) |
@@ -16,6 +19,11 @@ below. JSON consumers get the same code in the `code` field.
 
 Quick index:
 
+- [`0-01`](#0-01) — completed — nothing to do
+- [`0-02`](#0-02) — served from local cache
+- [`0-03`](#0-03) — completed with graceful skips
+- [`0-04`](#0-04) — already up to date
+- [`0-05`](#0-05) — dry-run plan only — no changes made
 - [`1-01`](#1-01) — manifest not found
 - [`1-02`](#1-02) — manifest validation failed
 - [`1-03`](#1-03) — lockfile missing
@@ -86,9 +94,51 @@ Quick index:
 - [`5-09`](#5-09) — resource limit exceeded
 - [`5-10`](#5-10) — disabled by policy
 
+## 0-01
+
+**completed — nothing to do** — the requested state already holds
+
+Fix route: nupm status
+
+[Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#0-01)
+
+## 0-02
+
+**served from local cache** — no network was used; artifacts came from the local cache
+
+Fix route: nupm i   (later, without --offline, to refresh)
+
+[Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#0-02)
+
+## 0-03
+
+**completed with graceful skips** — transient failures were skipped; re-run to retry skipped units
+
+Fix route: nupm i   (re-run retries the skipped units)
+
+[Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#0-03)
+
+## 0-04
+
+**already up to date** — everything matches the newest compatible versions
+
+Fix route: nupm outdated   (to see what lies beyond your constraints)
+
+[Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#0-04)
+
+## 0-05
+
+**dry-run plan only — no changes made** — this was a preview; re-run without --dry-run to apply
+
+Fix route: nupm i   (re-run without --dry-run to apply the plan)
+
+[Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#0-05)
+
 ## 1-01
 
-**manifest not found** — no novium.json in this directory; run `nupm init` first
+**manifest not found** — no novium.json in this directory
+
+Fix route: nupm init
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#1-01)
 
@@ -96,11 +146,15 @@ Quick index:
 
 **manifest validation failed** — novium.json does not satisfy the manifest schema
 
+Fix route: nupm manifest   (prints the offending field)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#1-02)
 
 ## 1-03
 
-**lockfile missing** — no novium.lock.json; run `nupm install` to create one
+**lockfile missing** — no novium.lock.json in this project
+
+Fix route: nupm install
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#1-03)
 
@@ -108,11 +162,15 @@ Quick index:
 
 **lockfile integrity failed** — content hash or package checksums no longer match the lockfile
 
+Fix route: nupm i --reinstall   (rebuilds everything from the lockfile)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#1-04)
 
 ## 1-05
 
 **lockfile drift** — novium.lock.json is out of date with novium.json
+
+Fix route: nupm install   (re-syncs and rewrites the lockfile)
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#1-05)
 
@@ -120,11 +178,15 @@ Quick index:
 
 **config invalid** — a nupm.conf file (or NOVIUM_CONFIG) failed to parse
 
+Fix route: nupm config list   (shows the active file and candidates)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#1-06)
 
 ## 1-07
 
 **unknown config key** — the configuration key is not part of the NUPM schema
+
+Fix route: nupm config list   (lists every valid key)
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#1-07)
 
@@ -132,11 +194,15 @@ Quick index:
 
 **usage error** — arguments do not match the command's expected usage
 
+Fix route: nupm help all
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#1-08)
 
 ## 1-09
 
-**unknown command** — the subcommand does not exist (check `nupm help all`)
+**unknown command** — the subcommand does not exist
+
+Fix route: nupm help all
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#1-09)
 
@@ -144,11 +210,15 @@ Quick index:
 
 **project store corrupt** — the .novium directory has missing/corrupt metadata
 
+Fix route: nupm clean   (then `nupm install` to rebuild)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#1-10)
 
 ## 1-11
 
 **cache metadata corrupt** — the global cache entry lacks a readable .novium-package.json
+
+Fix route: nupm cache clean   (then `nupm i --reinstall`)
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#1-11)
 
@@ -156,11 +226,15 @@ Quick index:
 
 **unsupported package kind** — the package kind is not one of the 8 manifest domains
 
+Fix route: nupm help all   (lists the valid kinds)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#1-12)
 
 ## 1-13
 
 **manifest version unsupported** — novium.json uses an edition this NUPM cannot read
+
+Fix route: nupm self-update
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#1-13)
 
@@ -168,11 +242,15 @@ Quick index:
 
 **environment broken** — the materialized .novium env is missing activation scripts
 
+Fix route: nupm fix --yes
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#1-14)
 
 ## 1-15
 
 **daemon unavailable** — the persistent fast-command server is not running or is stale
+
+Fix route: nupm daemon start
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#1-15)
 
@@ -180,11 +258,15 @@ Quick index:
 
 **workspace member missing** — a workspace member directory does not exist
 
+Fix route: nupm workspace status
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#1-16)
 
 ## 1-17
 
 **background job failure** — a queued background job ended in an error state
+
+Fix route: nupm job list
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#1-17)
 
@@ -192,11 +274,15 @@ Quick index:
 
 **resolution failed** — the dependency solver could not satisfy the requirements
 
+Fix route: nupm why-not <pkg>@<ver>   (shows the blocking constraint)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-01)
 
 ## 2-02
 
 **package not found** — no registry entry matches this package name
+
+Fix route: nupm search <name>   (finds the correct package id)
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-02)
 
@@ -204,11 +290,15 @@ Quick index:
 
 **version conflict** — requested versions conflict across dependencies
 
+Fix route: nupm why-not <pkg>@<ver>
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-03)
 
 ## 2-04
 
 **checksum mismatch** — downloaded artifact hash does not match the recorded SHA-256
+
+Fix route: nupm i --reinstall <pkg>   (re-downloads and re-verifies)
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-04)
 
@@ -216,11 +306,15 @@ Quick index:
 
 **offline cache miss** — --offline was set but the artifact is not in the local cache
 
+Fix route: nupm i   (re-run without --offline to fetch)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-05)
 
 ## 2-06
 
 **backend delegate failed** — the external package manager (pip/cargo/go/apt) reported an error
+
+Fix route: nupm i --via <backend> <pkg>   (re-run to see the backend error)
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-06)
 
@@ -228,11 +322,15 @@ Quick index:
 
 **handler failed** — the package-kind handler crashed during install/post-install
 
+Fix route: nupm i --reinstall <pkg>
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-07)
 
 ## 2-08
 
 **package metadata invalid** — the registry entry is missing required fields (url/sha256/kind)
+
+Fix route: nupm info <pkg>   (shows what the registry returned)
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-08)
 
@@ -240,11 +338,15 @@ Quick index:
 
 **registry signature untrusted** — the registry index is unsigned or fails signature verification
 
+Fix route: nupm trust list   (then pin the publisher with `nupm trust add`)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-09)
 
 ## 2-10
 
 **publisher key mismatch** — the index signature does not match the pinned publisher key
+
+Fix route: nupm trust list
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-10)
 
@@ -252,11 +354,15 @@ Quick index:
 
 **winget install failed** — the winget CLI returned a non-success exit code
 
+Fix route: nupm i --via winget <id>   (re-run to see the winget error)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-11)
 
 ## 2-12
 
 **external tool install failed** — installing directly from a vendor URL failed
+
+Fix route: nupm i --from-page <url> --list   (verify the artifact list)
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-12)
 
@@ -264,11 +370,15 @@ Quick index:
 
 **download page unreadable** — no downloadable artifacts were found on --from-page
 
+Fix route: nupm i --from-page <url> --list
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-13)
 
 ## 2-14
 
 **unsafe artifact path** — the archive contains absolute paths or .. traversal (ZipSlip)
+
+Fix route: nupm fetch <url>   (download manually to inspect the archive)
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-14)
 
@@ -276,11 +386,15 @@ Quick index:
 
 **post-install failed** — a post-install hook (env materialization, shims) failed
 
+Fix route: nupm fix --yes
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-15)
 
 ## 2-16
 
 **uninstall failed** — the package store/lockfile could not be updated
+
+Fix route: nupm uninstall <pkg>   (re-run; check file locks)
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-16)
 
@@ -288,17 +402,23 @@ Quick index:
 
 **runtime toolchain failed** — installing a Novium runtime toolchain failed
 
+Fix route: nupm runtime list   (check installed runtimes)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-17)
 
 ## 2-18
 
 **local source missing** — an editable/local-path dependency does not exist on disk
 
+Fix route: nupm manifest   (shows the offending path)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-18)
 
 ## 2-19
 
-**install interrupted** — a previous install left partial state; re-run to repair
+**install interrupted** — a previous install left partial state
+
+Fix route: nupm repair --yes
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-19)
 
@@ -306,11 +426,15 @@ Quick index:
 
 **insufficient space** — not enough free disk space for the download/extract
 
+Fix route: nupm cache gc
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-20)
 
 ## 3-01
 
 **network unreachable** — DNS resolution or the TCP connection to the host failed
+
+Fix route: nupm doctor
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#3-01)
 
@@ -318,11 +442,15 @@ Quick index:
 
 **TLS failure** — the TLS handshake or certificate chain failed verification
 
+Fix route: nupm i --insecure <pkg>   (escape hatch; fix the store after)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#3-02)
 
 ## 3-03
 
 **HTTP error** — the remote server answered with an HTTP error status
+
+Fix route: nupm i   (re-run; transient server errors clear themselves)
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#3-03)
 
@@ -330,11 +458,15 @@ Quick index:
 
 **timeout** — the remote did not respond within the configured timeout
 
+Fix route: nupm i   (re-run; downloads resume where they stopped)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#3-04)
 
 ## 3-05
 
 **registry unreachable** — the configured registry endpoint could not be reached
+
+Fix route: nupm doctor
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#3-05)
 
@@ -342,11 +474,15 @@ Quick index:
 
 **registry index malformed** — registry.json is not valid JSON or has an unexpected shape
 
+Fix route: nupm doctor
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#3-06)
 
 ## 3-07
 
 **signature material missing** — the signed index has no signature block to verify
+
+Fix route: nupm trust list
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#3-07)
 
@@ -354,11 +490,15 @@ Quick index:
 
 **proxy misconfigured** — the configured proxy refused or failed the request
 
+Fix route: nupm config list   (check proxy settings)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#3-08)
 
 ## 3-09
 
-**rate limited** — the remote answered 429; retry later
+**rate limited** — the remote answered 429; wait and retry
+
+Fix route: nupm i   (retry after a minute)
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#3-09)
 
@@ -366,11 +506,15 @@ Quick index:
 
 **transfer corrupted** — the byte stream ended early or failed mid-transfer
 
+Fix route: nupm fetch <url>   (resumable re-download)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#3-10)
 
 ## 4-01
 
 **build task failed** — the build command exited non-zero
+
+Fix route: nupm b   (re-run to see the full compiler/build output)
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#4-01)
 
@@ -378,11 +522,15 @@ Quick index:
 
 **test task failed** — the test command exited non-zero
 
+Fix route: nupm t   (re-run to see the failing suite)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#4-02)
 
 ## 4-03
 
 **lint task failed** — the lint command exited non-zero
+
+Fix route: nupm lint
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#4-03)
 
@@ -390,11 +538,15 @@ Quick index:
 
 **build tool missing** — the build tool (cmake/cargo/go/...) is not on PATH
 
+Fix route: nupm setup --yes
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#4-04)
 
 ## 4-05
 
-**no build task found** — no declared or auto-detected build/run/test task for this project
+**no build task found** — no declared or auto-detected build/run/test task
+
+Fix route: nupm quickstart   (shows what was detected)
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#4-05)
 
@@ -402,11 +554,15 @@ Quick index:
 
 **build system error** — the build system failed during configure/generate
 
+Fix route: nupm b   (re-run after fixing the build files)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#4-06)
 
 ## 4-07
 
 **compile/link failure** — the compiler or linker reported errors
+
+Fix route: nupm b
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#4-07)
 
@@ -414,11 +570,15 @@ Quick index:
 
 **test framework missing** — the declared test runner is not installed
 
+Fix route: nupm t   (prints the missing runner)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#4-08)
 
 ## 4-09
 
 **stress framework missing** — Novium Test framework/universal_stress was not found
+
+Fix route: nupm stress   (prints the expected location)
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#4-09)
 
@@ -426,11 +586,15 @@ Quick index:
 
 **artifact missing** — the expected build output was not produced
 
+Fix route: nupm b
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#4-10)
 
 ## 4-11
 
 **toolchain too old** — the toolchain version is below the required minimum
+
+Fix route: nupm setup --yes
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#4-11)
 
@@ -438,11 +602,15 @@ Quick index:
 
 **unknown build target/profile** — the --target/--profile does not match a known build configuration
 
+Fix route: nupm toolchain recommend
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#4-12)
 
 ## 5-01
 
-**permission denied** — the filesystem or OS refused the operation (elevation needed)
+**permission denied** — the filesystem or OS refused the operation
+
+Fix route: re-run the command elevated (sudo / Run as administrator)
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#5-01)
 
@@ -450,11 +618,15 @@ Quick index:
 
 **file locked** — another process holds a lock on the file
 
+Fix route: close the other program, then re-run the command
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#5-02)
 
 ## 5-03
 
 **disk full** — the filesystem reported no space left
+
+Fix route: nupm cache gc
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#5-03)
 
@@ -462,11 +634,15 @@ Quick index:
 
 **interrupted** — the operation was cancelled by the user (Ctrl-C)
 
+Fix route: re-run the command
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#5-04)
 
 ## 5-05
 
-**internal error** — an unexpected NUPM bug; please report it with this code
+**internal error** — an unexpected NUPM bug
+
+Fix route: re-run with --verbose and report at github.com/Invarisum/Novium-Universal-Package-Manager/issues
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#5-05)
 
@@ -474,11 +650,15 @@ Quick index:
 
 **platform unsupported** — this feature is not implemented on the current OS
 
+Fix route: nupm doctor   (or use WSL / a supported OS)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#5-06)
 
 ## 5-07
 
-**optional dependency missing** — an optional extra (e.g. 'cryptography') is not installed
+**optional dependency missing** — an optional extra is not installed
+
+Fix route: pip install 'novium-upm[signing]'
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#5-07)
 
@@ -486,17 +666,23 @@ Quick index:
 
 **invalid input** — a URL, path or package spec is malformed
 
+Fix route: nupm help all   (check the exact argument shape)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#5-08)
 
 ## 5-09
 
 **resource limit exceeded** — a size/length/time limit configured for safety was hit
 
+Fix route: nupm config list   (find and raise the relevant limit)
+
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#5-09)
 
 ## 5-10
 
 **disabled by policy** — config or trust policy disables this operation
+
+Fix route: nupm config list   (and `nupm trust list`)
 
 [Permalink](https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#5-10)
 

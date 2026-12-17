@@ -1568,6 +1568,9 @@ def _execute_install_inner(
                 print(f"  -> [{item['kind']}] {item['name']} @ {item['version']} "
                       f"({item['reason']})")
             print("Dry run: no changes made.")
+            from .errors import format_error
+
+            print(format_error("0-05"), file=sys.stderr)
         return 0
 
     # DX #1: fetch every cache-miss archive in parallel before installing.

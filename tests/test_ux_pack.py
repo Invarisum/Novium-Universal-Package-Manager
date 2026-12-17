@@ -57,7 +57,7 @@ def _project(tmp_path, deps=None, lock=True):
 def test_code_lookup_known(capsys):
     rc, out = _run(["code", "2-04"])
     assert rc == 0
-    assert "error 2-04: checksum mismatch" in out
+    assert "code 2-04: checksum mismatch" in out
     assert "inspection: downloaded artifact hash does not match" in out
     assert "docs/error_codes.md#2-04" in out
 
@@ -91,7 +91,7 @@ def test_code_unknown_is_coded_error(capsys):
     rc, out = _run(["code", "9-99"])
     assert rc == 1
     assert "unknown error code: 9-99" in out
-    assert "error 9-99" in out  # fallback block
+    assert "code 9-99" in out  # fallback block
 
 
 # ---------------------------------------------------------------- status -- #
@@ -281,7 +281,7 @@ def test_install_via_winget_requires_windows(monkeypatch, capsys):
     monkeypatch.setattr(sys, "platform", "linux")
     rc = commands.cmd_install(_install_args("Git.Git"))
     assert rc == 1
-    assert "error 5-06" in capsys.readouterr().err
+    assert "code 5-06" in capsys.readouterr().err
 
 
 def test_install_via_winget_needs_id(monkeypatch):
@@ -296,7 +296,7 @@ def test_install_via_winget_missing_cli(monkeypatch, capsys):
                            return_value=None):
         rc = commands.cmd_install(_install_args("Git.Git"))
     assert rc == 1
-    assert "error 2-11" in capsys.readouterr().err
+    assert "code 2-11" in capsys.readouterr().err
 
 
 def test_thru_alias_parses():
@@ -332,5 +332,5 @@ def test_mapped_exception_skips_bug_report(tmp_path, monkeypatch, capsys):
         rc = cli.main(["list"])
     err = capsys.readouterr().err
     assert rc == 1
-    assert "error 1-02" in err
+    assert "code 1-02" in err
     assert "looks like a NUPM bug" not in err
