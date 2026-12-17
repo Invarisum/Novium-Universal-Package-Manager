@@ -1032,5 +1032,6 @@ def test_handler_registry_dispatch():
     assert isinstance(get_handler("python"), PythonHandler)
     assert isinstance(get_handler("UNKNOWN-KIND"), LangHandler)
     assert set(registered_handlers()) == {
-        "lang", "cabi", "model", "dataset", "crate", "python", "skill", "hardware"
+        "lang", "cabi", "model", "dataset", "crate",
+        "python", "skill", "hardware", "winget"
     }

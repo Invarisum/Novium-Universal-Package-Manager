@@ -32,7 +32,7 @@ class SpamProtection:
         *,
         max_requests_per_window: int = 120,
         window_seconds: float = 60.0,
-        min_upload_interval_seconds: float = 5.0,
+        min_upload_interval_seconds: float = 0.0,
         max_uploads_per_window: int = 20,
         block_duration_seconds: float = 300.0,
     ) -> None:

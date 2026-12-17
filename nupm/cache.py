@@ -38,6 +38,7 @@ LOCAL_STORE_DIRS: dict[str, str] = {
     "python": "python",
     "skill": "skills",
     "hardware": "hardware",
+    "winget": "packages",
 }
 
 

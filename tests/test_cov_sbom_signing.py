@@ -866,7 +866,7 @@ class TestHandlerExtras(unittest.TestCase):
         kinds = set(registered_handlers())
         self.assertEqual(kinds,
                          {"lang", "cabi", "model", "dataset", "crate",
-                          "python", "skill", "hardware"})
+                          "python", "skill", "hardware", "winget"})
         self.assertEqual(get_handler("lang").kind, "lang")
         self.assertEqual(get_handler("CABI").kind, "cabi")
         self.assertEqual(get_handler("does-not-exist").kind, "lang")
