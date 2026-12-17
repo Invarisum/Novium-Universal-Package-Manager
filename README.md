@@ -119,6 +119,37 @@ family, flags, config, env vars) is in the **[full command reference](COMMANDS.m
 **Telemetry: none.** Nothing is ever collected or sent. **License:** Apache-2.0
 — see [LICENSE](LICENSE) / [NOTICE](NOTICE).
 
+## Why NUPM
+
+### For developers who care about engineering quality
+- **100% statement + branch coverage** — every statement and branch in `nupm/` is exercised by the test suite, measured via combined multi-platform CI (Linux, Windows, macOS).
+- **Deterministic lockfiles** — `novium.lock.json` is content-hashed and byte-reproducible; no timestamps, no drift.
+- **Typing and linting enforced** — `ruff` and `mypy` run in CI; Python is typed and linted.
+- **VERSIONINFO embedded** — Windows EXEs carry FileVersion, CompanyName, and product metadata; SmartScreen context is explicit.
+- **No telemetry** — nothing is collected or sent. Ever.
+
+### For developers who build with AI agents and headless tooling
+- **Registry is just JSON over HTTP** — `registry.json` on GitHub Pages. Any agent or script can fetch it with no auth, no API key, no SDK.
+- **CLI-first, no GUI** — `nupm i <package>` from a shell script; every operation is scriptable and scriptable-friendly.
+- **Headless by design** — no GUI dependencies; ideal for containers, runners, and CI.
+- **Dev tools ready out of the box** — Playwright, Puppeteer, Chromium, Node, Python, Rust, Go — one command to install anything an AI agent needs to browse, scrape, or build.
+- **One command per OS** — `curl | bash` or `iwr | iex`; fresh PC to working environment in one line.
+
+### For teams that care about cross-platform parity
+- **Tested on Windows 11 x86_64, Windows ARM64, Windows Server 2022, Ubuntu 22.04, Ubuntu latest, Fedora 44 ARM64 (QEMU), Arch Linux ARM (QEMU)** — full suite on every target.
+- **macOS coverage** — included in the combined 100% coverage measurement via `macos-latest` CI.
+- **Same suite everywhere** — the same pytest suite runs on every platform; no "it works on my machine" gaps.
+
+## Official registry (static, static-hosted)
+
+**`https://invarisum.github.io/Novium-Universal-Package-Manager/registry.json`**
+
+A static GitHub Pages registry — no account required to read, no API key, no hosted account to moderate. Any agent or script can `curl` it and install. This is the registry `nupm --registry https://invarisum.github.io/Novium-Universal-Package-Manager/registry.json` points to by default for `search` and `install`.
+
+Registered packages include browsers (Chrome, Firefox, Safari, Opera, Vivaldi), runtimes (Python 3.10–3.13, Node.js, Java 8/17/21, Go, Rust), dev tools (Git, VS Code, JetBrains tools, Postman, Docker Desktop), media (Spotify, VLC, Blender), security (Wireshark, Nmap, Bitwarden), and system tools (PowerToys, Windows Terminal, PuTTY, FileZilla, WinSCP).
+
+See `nupm --registry https://invarisum.github.io/Novium-Universal-Package-Manager/registry.json search` for the full list.
+
 ## Hack on it
 
 ```bash
