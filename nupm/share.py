@@ -198,9 +198,25 @@ class _ShareHandler(BaseHTTPRequestHandler):
         allowed, reason = config.spam_protection.check_request(
             self._client_key(), is_upload=is_upload)
         if not allowed:
+            self._drain_request_body()
             self._send_json(429, {"error": "rate limited", "reason": reason})
             return True
         return False
+
+    def _drain_request_body(self) -> None:
+        """Consume an unread POST body so the error response is not RST.
+
+        Rejecting a request without reading its ``Content-Length`` bytes makes
+        the client's in-flight body collide with the connection close — on
+        Windows that surfaces as ``ConnectionAbortedError`` (WinError 10053)
+        instead of the intended HTTP error. The 401 path drains for the same
+        reason.
+        """
+        if self.command != "POST":
+            return
+        raw_length_default = self.headers.get("Content-Length", "0")
+        with contextlib.suppress(ValueError):
+            self._drain_body(int(raw_length_default))
 
     def _csrf_valid(self) -> bool:
         """Validate CSRF token for state-changing requests."""
@@ -208,6 +224,7 @@ class _ShareHandler(BaseHTTPRequestHandler):
         allowed, reason = validate_csrf(
             self.headers, self.command, config.csrf_token)
         if not allowed:
+            self._drain_request_body()
             self._send_json(403, {"error": "csrf validation failed", "reason": reason})
             return False
         return True

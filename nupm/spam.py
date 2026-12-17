@@ -64,11 +64,17 @@ class SpamProtection:
         with self._lock:
             # Check if client is currently blocked.
             blocked_until = self._blocked.get(client_key, 0.0)
-            if now < blocked_until:
-                remaining = int(blocked_until - now)
-                return False, (
-                    f"temporarily blocked due to abuse; retry after {remaining}s"
-                )
+            if client_key in self._blocked:
+                if now < blocked_until:
+                    remaining = int(blocked_until - now)
+                    return False, (
+                        f"temporarily blocked due to abuse; retry after {remaining}s"
+                    )
+                # Block has expired — clear the block and request history so the
+                # client gets a fresh start.
+                del self._blocked[client_key]
+                if client_key in self._request_times:
+                    self._request_times[client_key].clear()
 
             # Prune old request timestamps.
             window_start = now - self.window_seconds
