@@ -118,13 +118,19 @@ nupm i --from-page https://example.com/downloads --pick 2
 | `nupm why <pkg>` | Explain why a package is in the dependency graph (`--json`) |
 | `nupm why-not <spec>` | Explain whether a version is installable here |
 | `nupm outdated` | Show newer versions (`--digest`, `--json`) |
-| `nupm search [query]` | Search registries (`--kind`, `--json`, `--via`) |
+| `nupm search [query]` | Search the hosted registry — omit the query to list **every** package (`--kind`, `--json`, `--via`) |
 | `nupm info <pkg>` | Show package details |
 | `nupm fetch` / `download` | Resumable, checksum-verified downloads (`--from`, `--json`, `--background`) |
 | `nupm export-c-deps` | Generate `.novium-cdeps.json` for the C/C++ compiler |
 
 Common install flags: `--no-source`, `--jobs N`, `--registry`, `--frozen`,
 `--offline`, `--pin`, `--platform`, `--estimate`, `--background`.
+
+**Default registry:** with no `--registry`/`$NOVIUM_REGISTRY`, search and
+install use the hosted static registry
+(`https://invarisum.github.io/Novium-Universal-Package-Manager/registry.json`),
+so `nupm i blender` and `nupm search` work out of the box. Publisher-style
+ids match by basename too (`blender` → `BlenderFoundation.Blender`).
 
 ---
 

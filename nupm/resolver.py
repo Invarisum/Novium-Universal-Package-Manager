@@ -106,6 +106,17 @@ class DependencyResolver:
                             or "kind" in sample or "dependencies" in sample
                         ):
                             return hit
+                # Friendly-name fallback: registry ids are Publisher.Package
+                # (e.g. BlenderFoundation.Blender), so a bare `nupm install
+                # blender` matches on the basename, case-insensitively.
+                wanted = name.lower()
+                candidates = [key for key in available_packages
+                              if key.lower().endswith("." + wanted)
+                              or key.split(":", 1)[-1].lower() == wanted]
+                if len(candidates) == 1:
+                    hit = available_packages[candidates[0]]
+                    if isinstance(hit, dict) and hit:
+                        return hit
             if self.package_provider:
                 try:
                     got = self.package_provider(name, kind)

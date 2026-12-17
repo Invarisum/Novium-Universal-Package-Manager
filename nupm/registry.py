@@ -93,6 +93,15 @@ def _http_get_bytes(url: str, timeout: float, max_bytes: int,
         raise RegistryError(str(exc)) from exc
 
 
+#: Hosted static registry used when the caller does not configure one.
+#: Published via GitHub Pages; `nupm search` / `nupm install` consult it by
+#: default so a fresh install finds real packages with zero configuration.
+DEFAULT_REGISTRY_URL = (
+    "https://invarisum.github.io/Novium-Universal-Package-Manager/"
+    "registry.json"
+)
+
+
 class PackageRegistry:
     """Manages connections to local and remote package registries."""
 
@@ -100,7 +109,12 @@ class PackageRegistry:
                  trust_store: TrustStore | None = None,
                  require_signature: bool = False,
                  headers: dict[str, str] | None = None):
-        self.url = registry_url or os.environ.get("NOVIUM_REGISTRY", "")
+        # Resolution order: explicit URL/path -> $NOVIUM_REGISTRY -> the
+        # hosted default. (An empty string counts as "not configured"; pass a
+        # local directory explicitly to hit a local registry.)
+        self.url = (registry_url
+                    or os.environ.get("NOVIUM_REGISTRY", "")
+                    or DEFAULT_REGISTRY_URL)
         self.trust_store = trust_store
         self.require_signature = require_signature
         self._cached_index: dict[str, Any] | None = None
@@ -132,8 +146,8 @@ class PackageRegistry:
         if self._cached_index:
             return self._cached_index
 
-        if not self.url:
-            return {"packages": {}}
+        # (self.url is never empty: __init__ falls back to the hosted
+        # default when nothing is configured.)
 
         # A Windows drive-letter path ("D:\a\...") is not a URL scheme: urlparse
         # would read "D:" as the scheme and strip the drive letter from the path
