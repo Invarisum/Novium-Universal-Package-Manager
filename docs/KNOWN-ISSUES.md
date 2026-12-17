@@ -6,6 +6,35 @@ macOS CI-tested (see below) but exercised less than Windows 11.** macOS
 evidence: run `49489499025` green on all of 3.10–3.13 (unit + e2e + lint +
 mypy + coverage + lock + harden), 2026-12-15, via PR #8.
 
+## Fixed in the friction-point pass (2026-12-17)
+
+- **Native package managers:** every release now ships `brew install --formula
+  ./nupm.rb` (formula generated with the real release-tarball URL + SHA-256),
+  a Chocolatey `nupm.<version>.nupkg` (built by
+  `scripts/build_chocolatey_package.py` in the release workflow; installs the
+  released `nupm-setup.exe` silently, uninstall runs its own `--uninstall`),
+  plus the existing Debian `.deb`, RPM spec and Arch `PKGBUILD`. Exact
+  commands per channel: [INSTALL.md](INSTALL.md).
+- **No PATH restart:** `nupm-setup.exe` and `install.ps1` copy launchers into
+  already-on-PATH directories and only ask the user to reopen a terminal when
+  `nupm` is genuinely not resolvable yet (the summary says "ready to run
+  right now" otherwise).
+- **`nupm uninstall <pkg>`:** documented in the README everyday-commands
+  table; supports `--dry-run` (preview without touching store/lockfile) and
+  `--json` (`{ok, action, package, kind, version, removed}`).
+- **`--dry-run` on every command:** the parser guarantees every subcommand
+  accepts it (root-level `nupm --dry-run <cmd>` works too, including on
+  Python 3.13 where subparser defaults changed); all mutating commands print
+  a `[dry-run] would …` plan and change nothing.
+- **Machine-readable agent output:** `nupm search --json`,
+  `nupm install --dry-run --json` (plan JSON), `nupm list --json` and
+  `nupm uninstall --json` verified end-to-end on the real CLI.
+- **Verification material for the unsigned EXE:** `SHA256SUMS` now covers
+  `nupm-setup.exe` (it previously omitted exactly the file users are told to
+  verify), `install.sh`, unix and Chocolatey artifacts; the winget
+  submission's `InstallerSha256` was verified byte-for-byte against the
+  released `v1.4-b3` `nupm-setup.exe`.
+
 ## Fixed in the known-issues pass
 
 - **`nupm r` inside this repository** no longer fails with
@@ -98,7 +127,10 @@ mypy + coverage + lock + harden), 2026-12-15, via PR #8.
   source-first one-liner installer remains the hero path
   (see [WINDOWS.md](WINDOWS.md)). Remaining step is purely account-side:
   create a Trusted Signing account / buy a certificate and set the
-  secrets; no code change needed.
+  secrets; no code change needed. Until then, users can verify
+  `nupm-setup.exe` against `SHA256SUMS` (which now includes it) or install
+  via the winget manifest, whose `InstallerSha256` matches the released
+  EXE exactly (verified 2026-12-17).
 - **GitHub `/latest` endpoint:** GitHub only creates it after the first
   stable (non-prerelease) release. **Decision (2026-12-15): stay on the
   prerelease train** — v1.4-b3 is a prerelease by design, so `/latest`
