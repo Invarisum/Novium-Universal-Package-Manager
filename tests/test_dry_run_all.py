@@ -393,7 +393,11 @@ def test_fetch_dry_run(tmp_path):
 # --------------------------------------------------------------------- #
 
 
-def test_serve_and_daemon_start_dry_run():
+def test_serve_and_daemon_start_dry_run(tmp_path, monkeypatch):
+    # Isolate daemon state so a daemon left running by an earlier test (or the
+    # host) cannot make `status` report "already running" on CI runners.
+    monkeypatch.setenv("NOVIUM_DAEMON_FILE", str(tmp_path / "daemon.txt"))
+    monkeypatch.setenv("NOVIUM_NO_AUTODAEMON", "1")
     rc, out = _run(["serve", "--dry-run"])
     assert rc == 0
     assert "would serve" in out
