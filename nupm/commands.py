@@ -130,6 +130,11 @@ def cmd_devtools(args: argparse.Namespace) -> int:
     items = components.components_for_devtools(offline=offline)
     if not items:
         return 1
+    if bool(getattr(args, "dry_run", False)):
+        print("[dry-run] would install dev-tools components:")
+        for item in items:
+            print(f"  - {getattr(item, 'name', item)}")
+        return 0
     print("info: profile set to default")
     print("info: default host triple is " + components._rust_target())
     print("info: verifying registry and filling internal mirrors")
@@ -152,6 +157,11 @@ def cmd_init(args: argparse.Namespace) -> int:
 
     name = args.name or dest.name.lower().replace(" ", "-")
     kind = args.kind or "lang"
+
+    if bool(getattr(args, "dry_run", False)):
+        print(f"[dry-run] would create {manifest_file} "
+              f"(name={name}, kind={kind}, edition={args.edition or '2024'})")
+        return 0
 
     m = NoviumManifest(
         name=name,
@@ -214,6 +224,9 @@ def cmd_job(args: argparse.Namespace) -> int:
         if not job_id:
             print("nupm job cancel: job id required", file=sys.stderr)
             return 2
+        if bool(getattr(args, "dry_run", False)):
+            print(f"[dry-run] would cancel job {job_id}")
+            return 0
         if cancel_job(job_id):
             print(f"Job {job_id} cancelled.")
             return 0
@@ -404,16 +417,32 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     dependency graph. It simply removes the installed package tree from
     .novium/packages/ and removes the entry from novium.lock.json.
     """
+    import json as _json
+
     from .lockfile import Lockfile
 
     p_dir = Path.cwd()
-    lock = Lockfile.load(p_dir)
-    if lock is None or not lock.packages:
-        print("No lockfile found. Run `nupm install` first.", file=sys.stderr)
-        return 1
-
     name = args.package
     kind = getattr(args, "kind", "lang")
+    json_out = bool(getattr(args, "json", False))
+    dry_run = bool(getattr(args, "dry_run", False))
+
+    def _fail(message: str, hint: str = "") -> int:
+        if json_out:
+            payload = {"ok": False, "action": "uninstall", "package": name,
+                       "kind": kind, "error": message}
+            if hint:
+                payload["hint"] = hint
+            print(_json.dumps(payload, sort_keys=True))
+        else:
+            print(message, file=sys.stderr)
+            if hint:
+                print(hint, file=sys.stderr)
+        return 1
+
+    lock = Lockfile.load(p_dir)
+    if lock is None or not lock.packages:
+        return _fail("No lockfile found. Run `nupm install` first.")
 
     # Find the locked entry (keyed by kind:name)
     key = f"{kind}:{name}"
@@ -424,18 +453,39 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
                 key = k
                 break
         else:
-            print(f"Package '{name}' (kind={kind}) not found in lockfile.",
-                  file=sys.stderr)
-            print(trollify("It's probably just hiding from you."), file=sys.stderr)
-            return 1
+            return _fail(
+                f"Package '{name}' (kind={kind}) not found in lockfile.",
+                trollify("It's probably just hiding from you."),
+            )
 
     entry = lock.packages[key]
     cache = PackageCache()
 
-    # Remove from project store
-    store_dir = cache.package_path(name, entry.version, entry.kind)
+    # Locate the project-store copy (never touched during --dry-run).
+    store_dir = cache.package_path(entry.name, entry.version, entry.kind)
+    store_exists = store_dir.is_dir()
+
+    if dry_run:
+        if json_out:
+            print(_json.dumps({
+                "ok": True, "action": "uninstall", "dry_run": True,
+                "package": entry.name, "kind": entry.kind,
+                "version": str(entry.version), "removed": False,
+                "would_remove": store_exists, "store": str(store_dir),
+            }, sort_keys=True))
+        else:
+            print(f"[dry-run] would uninstall [{entry.kind}] "
+                  f"{entry.name}@{entry.version}.")
+            if store_exists:
+                print(f"  store:    {store_dir} (would be removed)")
+            else:
+                print(f"  store:    {store_dir} (already absent)")
+            print(f"  lockfile: remove {key} from {p_dir / 'novium.lock.json'}")
+            print("Dry run: no changes made.")
+        return 0
+
     removed = False
-    if store_dir.is_dir():
+    if store_exists:
         import shutil as _shutil
         _shutil.rmtree(store_dir, ignore_errors=True)
         removed = True
@@ -444,11 +494,17 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     del lock.packages[key]
     lock.save(p_dir)
 
-    if removed:
-        print(f"Uninstalled [{entry.kind}] {name}@{entry.version}.")
+    if json_out:
+        print(_json.dumps({
+            "ok": True, "action": "uninstall", "package": entry.name,
+            "kind": entry.kind, "version": str(entry.version),
+            "removed": removed,
+        }, sort_keys=True))
+    elif removed:
+        print(f"Uninstalled [{entry.kind}] {entry.name}@{entry.version}.")
     else:
-        print(f"Package [{entry.kind}] {name}@{entry.version} was not installed; "
-              f"removed from lockfile.")
+        print(f"Package [{entry.kind}] {entry.name}@{entry.version} was not "
+              f"installed; removed from lockfile.")
     return 0
 
 
@@ -463,6 +519,11 @@ def cmd_reinstall(args: argparse.Namespace) -> int:
     if lock is None or not lock.packages:
         print("No lockfile found. Run `nupm install` first.", file=sys.stderr)
         return 1
+
+    if bool(getattr(args, "dry_run", False)):
+        print(f"[dry-run] would evict and reinstall {len(lock.packages)} "
+              f"locked package(s) from {p_dir}")
+        return 0
 
     print(f"nupm reinstall: evicting {len(lock.packages)} cached package(s)...")
     cache = PackageCache()
@@ -552,6 +613,11 @@ def cmd_repair(args: argparse.Namespace) -> int:
 
     if check_only:
         return 1 if broken else 0
+
+    if bool(getattr(args, "dry_run", False)):
+        preview = ", ".join(broken) if broken else "(nothing broken)"
+        print(f"[dry-run] would repair {len(broken)} package(s): {preview}")
+        return 0
 
     if broken and not auto:
         if not sys.stdin.isatty():
@@ -652,6 +718,9 @@ def cmd_profile(args: argparse.Namespace) -> int:
             print(f"nupm profile remove: cannot remove built-in profile '{name}'.",
                   file=sys.stderr)
             return 1
+        if bool(getattr(args, "dry_run", False)):
+            print(f"[dry-run] would remove custom profile '{name}'")
+            return 0
         removed = False
         # Remove from project novium.json.
         try:
@@ -751,6 +820,10 @@ def cmd_bundle(args: argparse.Namespace) -> int:
                 datetime.timezone.utc).isoformat()
         except Exception:
             pass
+        if bool(getattr(args, "dry_run", False)):
+            print(f"[dry-run] would create bundle '{name}' with "
+                  f"{len(specs)} package(s)")
+            return 0
         _save_bundle(p_dir, name, data)
         print(f"nupm bundle: created '{name}' with {len(specs)} package(s):")
         for s in specs:
@@ -820,6 +893,9 @@ def cmd_bundle(args: argparse.Namespace) -> int:
             print(f"nupm bundle remove: bundle '{name}' not found.",
                   file=sys.stderr)
             return 1
+        if bool(getattr(args, "dry_run", False)):
+            print(f"[dry-run] would remove bundle '{name}' ({path})")
+            return 0
         if not getattr(args, "yes", False):
             if not sys.stdin.isatty():
                 print("nupm bundle remove: non-interactive; pass --yes.",
@@ -898,6 +974,10 @@ def cmd_fix(args: argparse.Namespace) -> int:
     for f in fixes:
         print(f"  - {f}")
 
+    if bool(getattr(args, "dry_run", False)):
+        print("[dry-run] no fixes applied.")
+        return 0
+
     if not auto:
         if not sys.stdin.isatty():
             print("nupm fix: non-interactive; pass --yes to apply fixes.",
@@ -958,6 +1038,11 @@ def cmd_rollback(args: argparse.Namespace) -> int:
               file=sys.stderr)
         print("Run `nupm install` once to create a snapshot.", file=sys.stderr)
         return 1
+
+    if bool(getattr(args, "dry_run", False)):
+        print(f"[dry-run] would restore {snapshot.name} (and manifest snapshot "
+              f"if present) in {p_dir}")
+        return 0
 
     if not auto:
         if not sys.stdin.isatty():
@@ -1670,6 +1755,10 @@ def cmd_list(args: argparse.Namespace) -> int:
 def cmd_pack(args: argparse.Namespace) -> int:
     p_dir = Path(args.path or ".").resolve()
     out_dir = Path(args.out).resolve() if args.out else None
+    if bool(getattr(args, "dry_run", False)):
+        target = out_dir if out_dir is not None else p_dir / "dist"
+        print(f"[dry-run] would pack {p_dir} into {target}")
+        return 0
     archive, meta = PackageRegistry.pack(p_dir, out_dir)
     print(f"Successfully packaged: {archive}")
     print(f"Checksum (sha256): {meta['sha256']}")
@@ -1692,6 +1781,11 @@ def cmd_publish(args: argparse.Namespace) -> int:
             return 2
         sign_key = Path(key_arg).read_text(encoding="utf-8").strip()
     remote_url = getattr(args, "url", "") or ""
+    if bool(getattr(args, "dry_run", False)):
+        target = remote_url or str(reg_path)
+        signed = " (signed)" if sign_key else ""
+        print(f"[dry-run] would publish {p_dir} to {target}{signed}")
+        return 0
     if remote_url:
         token = getattr(args, "token", "") or os.environ.get(
             "NOVIUM_REGISTRY_TOKEN", "")
@@ -1901,6 +1995,9 @@ def cmd_config(args: argparse.Namespace) -> int:
             print(f"nupm config set: unknown key '{key}'. "
                   f"Known keys: {', '.join(sorted(DEFAULTS))}", file=sys.stderr)
             return 2
+        if bool(getattr(args, "dry_run", False)):
+            print(f"[dry-run] would set {key} = {value!r}")
+            return 0
         # Determine target config file: project-local ./nupm.conf, else
         # XDG ~/.config/nupm/nupm.conf, else legacy ~/.novium/nupm.conf.
         target = Path.cwd() / "nupm.conf"
@@ -2664,6 +2761,9 @@ def cmd_stress(args: argparse.Namespace) -> int:
     # Find the framework dir: workspace root wins, else sibling lookup.
     ws = WorkspaceManager(p_dir)
     tf_dir = ws.root / "Novium Test framework"
+    if bool(getattr(args, "dry_run", False)):
+        print(f"[dry-run] would run the universal stress framework in {tf_dir}")
+        return 0
     if not (tf_dir / "universal_stress").is_dir():
         print("stress framework not found (Novium Test framework/universal_stress missing)",
               file=sys.stderr)
@@ -2734,6 +2834,9 @@ def _newest_report(workspace_root: Path) -> str:
 
 def cmd_workspace(args: argparse.Namespace) -> int:
     ws = WorkspaceManager(args.path)
+    if getattr(args, "dry_run", False) and args.action in ("sync", "install", "build"):
+        print(f"[dry-run] would {args.action} workspace members in {ws.root}")
+        return 0
     if args.action == "link":
         linked: list[str] = []
         for member in sorted(ws.members.values(), key=lambda m: m.key):
@@ -2840,6 +2943,9 @@ def cmd_workspace(args: argparse.Namespace) -> int:
 
 def cmd_serve(args: argparse.Namespace) -> int:
     reg_dir = Path(args.dir or Path.home() / ".novium" / "local-registry").resolve()
+    if bool(getattr(args, "dry_run", False)):
+        print(f"[dry-run] would serve {reg_dir} on http://{args.host}:{args.port}")
+        return 0
     mapping = None
     if getattr(args, "upnp", False):
         from .share import upnp_map_port, upnp_remove_mapping
@@ -2948,6 +3054,23 @@ def cmd_fetch(args: argparse.Namespace) -> int:
         return 0
 
     out_arg = args.out or ""
+
+    def _dest_preview(url: str) -> Path:
+        entry = per_url.get(url, {})
+        if entry.get("dest"):
+            target = Path(entry["dest"])
+            if not target.is_absolute() and out_arg:
+                target = Path(out_arg) / target
+            return target
+        if len(urls) == 1 and out_arg and not _fetch_is_dir_target(out_arg):
+            return Path(out_arg)
+        directory = Path(out_arg) if out_arg else Path.cwd()
+        return directory / downloader.guess_filename(url)
+
+    if bool(getattr(args, "dry_run", False)):
+        for url in urls:
+            print(f"[dry-run] would download {url} -> {_dest_preview(url)}")
+        return 0
 
     def _dest(url: str) -> Path:
         entry = per_url.get(url, {})
@@ -3124,6 +3247,10 @@ def cmd_export_cdeps(args: argparse.Namespace) -> int:
                 dependencies=entry.dependencies,
                 options=entry.options,
             ))
+    if bool(getattr(args, "dry_run", False)):
+        print(f"[dry-run] would generate {p_dir / '.novium-cdeps.json'} "
+              f"from {len(nodes)} locked package(s)")
+        return 0
     handler = get_handler("cabi")
     handler.post_install(p_dir, nodes)
     print(f"Generated {p_dir / '.novium-cdeps.json'}")
@@ -3435,6 +3562,9 @@ def cmd_git(args: argparse.Namespace) -> int:
         if "# Novium Universal Package Manager" in existing:
             print("nupm git ignore: .gitignore already contains Novium entries.")
             return 0
+        if bool(getattr(args, "dry_run", False)):
+            print(f"[dry-run] would add Novium entries to {gitignore}")
+            return 0
         with gitignore.open("a", encoding="utf-8") as fh:
             if existing and not existing.endswith("\n"):
                 fh.write("\n")
@@ -3471,6 +3601,9 @@ def cmd_git(args: argparse.Namespace) -> int:
         return 0
 
     if action == "init":
+        if bool(getattr(args, "dry_run", False)):
+            print(f"[dry-run] would init git in {p_dir} and add Novium entries")
+            return 0
         result = _subprocess.run(
             ["git", "rev-parse", "--is-inside-work-tree"],
             capture_output=True, text=True, cwd=p_dir)
@@ -3522,6 +3655,10 @@ def cmd_runtime(args: argparse.Namespace) -> int:
     )
 
     action = args.action
+    if action in ("install", "use", "remove") and bool(getattr(args, "dry_run", False)):
+        print(f"[dry-run] would {action} runtime "
+              f"{getattr(args, 'name', '')}@{getattr(args, 'version', '')}")
+        return 0
     if action == "install":
         name = args.name
         version = args.version
@@ -3615,6 +3752,11 @@ def cmd_x(args: argparse.Namespace) -> int:
 
     spec_str = args.package
     extra = list(args.extra or [])
+
+    if bool(getattr(args, "dry_run", False)):
+        suffix = f" (args: {' '.join(extra)})" if extra else ""
+        print(f"[dry-run] would fetch and run {spec_str}{suffix}")
+        return 0
 
     cache = PackageCache()
 
@@ -3900,6 +4042,9 @@ def cmd_plugin(args: argparse.Namespace) -> int:
         if target not in plugins:
             print(f"nupm plugin: unknown plugin '{target}'", file=sys.stderr)
             return 2
+        if bool(getattr(args, "dry_run", False)):
+            print(f"[dry-run] would {action} plugin {target}")
+            return 0
         if action == "enable":
             enable_plugin(target)
             print(f"nupm: enabled plugin {target}")
@@ -3944,6 +4089,10 @@ def cmd_new(args: argparse.Namespace) -> int:
             print(f"{name:12} {describe_template(name)}")
         return 0
     parent = Path(getattr(args, "path", ".")).resolve()
+    if bool(getattr(args, "dry_run", False)):
+        print(f"[dry-run] would scaffold '{args.name}' from template "
+              f"'{template}' in {parent / args.name}")
+        return 0
     try:
         written = create_project(template, args.name, parent / args.name,
                                  force=bool(getattr(args, "force", False)))
@@ -3987,6 +4136,10 @@ def cmd_task(args: argparse.Namespace) -> int:
     if action in ("allow", "deny") and not command:
         print(f"nupm task {action}: a command is required", file=sys.stderr)
         return 2
+    if action in ("allow", "deny", "clear") and bool(getattr(args, "dry_run", False)):
+        print(f"[dry-run] would {action} task trust for "
+              f"{command or '(all)'} in {project}")
+        return 0
     if action == "allow":
         allow_command(project, command)
         print("nupm: task allowed and remembered")
@@ -4031,6 +4184,9 @@ def cmd_share(args: argparse.Namespace) -> int:
         if not root.is_dir():
             print(f"nupm share: directory not found: {root}", file=sys.stderr)
             return 2
+        if bool(getattr(args, "dry_run", False)):
+            print(f"[dry-run] would serve {root} on http://{args.host}:{args.port}")
+            return 0
         print(f"nupm share: serving {root} on "
               f"http://{args.host}:{args.port} "
               f"(uploads: {'on' if args.allow_upload else 'off'})")
@@ -4045,6 +4201,17 @@ def cmd_share(args: argparse.Namespace) -> int:
     if not args.peer:
         print(f"nupm share {action}: a peer host[:port] is required", file=sys.stderr)
         return 2
+
+    if bool(getattr(args, "dry_run", False)):
+        if action == "pull":
+            directory = Path(args.out or ".").resolve()
+            print(f"[dry-run] would pull {args.name or '<file>'} from "
+                  f"{args.peer} into {directory}")
+        elif action == "push":
+            print(f"[dry-run] would push {args.name or '<file>'} to {args.peer}")
+        else:
+            print(f"[dry-run] would list files on {args.peer}")
+        return 0
 
     if action == "list":
         files = share.list_files(args.peer, token=token)
@@ -4140,6 +4307,9 @@ def cmd_shell(args: argparse.Namespace) -> int:
         return 0
 
     target = Path(args.profile) if args.profile else default_profile(shell)
+    if bool(getattr(args, "dry_run", False)):
+        print(f"[dry-run] would install {shell} init into {target}")
+        return 0
     path = install(snippet, target)
     print(f"nupm: installed {shell} init in {path}")
     print(f"nupm: restart the shell (or dot-source {path}) to apply it")
@@ -4328,6 +4498,9 @@ def cmd_daemon(args: argparse.Namespace) -> int:
         info = daemon.status()
         if info["running"]:
             print(theme.status("ok", "nupm daemon", "already running"))
+            return 0
+        if bool(getattr(args, "dry_run", False)):
+            print("[dry-run] would start the nupm daemon in the background")
             return 0
         daemon.spawn_detached(daemon.spawn_argv())
         # Poll briefly so `daemon start` only reports success once the
@@ -4575,7 +4748,7 @@ def cmd_software(args: argparse.Namespace) -> int:
     data: dict[str, Any]
 
     if action == "scan":
-        ledger = scan(project)
+        ledger = scan(project, save=not bool(getattr(args, "dry_run", False)))
         data = {
             "global_ledger": str(global_ledger_path()),
             "project_ledger": str(project_ledger_path(project)),
@@ -4693,6 +4866,9 @@ def cmd_toolchain(args: argparse.Namespace) -> int:
         return exec_tool(tool, rest, project)
 
     if action == "shims":
+        if bool(getattr(args, "dry_run", False)):
+            print(f"[dry-run] would create tool shims in {shim_dir(project)}")
+            return 0
         written = materialize_shims(project)
         print(f"nupm: created {len(written)} tool shim(s) in {shim_dir(project)}")
         return 0
@@ -4843,6 +5019,12 @@ def cmd_self_update(args: argparse.Namespace) -> int:
             return 0
         print(f"nupm: already current ({current})")
         return 0
+    if bool(getattr(args, "dry_run", False)):
+        avail, current, newest = check_self_update(
+            getattr(args, "registry", "") or "")
+        print(f"[dry-run] would update nupm {current} -> {newest}"
+              if avail else f"[dry-run] already current ({current})")
+        return 0
     return do_self_update(getattr(args, "registry", "") or "")
 
 
@@ -4920,6 +5102,10 @@ def _cmd_lock_create(args: argparse.Namespace, p_dir: Path) -> int:
         return 1
 
     requirements = dict(manifest.dependencies)
+    if bool(getattr(args, "dry_run", False)):
+        print(f"[dry-run] would resolve {len(requirements)} requirement(s) "
+              f"from {registry_url} into {p_dir / 'novium.lock.json'}")
+        return 0
     if not requirements:
         # Write an empty lockfile
         from .lockfile import Lockfile
@@ -5055,6 +5241,9 @@ def cmd_sbom(args: argparse.Namespace) -> int:
 
     text = json.dumps(document, indent=2, sort_keys=True) + "\n"
     out = (getattr(args, "out", "") or "").strip()
+    if out and bool(getattr(args, "dry_run", False)):
+        print(f"[dry-run] would write {fmt} SBOM ({scope}) to {Path(out)}")
+        return 0
     if out:
         out_path = Path(out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -5393,6 +5582,9 @@ def cmd_env(args: argparse.Namespace) -> int:
         if not extra:
             print("usage: nupm env run -- <command> [args...]", file=sys.stderr)
             return 2
+        if bool(getattr(args, "dry_run", False)):
+            print(f"[dry-run] would run: {' '.join(extra)}  (.novium/env)")
+            return 0
         loaded = mgr.load_descriptor()
         if loaded is None:
             created, _ = mgr.create(venv=False, dry_run=True)
@@ -5420,6 +5612,10 @@ def cmd_keygen(args: argparse.Namespace) -> int:
     """Generate an Ed25519 signing keypair for publishing signed registries."""
     from .signing import crypto_available, generate_keypair
 
+    if bool(getattr(args, "dry_run", False)):
+        out = Path(args.out or ".").resolve()
+        print(f"[dry-run] would generate signing keypair in {out}")
+        return 0
     if not crypto_available():
         print("nupm: signing requires 'cryptography' "
               "(pip install 'novium-upm[signing]')", file=sys.stderr)
@@ -5452,6 +5648,10 @@ def cmd_sign_index(args: argparse.Namespace) -> int:
     if not key_file.is_file():
         print(f"nupm: signing key not found: {key_file}", file=sys.stderr)
         return 1
+    if bool(getattr(args, "dry_run", False)):
+        print(f"[dry-run] would sign {index_file} "
+              f"(publisher={args.publisher or '(none)'})")
+        return 0
     private_key = key_file.read_text(encoding="utf-8").strip()
     index = json.loads(index_file.read_text(encoding="utf-8"))
     signed = sign_index(index, private_key, publisher=args.publisher or "")
@@ -5480,6 +5680,9 @@ def cmd_trust(args: argparse.Namespace) -> int:
         if not args.publisher or not args.key:
             print("usage: nupm trust add <publisher> <public-key>", file=sys.stderr)
             return 2
+        if bool(getattr(args, "dry_run", False)):
+            print(f"[dry-run] would pin publisher {args.publisher}")
+            return 0
         kid = store.pin_publisher(args.publisher, args.key)
         print(f"pinned publisher {args.publisher} -> {kid}")
         return 0
@@ -5487,6 +5690,9 @@ def cmd_trust(args: argparse.Namespace) -> int:
         if not args.publisher or not args.key:
             print("usage: nupm trust rotate <publisher> <new-public-key>", file=sys.stderr)
             return 2
+        if bool(getattr(args, "dry_run", False)):
+            print(f"[dry-run] would rotate publisher {args.publisher}")
+            return 0
         try:
             old_kid, new_kid = store.rotate_publisher(args.publisher, args.key)
         except TrustError as exc:
@@ -5501,6 +5707,9 @@ def cmd_trust(args: argparse.Namespace) -> int:
         if not args.publisher:
             print("usage: nupm trust remove <publisher>", file=sys.stderr)
             return 2
+        if bool(getattr(args, "dry_run", False)):
+            print(f"[dry-run] would remove publisher pin {args.publisher}")
+            return 0
         removed = store.remove_publisher(args.publisher)
         print(f"removed {args.publisher}" if removed else f"no pin for {args.publisher}")
         return 0
@@ -5514,6 +5723,10 @@ def cmd_register_local(args: argparse.Namespace) -> int:
     that uses it whenever the file changes.
     """
     try:
+        if bool(getattr(args, "dry_run", False)):
+            print(f"[dry-run] would register local source '{args.name}' "
+                  f"-> {args.path}")
+            return 0
         src = register_source(args.name, args.path, "local")
     except ValueError as exc:
         print(f"nupm register-local: {exc}", file=sys.stderr)
@@ -5533,6 +5746,10 @@ def cmd_register_cloud(args: argparse.Namespace) -> int:
     that uses it whenever the remote artifact changes.
     """
     try:
+        if bool(getattr(args, "dry_run", False)):
+            print(f"[dry-run] would register cloud source '{args.name}' "
+                  f"-> {args.url}")
+            return 0
         src = register_source(args.name, args.url, "cloud")
     except ValueError as exc:
         print(f"nupm register-cloud: {exc}", file=sys.stderr)
@@ -5566,9 +5783,16 @@ def cmd_register(args: argparse.Namespace) -> int:
         return 0
 
     if action == "sync":
+        if bool(getattr(args, "dry_run", False)):
+            print("[dry-run] would sync registered sources into their projects")
+            return 0
         return sync_sources(json_out=bool(getattr(args, "json", False)))
 
     if action == "watch":
+        if bool(getattr(args, "dry_run", False)):
+            print(f"[dry-run] would watch sources every "
+                  f"{max(1, int(getattr(args, 'interval', 5) or 5))}s")
+            return 0
         interval = max(1, int(getattr(args, "interval", 5) or 5))
         print(f"nupm register: watching sources every {interval}s (Ctrl-C to stop)")
         try:
@@ -5584,6 +5808,9 @@ def cmd_register(args: argparse.Namespace) -> int:
         if not name:
             print("nupm register remove: source name required.", file=sys.stderr)
             return 2
+        if bool(getattr(args, "dry_run", False)):
+            print(f"[dry-run] would remove registered source '{name}'")
+            return 0
         if remove_source(name):
             print(f"nupm register: removed source '{name}'.")
             return 0

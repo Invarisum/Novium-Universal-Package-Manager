@@ -485,6 +485,9 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                         help="Machine-readable output where supported")
     parser.add_argument("--yes", "-y", dest="global_yes", action="store_true",
                         help="Answer yes to confirmation prompts")
+    parser.add_argument("--dry-run", dest="dry_run", action="store_true",
+                        help="Preview actions without changing anything "
+                             "(works with every command)")
     parser.add_argument("--non-interactive", action="store_true",
                         help="Never prompt; decline safely by default")
     parser.add_argument("--verbose", action="store_true", help="Show extra context")
@@ -1454,7 +1457,36 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                     if pseudo.dest in EVERYDAY_COMMANDS or pseudo.dest == "help"
                 ]
                 break
+    _ensure_dry_run_everywhere(parser)
     return parser
+
+
+def _ensure_dry_run_everywhere(parser: argparse.ArgumentParser) -> None:
+    """Guarantee every (sub)command accepts ``--dry-run``.
+
+    Mutating commands implement real previews; read-only commands simply
+    accept the flag. The root parser defines ``--dry-run`` with a normal
+    ``False`` default, while every subparser uses ``default=SUPPRESS`` so the
+    root value survives into the subcommand namespace (Python 3.13 applies
+    subparser defaults unconditionally, which would otherwise clobber a
+    root-level ``nupm --dry-run <command>``).
+    """
+    if parser.prog != "nupm":
+        existing = None
+        for action in parser._actions:
+            if getattr(action, "dest", "") == "dry_run":
+                existing = action
+                break
+        if existing is not None:
+            existing.default = argparse.SUPPRESS
+        else:
+            parser.add_argument("--dry-run", dest="dry_run", action="store_true",
+                                default=argparse.SUPPRESS,
+                                help="Preview actions without changing anything")
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for _name, sub in action.choices.items():
+                _ensure_dry_run_everywhere(sub)
 
 
 def _suggest_command(mistyped: str, parser: argparse.ArgumentParser) -> str | None:

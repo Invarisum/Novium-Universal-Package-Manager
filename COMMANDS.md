@@ -1,7 +1,9 @@
 # NUPM command reference (v1.4)
 
 This is the complete command reference. For installation and first steps see
-[README.md](README.md); for output/UX conventions see [docs/UX.md](docs/UX.md).
+[README.md](README.md); native package-manager channels (apt/brew/choco/RPM/
+Arch) and uninstalling are covered in [docs/INSTALL.md](docs/INSTALL.md); for
+output/UX conventions see [docs/UX.md](docs/UX.md).
 
 ```
 nupm [global flags] <command> [options]
@@ -16,11 +18,17 @@ nupm [global flags] <command> [options]
 | `--quiet` | Only essential output |
 | `--json` | Machine-readable output where supported |
 | `--yes`, `-y` | Accept confirmation prompts |
+| `--dry-run` | Preview without changing anything — accepted by **every** command |
 | `--non-interactive` | Never prompt; decline safely |
 | `--verbose` | Extra context / tracebacks |
 | `--explain` | Security/policy context for decisions and failures |
 
 Global flags go **before** the command, e.g. `nupm --yes setup`.
+`--dry-run` also works **after** any command (`nupm clean --dry-run`,
+`nupm uninstall math --dry-run`, `nupm lock create --dry-run`, …): mutating
+commands print a `[dry-run] would …` plan and change nothing; read-only
+commands simply accept the flag. Install-family commands additionally honor
+`--json` with `--dry-run` for a machine-readable plan.
 
 ---
 
