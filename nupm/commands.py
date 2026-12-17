@@ -1468,13 +1468,14 @@ def cmd_install(args: argparse.Namespace) -> int:
                 source=source, kind=kind, active=True))
         rc = cmd_add(args)
         if rc != 0 and sys.platform.startswith("win"):
-            # Fall back to winget CLI for packages not in the registry.
-            # This keeps winget support for packages that aren't in the
-            # Novium registry (they install through winget rather than
-            # through nupm's own download pipeline).
-            winget_rc = _install_via_winget_cli(spec, version)
-            if winget_rc is not None:
-                return winget_rc
+            # Fall back to the winget CLI for packages not in the registry.
+            # Winget ids are always Publisher.Package, so only dotted specs
+            # are worth trying: shelling out for plain names ("curl@^8",
+            # "not-a-tool") would just surface a confusing winget error.
+            if "." in (spec or "").split("@", 1)[0]:
+                winget_rc = _install_via_winget_cli(spec, version)
+                if winget_rc is not None:
+                    return winget_rc
         return rc
 
     p_dir = Path.cwd()

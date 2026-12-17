@@ -9,12 +9,28 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 from nupm import commands
 from nupm.cli import build_parser
+
+
+def _install_args(package: str) -> argparse.Namespace:
+    return argparse.Namespace(
+        package=package, registry="", dev=False, usual=False,
+        no_dev=False, no_usual=False, pin=False, platform="",
+        from_file="", from_page="", from_url="", list=False, pick=0,
+        name="", flag_version="", version="", archive="", exe="",
+        sha256="", install_global=False, estimate=False, via="",
+        insecure=False, background=False, json=False, dry_run=False,
+        offline=False, yes=False, interactive=False, missing_only=False,
+        to="", target="", reinstall=False, no_source=False, jobs=8,
+        frozen=False, require_signature=False, publisher_key="",
+        editable=False,
+    )
 
 
 def _run(argv: list[str]) -> tuple[int, str]:
@@ -589,3 +605,20 @@ def test_install_dry_run_json(tmp_path, monkeypatch):
     payload = json.loads(out)
     assert payload["dryRun"] is True
     assert payload["packages"] == []
+
+
+def test_cmd_install_dotted_spec_without_winget_passes_through(
+        tmp_path, monkeypatch):
+    """Dotted spec on Windows with no winget binary: rc from cmd_add."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "platform", "win32")
+    with mock.patch.object(commands, "_install_external_tool",
+                           return_value=None), \
+            mock.patch("nupm.family.toolchain_install_spec",
+                       return_value=None), \
+            mock.patch.object(commands, "cmd_add", return_value=5), \
+            mock.patch.object(commands, "_install_via_winget_cli",
+                              return_value=None) as winget:
+        rc = commands.cmd_install(_install_args("github.cli"))
+    assert rc == 5
+    winget.assert_called_once()
