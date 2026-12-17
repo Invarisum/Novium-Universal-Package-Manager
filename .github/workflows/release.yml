@@ -381,18 +381,37 @@ jobs:
         shell: powershell
         run: |
           $files = @(
-            'scripts/install.ps1', 'scripts/install.bat', 'nupm-source.zip',
+            'scripts/install.ps1', 'scripts/install.bat', 'scripts/install.sh',
+            'nupm-source.zip',
             'dist/windows/nupm.exe', 'dist/windows/novium.exe',
-            'dist/windows/nupm-fast.exe'
+            'dist/windows/nupm-fast.exe', 'dist/windows/nupm-setup.exe'
           )
+          # The setup EXE users double-click MUST be in here (SmartScreen-era
+          # verification path); unix/choco artifacts are hashed below too.
           $lines = foreach ($file in $files) {
             if (Test-Path -LiteralPath $file) {
               $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
               "{0}  {1}" -f $hash, ($file -replace '\\','/')
             }
           }
+          foreach ($glob in @('dist/unix/*', 'dist/choco/*',
+                              'dist/windows/*.msi')) {
+            $lines += foreach ($file in (Get-ChildItem $glob -File -ErrorAction SilentlyContinue)) {
+              $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              "{0}  {1}" -f $hash, ($file.FullName -replace '\\','/')
+            }
+          }
           Set-Content -LiteralPath 'dist/SHA256SUMS' -Value $lines -Encoding ASCII
           Get-Content -LiteralPath 'dist/SHA256SUMS'
+          exit 0
+
+      # Chocolatey is Windows' native package manager; ship a .nupkg whose
+      # chocolateyInstall.ps1 pulls the released setup EXE (SHA-256-verified).
+      - name: Build Chocolatey package
+        shell: powershell
+        run: |
+          python scripts/build_chocolatey_package.py --out dist/choco --setup-exe dist/windows/nupm-setup.exe
+          Get-ChildItem -Recurse dist/choco | Select-Object FullName
           exit 0
 
       - name: Verify artifacts exist
@@ -431,5 +450,6 @@ jobs:
             dist/windows/novium.exe
             dist/windows/nupm-setup.exe
             dist/windows/nupm-*.msi
+            dist/choco/*
             dist/unix/*
 

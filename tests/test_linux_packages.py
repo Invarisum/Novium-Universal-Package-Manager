@@ -120,6 +120,24 @@ def test_write_formula(tmp_path: Path) -> None:
     assert "def install" in text
 
 
+def test_write_formula_with_tarball_fills_url_and_sha256(
+        tmp_path: Path, monkeypatch) -> None:
+    tarball = tmp_path / "nupm-4.5.6-linux-x86_64.tar.gz"
+    tarball.write_bytes(b"payload-bytes")
+    monkeypatch.setenv("NOVIUM_REPO_URL", "https://github.com/acme/nupm")
+    path = blp.write_formula(tmp_path / "out", "4.5.6", tarball=tarball)
+    text = path.read_text(encoding="utf-8")
+    assert "__URL__" not in text
+    assert "__SHA256__" not in text
+    assert ("url \"https://github.com/acme/nupm/releases/download/v4.5.6/"
+            "nupm-4.5.6-linux-x86_64.tar.gz\"") in text
+    import hashlib
+
+    expected = hashlib.sha256(b"payload-bytes").hexdigest()
+    assert f'sha256 "{expected}"' in text
+    assert 'license "Apache-2.0"' in text
+
+
 def test_write_pkgbuild(tmp_path: Path) -> None:
     path = blp.write_pkgbuild(tmp_path / "out", "4.5.6")
     assert path.name == "PKGBUILD"
