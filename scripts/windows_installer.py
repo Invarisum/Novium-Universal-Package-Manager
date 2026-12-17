@@ -26,6 +26,7 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -384,15 +385,54 @@ def stale_pip_launcher() -> Path | None:
     return None
 
 
-def ensure_command_visible(bin_dir: Path, quiet: bool) -> bool:
-    """Copy launchers into already-on-PATH directories, repairing stale ones.
+@dataclass(frozen=True)
+class CommandVisibility:
+    """Whether ``nupm`` resolves without the user reopening the terminal.
 
-    This runs even when ``bin_dir`` is already on PATH: a previous install (or
-    a test run) may have left tiny shims in an earlier PATH directory that
-    still point at a deleted temp folder. PowerShell resolves ``nupm.ps1``
-    before ``nupm.exe``, so those stale shims keep breaking ``nupm --version``
-    until they are overwritten with the fresh launchers.
+    ``ready`` is true when ``bin_dir`` is already on PATH (the running process
+    and every new shell inherit it) or when launchers were copied into a
+    fallback directory that is already on PATH (immediately usable, and the
+    freshly prepended ``bin_dir`` covers future processes too).
     """
+
+    bin_on_path: bool = False
+    copied: int = 0
+    fallback_dirs: tuple[Path, ...] = ()
+    bin_dir: Path | None = None
+
+    @property
+    def ready(self) -> bool:
+        return self.bin_on_path or self.copied > 0
+
+    def refreshed_note(self) -> str:
+        """Human sentence explaining *why* the command already works."""
+        if self.copied and self.fallback_dirs:
+            where = ", ".join(str(d) for d in self.fallback_dirs)
+            return f"launchers refreshed in {where} (already on PATH)"
+        if self.bin_on_path and self.bin_dir is not None:
+            return f"{self.bin_dir} is already on PATH"
+        return "PATH already points at the launcher directory"
+
+
+def _prepend_process_path(directory: Path) -> bool:
+    """Prepend ``directory`` to this process's PATH; return True if changed.
+
+    Registry PATH edits only reach new processes. Updating ``os.environ``
+    makes the launcher resolvable for the rest of *this* installer run (the
+    smoke tests and any subprocess it spawns), so nothing has to be restarted
+    to verify the install.
+    """
+    target = str(directory).rstrip("\\/").lower()
+    entries = [p.strip('"') for p in os.environ.get("PATH", "").split(os.pathsep)
+               if p.strip()]
+    if any(p.rstrip("\\/").lower() == target for p in entries):
+        return False
+    os.environ["PATH"] = os.pathsep.join([str(directory), *entries])
+    return True
+
+
+def _refresh_launchers(bin_dir: Path, quiet: bool) -> CommandVisibility:
+    """Copy launchers into already-on-PATH dirs, repairing stale ones."""
     stale = stale_pip_launcher()
     if stale is not None and not quiet:
         _warn(f"stale pip launcher detected at {stale}")
@@ -401,35 +441,50 @@ def ensure_command_visible(bin_dir: Path, quiet: bool) -> bool:
                for p in os.environ.get("PATH", "").split(os.pathsep) if p.strip()]
     bin_on_path = str(bin_dir).lower().rstrip("\\/") in current
     targets = fallback_path_dirs()
-    if not targets:
-        if not bin_on_path and not quiet:
-            _warn(f"open a new terminal, or add {bin_dir} to your PATH")
-        return bin_on_path
-    sources = [p for p in bin_dir.iterdir()
-               if p.is_file() and p.name.startswith(("nupm", "novium"))]
     copied = 0
-    for target in targets:
-        try:
-            target.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            continue
-        for source in sources:
-            dest = target / source.name
+    if bin_dir.is_dir():
+        sources = [p for p in bin_dir.iterdir()
+                   if p.is_file() and p.name.startswith(("nupm", "novium"))]
+        for target in targets:
             try:
-                # copy2 preserves mtime, so identical files are skipped on
-                # subsequent runs while broken/stale ones are replaced.
-                if (dest.is_file()
-                        and dest.stat().st_size == source.stat().st_size
-                        and dest.stat().st_mtime_ns == source.stat().st_mtime_ns):
-                    continue
-                shutil.copy2(source, dest)
-                copied += 1
+                target.mkdir(parents=True, exist_ok=True)
             except OSError:
                 continue
+            for source in sources:
+                dest = target / source.name
+                try:
+                    # copy2 preserves mtime, so identical files are skipped on
+                    # subsequent runs while broken/stale ones are replaced.
+                    if (dest.is_file()
+                            and dest.stat().st_size == source.stat().st_size
+                            and dest.stat().st_mtime_ns == source.stat().st_mtime_ns):
+                        continue
+                    shutil.copy2(source, dest)
+                    copied += 1
+                except OSError:
+                    continue
+    visibility = CommandVisibility(bin_on_path=bin_on_path, copied=copied,
+                                   fallback_dirs=tuple(targets), bin_dir=bin_dir)
     if copied and not quiet:
         names = ", ".join(str(t) for t in targets)
         _ok("launchers", f"refreshed in {names} (already on PATH)")
-    return bin_on_path or copied > 0
+    if not visibility.ready and not quiet:
+        _warn(f"open a new terminal, or add {bin_dir} to your PATH")
+    return visibility
+
+
+def ensure_command_visible(bin_dir: Path, quiet: bool) -> bool:
+    """Make ``nupm`` usable in already-open shells; return True when it is.
+
+    This runs even when ``bin_dir`` is already on PATH: a previous install (or
+    a test run) may have left tiny shims in an earlier PATH directory that
+    still point at a deleted temp folder. PowerShell resolves ``nupm.ps1``
+    before ``nupm.exe``, so those stale shims keep breaking ``nupm --version``
+    until they are overwritten with the fresh launchers.
+    """
+    visibility = _refresh_launchers(bin_dir, quiet)
+    _prepend_process_path(bin_dir)
+    return visibility.ready
 
 
 def remove_from_path(directory: Path) -> None:
@@ -793,8 +848,13 @@ def _write_launchers(install_dir: Path, bin_dir: Path, python_exe: str | None,
         _ok("launchers", str(bin_dir))
 
 
-def _configure_path(bin_dir: Path, manage_path: bool, scope: str, quiet: bool) -> None:
-    """Persist bin_dir in PATH and refresh stale shims in fallback PATH dirs."""
+def _configure_path(bin_dir: Path, manage_path: bool,
+                    scope: str, quiet: bool) -> CommandVisibility:
+    """Persist bin_dir in PATH and refresh stale shims in fallback PATH dirs.
+
+    Returns whether ``nupm`` is immediately runnable in the current terminal,
+    so the final summary can avoid telling the user to restart for no reason.
+    """
     if manage_path:
         added = add_to_path_global(bin_dir) if scope == "global" else add_to_path(bin_dir)
         if not quiet:
@@ -802,7 +862,11 @@ def _configure_path(bin_dir: Path, manage_path: bool, scope: str, quiet: bool) -
                 _ok("PATH", f"{scope} ({bin_dir})")
             else:
                 _info("PATH already configured")
-    ensure_command_visible(bin_dir, quiet)
+    visibility = _refresh_launchers(bin_dir, quiet)
+    # Registry edits do not reach this process; prepend bin_dir so verification
+    # subprocesses launched below resolve `nupm` without a restart.
+    _prepend_process_path(bin_dir)
+    return visibility
 
 
 def _verify_install(bin_dir: Path, quiet: bool) -> bool:
@@ -884,12 +948,21 @@ def _warm_server(bin_dir: Path, quiet: bool = False) -> None:
                        capture_output=True, text=True, timeout=20, check=False)
 
 
-def _print_summary(install_dir: Path, quiet: bool) -> None:
-    """Print the post-install next-steps summary."""
+def _print_summary(install_dir: Path, quiet: bool, ready: bool = True) -> None:
+    """Print the post-install next-steps summary.
+
+    ``ready`` is True when ``nupm`` resolves in already-open terminals
+    (bin dir already on PATH or launchers refreshed into a fallback PATH
+    dir). Only the not-ready case asks the user to reopen the terminal.
+    """
     if not quiet:
         print(f"nupm setup: installed to {install_dir}")
-        print("Close and reopen your terminal (already-open terminals won't "
-              "see the new PATH), then run these essentials:")
+        if ready:
+            print("nupm is ready to run right now - no terminal restart "
+                  "needed (new terminals get it from PATH automatically).")
+        else:
+            print("Close and reopen your terminal (already-open terminals "
+                  "won't see the new PATH), then run these essentials:")
         print("  nupm --version              # verify NUPM")
         print("  nupm doctor                 # check tools, PATH and shell integration")
         print("  nupm i python 3.13.2        # install a pinned tool")
@@ -920,7 +993,7 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
 
     bin_dir.mkdir(parents=True, exist_ok=True)
     _write_launchers(install_dir, bin_dir, python_exe, quiet)
-    _configure_path(bin_dir, manage_path, scope, quiet)
+    ready = _configure_path(bin_dir, manage_path, scope, quiet)
 
     if not _verify_install(bin_dir, quiet):
         return 1
@@ -929,7 +1002,7 @@ def install(install_dir: Path, bin_dir: Path, manage_path: bool, quiet: bool,
     _register_uninstall(install_dir, bin_dir, scope, quiet)
     _warm_server(bin_dir, quiet)
     _run_quickstart_check(bin_dir, quiet)
-    _print_summary(install_dir, quiet)
+    _print_summary(install_dir, quiet, ready=ready.ready)
     return 0
 
 

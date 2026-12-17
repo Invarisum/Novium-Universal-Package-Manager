@@ -100,6 +100,59 @@ class TestWindowsInstaller(unittest.TestCase):
         self.assertIn("launchers", text)
         self.assertIn("verification", text)
 
+    def test_summary_says_ready_now_when_launchers_on_path(self):
+        import contextlib
+        import io
+
+        # Fallback dir already on PATH: the copy refreshes launchers there,
+        # so already-open terminals can run nupm without a restart.
+        fallback = self.fallback_dir
+        fallback.mkdir(parents=True)
+        bin_dir = self.bundle / "bin"  # real launcher payload from setUp
+        stdout = io.StringIO()
+        with mock.patch.dict(os.environ, {"PATH": str(fallback)},
+                             clear=False), \
+                contextlib.redirect_stdout(stdout):
+            visibility = wi._refresh_launchers(bin_dir, quiet=True)
+        self.assertTrue(visibility.ready)
+        import contextlib as cl
+
+        buf = io.StringIO()
+        with cl.redirect_stdout(buf):
+            wi._print_summary(self.root / "install", quiet=False,
+                              ready=visibility.ready)
+        text = buf.getvalue()
+        self.assertIn("ready to run right now", text)
+        self.assertNotIn("Close and reopen", text)
+
+    def test_summary_asks_for_restart_only_when_not_visible(self):
+        import contextlib
+        import io
+
+        with mock.patch.object(wi, "fallback_path_dirs", lambda: []), \
+             mock.patch.dict(os.environ, {"PATH": ""}, clear=False):
+            visibility = wi._refresh_launchers(self.root / "empty-bin",
+                                               quiet=True)
+        self.assertFalse(visibility.ready)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            wi._print_summary(self.root / "install", quiet=False,
+                              ready=visibility.ready)
+        self.assertIn("Close and reopen", buf.getvalue())
+        self.assertNotIn("ready to run right now", buf.getvalue())
+
+    def test_prepend_process_path_makes_launcher_resolvable(self):
+        bin_dir = self.root / "bin2"
+        bin_dir.mkdir()
+        with mock.patch.dict(os.environ, {"PATH": str(self.root)},
+                             clear=False):
+            changed = wi._prepend_process_path(bin_dir)
+            self.assertTrue(changed)
+            self.assertEqual(os.environ["PATH"].split(os.pathsep)[0],
+                             str(bin_dir))
+            # Second call is a no-op.
+            self.assertFalse(wi._prepend_process_path(bin_dir))
+
     def test_progress_helpers_render_rustup_style_line(self):
         self.assertEqual(wi._human_size(1536), "1.50 KiB")
         self.assertEqual(wi._human_size(20 * 1024 * 1024), "20.00 MiB")

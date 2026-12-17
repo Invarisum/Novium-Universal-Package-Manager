@@ -1397,7 +1397,12 @@ try {
 Write-Host "nupm: installed successfully."
 Write-Host "  Launchers: $binDir\nupm.ps1, $binDir\nupm.cmd, $binDir\novium.ps1, $binDir\novium.cmd"
 Write-Host "             $binDir\novium-upm.ps1, $binDir\novium-upm.cmd"
-Write-Host "  Close and reopen your terminal (already-open terminals won't see the new PATH), then run these essentials:"
+$sessionEntries = @($env:PATH -split ';' | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') })
+if ($sessionEntries -contains $binDir.TrimEnd('\')) {
+    Write-Host "  nupm is ready to run right now - no terminal restart needed (other open terminals get launchers from the already-on-PATH copy; new terminals get it from PATH)."
+} else {
+    Write-Host "  Close and reopen your terminal (already-open terminals won't see the new PATH), then run these essentials:"
+}
 Write-Host "    nupm --version              # verify NUPM (instant via native fast client)"
 Write-Host "    nupm doctor                 # check tools, PATH and shell integration"
 Write-Host "    nupm i python 3.13.2        # install a pinned tool"
