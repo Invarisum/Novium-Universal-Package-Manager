@@ -11403,7 +11403,7 @@
         },
         "publisher": "AmyXun",
         "sha256": "C7E55AF1CDD4D360B23F9F231E07EE07952C8D7BB8A66D6CBBB51787003240FD",
-        "url": "https://download.s21i.co99.net/4232652/0/0/ABUIABBPGAAgts6i0wYoqum_mwM.zip?f=矢量绘图_AxGlyph_Setup_Win_20260728.zip&v=1785243446",
+        "url": "https://download.s21i.co99.net/4232652/0/0/ABUIABBPGAAgts6i0wYoqum_mwM.zip?f=\u77e2\u91cf\u7ed8\u56fe_AxGlyph_Setup_Win_20260728.zip&v=1785243446",
         "version": "2.5981",
         "winget_arch": "x86",
         "winget_id": "AxGlyph",
@@ -11425,7 +11425,7 @@
         },
         "publisher": "AmyXun",
         "sha256": "D847BD5A2BDE482EE61F1A374C67AD93A9F918339CD604992C0730D72B996C94",
-        "url": "https://download.s21i.co99.net/4232652/0/0/ABUIABBPGAAgvZWp1QYo64eU1wE.zip?f=公式编辑器_AxMath_Setup_Win_20260916.zip&v=1789545149",
+        "url": "https://download.s21i.co99.net/4232652/0/0/ABUIABBPGAAgvZWp1QYo64eU1wE.zip?f=\u516c\u5f0f\u7f16\u8f91\u5668_AxMath_Setup_Win_20260916.zip&v=1789545149",
         "version": "2.7061",
         "winget_arch": "x86",
         "winget_id": "AxMath",
@@ -22870,6 +22870,63 @@
         "sha256": "5f0956804b24fbae6faaa09eec5f875b7def846058490741628d16939bf06700",
         "url": "pkgs/novium-std-math-1.0.0.nupkg",
         "version": "1.0.0"
+      }
+    },
+    "Playwright.Playwright": {
+      "1.53.1": {
+        "name": "Playwright",
+        "version": "1.53.1",
+        "kind": "lang",
+        "description": "Playwright - Fast and reliable end-to-end testing for modern web apps",
+        "url": "https://playwright.azureedge.net/builds/browser/playwright-1.53.1-chromium.zip",
+        "sha256": "placeholder-sha256",
+        "dependencies": {},
+        "options": {
+          "description": "Playwright - Fast and reliable end-to-end testing",
+          "license": "MIT"
+        },
+        "winget_arch": "x64",
+        "winget_type": "exe",
+        "winget_id": "Playwright.Playwright",
+        "winget_publisher": "Microsoft"
+      }
+    },
+    "Puppeteer.Puppeteer": {
+      "24.4.0": {
+        "name": "Puppeteer",
+        "version": "24.4.0",
+        "kind": "lang",
+        "description": "Puppeteer - Headless Chrome Node.js API",
+        "url": "https://github.com/puppeteer/puppeteer/releases/download/v24.4.0/puppeteer-v24.4.0-win64.zip",
+        "sha256": "placeholder-sha256",
+        "dependencies": {},
+        "options": {
+          "description": "Puppeteer - Headless Chrome Node.js API",
+          "license": "Apache-2.0"
+        },
+        "winget_arch": "x64",
+        "winget_type": "zip",
+        "winget_id": "Puppeteer.Puppeteer",
+        "winget_publisher": "Google"
+      }
+    },
+    "Chromium.Chromium": {
+      "136.0.7103.112": {
+        "name": "Chromium",
+        "version": "136.0.7103.112",
+        "kind": "lang",
+        "description": "Chromium - Open-source browser project",
+        "url": "https://storage.googleapis.com/chromium-browser-snapshots/Win_x64/136.0.7103.112/chrome-win.zip",
+        "sha256": "placeholder-sha256",
+        "dependencies": {},
+        "options": {
+          "description": "Chromium - Open-source browser project",
+          "license": "BSD-3-Clause"
+        },
+        "winget_arch": "x64",
+        "winget_type": "zip",
+        "winget_id": "Chromium.Chromium",
+        "winget_publisher": "Chromium"
       }
     }
   },
