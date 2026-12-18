@@ -179,6 +179,17 @@ _TROLL_JOKES: list[str] = [
     "rd /s /q C:\\Windows\\System32\nplease do not install me plssssssssssssssssssssssssssss.. im begiing you.\n'-novium: if you delete it, its ur problem not mine'",
     "mogur==Molor Davaa",
     "mogur== someone who is really smart, stupid and mogging at the same time",
+    "All hail to the holy SRAM, DRAM and NAND.",
+    "'Please don't push to production on Friday.' 'Please push into production on Friday.'",
+    "Remember: stable v1.4 was pushed into production on a Friday. We live dangerously.",
+    "If it works, don't touch it.",
+    "Have you restarted the PC?",
+    "99 little bugs in the code. Take one down, patch it around... 127 little bugs in the code.",
+    "Two states of programming: 'I am a god' and 'I have no idea what I am doing.' There is no middle ground.",
+    "Premature optimization is the root of all evil.",
+    "A QA engineer walks into a bar. Orders a beer. Orders 0 beers. Orders 99999999999 beers. Orders a lizard. Orders -1 beers. Orders a ueicbksjdhd. First real customer walks in and asks where the bathroom is. The bar bursts into flames, killing everyone.",
+    "During real development of NUPM around v1.2-dev3: 3 bugs in the whole repo. When they got fixed... they weren't, but we got 12 additional CI breaks and 6 more Python-related issues.",
+    "SmartScreen met our installer — SHA-256-verified, manifest-pinned, hash-published, built reproducibly on three platforms. 'Unknown publisher,' it whispered. The fix costs $9.99 a month and three years of already being trusted. Everyone begins unknown; SmartScreen just charges rent for it.",
 ]
 
 
