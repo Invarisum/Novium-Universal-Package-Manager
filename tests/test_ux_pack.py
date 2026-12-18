@@ -105,12 +105,38 @@ def test_status_text_and_json(tmp_path, monkeypatch):
     assert rc == 0
     assert "Project: app" in out
     assert "lockfile:" in out
+    assert "sync:       up to date" in out
+    assert "DRIFT" not in out
     rc, out = _run(["status", "--path", str(tmp_path), "--json"])
     assert rc == 0
     payload = _parse_json(out)
     assert payload["manifest"]["name"] == "app"
     assert payload["lockfile"]["packages"] == 2
-    assert "ok" in payload["sync"]
+    assert payload["sync"]["ok"] is True
+
+
+def test_status_reports_drift_with_code_1_05(tmp_path, monkeypatch):
+    import os
+    import time
+
+    monkeypatch.chdir(tmp_path)
+    _project(tmp_path)
+    # Changing the manifest after the lockfile makes the project stale.
+    (tmp_path / "novium.json").write_text(json.dumps({
+        "name": "app", "version": "1.0.1", "edition": "2024",
+        "kind": "lang", "dependencies": {"math": "*"},
+    }), encoding="utf-8")
+    future = time.time() + 5
+    os.utime(tmp_path / "novium.json", (future, future))
+    rc, out = _run(["status", "--path", str(tmp_path)])
+    assert rc == 0
+    assert "DRIFT (novium.json newer than lockfile)  [code 1-05]" in out
+    assert "sync:       up to date" not in out
+    rc, out = _run(["status", "--path", str(tmp_path), "--json"])
+    assert rc == 0
+    payload = _parse_json(out)
+    assert payload["sync"]["ok"] is False
+    assert payload["sync"]["reason"] == "novium.json newer than lockfile"
 
 
 def test_status_reports_invalid_manifest(tmp_path, monkeypatch):

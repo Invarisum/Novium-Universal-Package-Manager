@@ -4671,7 +4671,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     except Exception as exc:
         manifest_error = str(exc)
 
-    sync_ok, sync_reason = needs_sync(p_dir)
+    sync_stale, sync_reason = needs_sync(p_dir)
     lock = Lockfile.load(p_dir)
     lock_info = ({"packages": len(lock.packages), "version": lock.version}
                  if lock else {"packages": 0, "version": None})
@@ -4687,7 +4687,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         "project_dir": str(p_dir),
         "manifest": manifest or None,
         "manifest_error": manifest_error or None,
-        "sync": {"ok": sync_ok, "reason": sync_reason},
+        "sync": {"ok": not sync_stale, "reason": sync_reason},
         "lockfile": lock_info,
         "cache": cache_info,
         "daemon": {"running": bool(daemon_info.get("running")),
@@ -4704,10 +4704,10 @@ def cmd_status(args: argparse.Namespace) -> int:
               f"[{manifest['kind']}] ({manifest['dependencies']} deps)")
     else:
         print(f"  manifest:   INVALID ({manifest_error})  [code 1-02]")
-    if sync_ok:
-        print("  sync:       up to date")
-    else:
+    if sync_stale:
         print(f"  sync:       DRIFT ({sync_reason})  [code 1-05]")
+    else:
+        print("  sync:       up to date")
     print(f"  lockfile:   {lock_info['packages']} package(s), "
           f"schema v{lock_info['version']}")
     from .ux import human_bytes
