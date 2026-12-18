@@ -6,8 +6,9 @@ A tiny state file, ``<NOVIUM_HOME>/video-mode.json``, lets an external
 - ``enabled``: master switch for every override below.
 - ``joke_index``: the exact joke (or typo-needle) that fires next, instead of
   a random pick — so the demo can land the intended punchline on take.
-- ``version``: the version string ``nupm --version`` displays (e.g. "1.4.0"
-  while the repo still says 1.4.0b3, so the video shows the stable number).
+- ``version``: the version string ``nupm --version`` displays (e.g. pinning
+  "1.4.0" while a beta build is installed, so the video shows the stable
+  number).
 
 The file is read lazily on each command and never affects behavior when
 absent or disabled — production installs simply don't have it.
