@@ -428,11 +428,34 @@ jobs:
           }
           exit 0
 
+      # Curated release notes: the CHANGELOG section for this exact version
+      # becomes the release body (no auto-generated commit spam).  Falls back
+      # to a one-liner when the changelog has no section for the version.
+      - name: Write release notes from CHANGELOG
+        shell: powershell
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          $text = Get-Content -LiteralPath 'CHANGELOG.md' -Raw -Encoding UTF8
+          $pattern = "(?ms)^## \[$([regex]::Escape($version))\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)"
+          $match = [regex]::Match($text, $pattern)
+          if ($match.Success) {
+            $body = $match.Value.Trim()
+          } else {
+            $body = "# NUPM $version`n`nSee CHANGELOG.md for the full list of changes."
+          }
+          $dist = Join-Path $PWD 'dist'
+          if (-not (Test-Path -LiteralPath $dist)) {
+            New-Item -ItemType Directory -Path $dist -Force | Out-Null
+          }
+          $notes = Join-Path $dist 'RELEASE_NOTES.md'
+          [IO.File]::WriteAllText($notes, $body, (New-Object Text.UTF8Encoding($false)))
+
       - name: Create GitHub release and upload installers
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: NUPM ${{ steps.version.outputs.tag }}
+          body_path: dist/RELEASE_NOTES.md
           generate_release_notes: false
           draft: false
           prerelease: ${{ contains(steps.version.outputs.version, 'rc') || contains(steps.version.outputs.version, 'b') || contains(steps.version.outputs.version, 'a') || contains(steps.version.outputs.version, 'dev') }}

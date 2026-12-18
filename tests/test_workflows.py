@@ -233,6 +233,21 @@ class TestReleaseWorkflow(unittest.TestCase):
             "|| contains(steps.version.outputs.version, 'a') "
             "|| contains(steps.version.outputs.version, 'dev') }}", text)
 
+    def test_release_notes_come_from_changelog(self):
+        import yaml
+
+        path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml"
+        text = path.read_text(encoding="utf-8")
+        data = yaml.safe_load(text)
+        steps = data["jobs"]["release"]["steps"]
+        notes = [s for s in steps
+                 if s.get("name") == "Write release notes from CHANGELOG"]
+        assert notes, "release workflow must write curated release notes"
+        assert "CHANGELOG.md" in notes[0]["run"]
+        action = [s for s in steps if "action-gh-release" in str(s.get("uses", ""))]
+        assert action and action[0]["with"]["body_path"] == "dist/RELEASE_NOTES.md"
+        assert action[0]["with"]["generate_release_notes"] is False
+
     def test_windows_build_installs_package_metadata(self):
         path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml"
         text = path.read_text(encoding="utf-8")
