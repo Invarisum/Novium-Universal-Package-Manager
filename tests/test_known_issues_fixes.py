@@ -403,7 +403,9 @@ def test_bind_parser_names_and_build_parser_flag(monkeypatch):
     parser = cli.build_parser(show_all=False)
     sub = next(a for a in parser._actions
                if isinstance(a, _ap._SubParsersAction))
-    assert getattr(sub, "metavar", "") == "<command>"
+    # The help-surface contract change: `nupm --help` enumerates every
+    # subcommand, so argparse's compact metavar is intentionally absent.
+    assert getattr(sub, "metavar", None) is None
 
 
 def test_suggest_command_and_error_hints():

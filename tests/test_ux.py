@@ -184,14 +184,16 @@ class TestProgressAndTiming(unittest.TestCase):
 
 
 class TestProgressiveHelp(unittest.TestCase):
-    def test_default_help_hides_specialist_commands(self):
+    def test_default_help_lists_every_command(self):
+        """Contract: `nupm --help` enumerates the full CLI surface."""
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             cli.build_parser().print_help()
         text = out.getvalue()
-        self.assertIn("<command>", text)
         self.assertIn("init", text)
-        self.assertNotIn("Update nupm itself from registry", text)
+        self.assertIn("self-update", text)
+        self.assertIn("harden", text)
+        self.assertIn("restore", text)
 
     def test_help_all_shows_everything(self):
         out = io.StringIO()

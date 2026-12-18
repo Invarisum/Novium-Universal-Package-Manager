@@ -71,9 +71,18 @@ class TestTroll(unittest.TestCase):
             self.assertIn("install", joke)
 
     def test_active_opt_out_and_non_tty(self):
+        # Pin BOTH std streams to non-TTY fakes so the outcome cannot depend
+        # on whether the outer runner captured them (pytest) or a real
+        # console is attached (plain `python -m unittest`).
+        fake_in, fake_out, fake_err = io.StringIO(), io.StringIO(), io.StringIO()
+        for fake in (fake_in, fake_out, fake_err):
+            mock.patch.object(fake, "isatty", return_value=False).start()
         with mock.patch.dict(os.environ, {"NOVIUM_TROLL": "0"}):
             self.assertFalse(troll.active())
-        with mock.patch.dict(os.environ, {}, clear=True):
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch("sys.stdin", fake_in), \
+                mock.patch("sys.stderr", fake_err), \
+                mock.patch("nupm.ux.flag", return_value=False):
             self.assertFalse(troll.active())
         with mock.patch.dict(os.environ, {"NOVIUM_TROLL": "1"}):
             self.assertTrue(troll.active())

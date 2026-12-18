@@ -1566,20 +1566,12 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                        help="Exit non-zero if any component declares no license")
     p_lic.set_defaults(func=cmd_licenses)
 
-    # Keep every command invocable; `show_all` only controls what the help
-    # formatter displays. Power users can still call `nupm registry sync`,
-    # `nupm ci`, etc. directly even when --advanced is not given.
+    # Keep every command invocable. `show_all` only controls what the help
+    # formatter displays; `nupm --help` itself must enumerate the full CLI
+    # surface (contract: agents parse `--help` to discover commands), so the
+    # subparser entries are never trimmed — `nupm help` stays the curated,
+    # calm view for humans.
     parser._show_all = show_all  # type: ignore[attr-defined]
-    if not show_all:
-        for action in parser._actions:  # pragma: no branch
-            if isinstance(action, argparse._SubParsersAction):
-                action.metavar = "<command>"
-                choices = getattr(action, "_choices_actions", [])
-                action._choices_actions = [
-                    pseudo for pseudo in choices
-                    if pseudo.dest in EVERYDAY_COMMANDS or pseudo.dest == "help"
-                ]
-                break
     _ensure_dry_run_everywhere(parser)
     return parser
 

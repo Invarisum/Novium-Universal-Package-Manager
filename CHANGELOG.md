@@ -2,6 +2,46 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
+## [1.4.0] — 2026-12-18 (first stable)
+
+The 1.4 line graduates to stable. Highlights since the beta train:
+
+- **Error codes everywhere:** every failure prints an `X-XX` code (0 = success
+  info, 1 = nupm core, 2 = install, 3 = network, 4 = build/test, 5 = other)
+  with a one-line inspection, an always-works **fix route**, and a deep link
+  into [docs/error_codes.md](docs/error_codes.md) (74 codes). JSON errors
+  carry the code in `code`. Look codes up with `nupm code <X-XX>`.
+- **`nupm log` / `nupm restore`:** git-like per-file history for everything
+  NUPM writes (manifest, lockfile, config, gitignore, bundles, profiles,
+  shell init, registrations, task trust, clean). Restores are snapshotted, so
+  undoing an undo always works; deletions are tombstones.
+- **Zero-config registry:** `nupm search` / `nupm install` default to the
+  hosted static registry (GitHub Pages); bare `nupm search` lists every
+  package, and `Publisher.Package` ids resolve from bare names
+  (`nupm i blender` → `BlenderFoundation.Blender`).
+- **Search category filters:** `--browser`, `--lang`, `--editor`, `--media`,
+  `--dev`, `--runtime`, `--terminal` (AND across flags, OR within).
+- **New commands:** `nupm code`, `nupm status`, `nupm lock explain`,
+  `nupm restore`, `nupm log`.
+- **Machine-readable everywhere:** `tree --json`, `why --json`,
+  `verify --json`, `search --json`, `install --dry-run --json`,
+  `uninstall --json`, `status --json`, `lock explain --json`.
+- **Universal `--dry-run`:** accepted by every command (root-level
+  `nupm --dry-run <cmd>` included); preview-by-default via
+  `nupm config set dry_run true` or `NOVIUM_DRY_RUN=1`.
+- **winget end to end:** 1000+ winget packages installable through NUPM's own
+  download pipeline (direct URL + SHA-256), `--via/--thru winget` for the CLI
+  fallback, and a Chocolatey `.nupkg` built per release alongside the
+  Debian `.deb`, Homebrew formula, RPM spec and Arch `PKGBUILD`.
+- **Installer:** no terminal restart needed (launchers land on an
+  already-on-PATH directory; the summary only asks for a restart when
+  genuinely required), `nupm git init` commits never block on GPG prompts,
+  and the spawned daemon no longer pins the caller's working directory.
+- **Quality floor:** 2,800+ tests, **100% statement + branch coverage**
+  measured on the combined Linux/Windows/macOS CI gate, ruff + mypy clean,
+  ruthless-tier stress run (pkgmanager suite + payload/security/chaos/
+  propcheck, 200 fuzz iterations) all green.
+
 ## [Unreleased] — v1.4 beta hardening
 
 - Relicensed MIT → **Apache-2.0** (+ `NOTICE` with attribution requirements

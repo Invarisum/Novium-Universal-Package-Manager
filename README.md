@@ -3,18 +3,20 @@
 # Novium Universal Package Manager (NUPM)
 
 [![CI](https://github.com/Invarisum/Novium-Universal-Package-Manager/actions/workflows/ci.yml/badge.svg)](https://github.com/Invarisum/Novium-Universal-Package-Manager/actions/workflows/ci.yml)
+[![Coverage](https://github.com/Invarisum/Novium-Universal-Package-Manager/actions/workflows/coverage-combined.yml/badge.svg)](https://github.com/Invarisum/Novium-Universal-Package-Manager/actions/workflows/coverage-combined.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](pyproject.toml)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#platform-privacy--license)
 [![App release](https://img.shields.io/badge/App%20release-X-black.svg?logo=x&logoColor=white)](https://x.com/Invarisum/status/2132014693254611197)
 [![Project](https://img.shields.io/badge/Project-%40Invarisum%20on%20X-black.svg?logo=x&logoColor=white)](https://x.com/Invarisum)
 
-**Turn a fresh Windows or Linux PC into a ready-to-code, local-AI development
-machine — and reuse one cache across projects.**
+**Turn a fresh Windows, Linux or macOS machine into a ready-to-code,
+local-AI development machine — and reuse one cache across projects.**
 
-> **v1.4-b3 is beta.** APIs, manifest/lockfile formats, and output may still
-> change before 1.4.0 stable. Back up `novium.json` / `novium.lock.json` and
-> see [Known issues](docs/KNOWN-ISSUES.md).
+> **v1.4.0 — first stable release.** 2,800+ tests, 100% statement + branch
+> coverage on the combined Linux/Windows/macOS CI gate, ruthless-tier stress
+> run clean. Upgrading from a beta? Everything below works out of the box,
+> and `nupm log` / `nupm restore` can undo anything NUPM touches.
 
 ![NUPM terminal demo](docs/assets/nupm-demo.gif)
 
@@ -32,21 +34,23 @@ shows the exact fix for each gap, and installs **only with your approval**
 `nupm dev-tools` adds the latest llama.cpp plus Rust (cargo, clippy, rust-std,
 rust-docs); `--offline` reuses the local component cache with no network.
 Everything after that lands in one content-addressed cache
-(`~/.novium/pkg`, shared across projects). A hosted static registry is
-published via GitHub Pages — `https://invarisum.github.io/Novium-Universal-Package-Manager/registry.json` —
-usable with `nupm --registry <url> search`.
+(`~/.novium/pkg`, shared across projects).
 
 ## Install — one command per OS
 
-**Linux:**
-```bash
-curl -fsSL https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b3/install.sh | bash
-```
-
 **Windows (PowerShell):**
 ```powershell
-iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b3/install.ps1 | iex
+iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.ps1 | iex
 ```
+
+**Linux:**
+```bash
+curl -fsSL https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.sh | bash
+```
+
+Or with the package manager you already use — `apt`, `brew`, `choco`, RPM,
+Arch, pip and `nupm-setup.exe` are all published per release:
+see **[docs/INSTALL.md](docs/INSTALL.md)**.
 
 Script installers locate Python 3.10+ automatically. Reopen your terminal,
 then verify and take the win above:
@@ -63,7 +67,8 @@ nupm quickstart
 `%LOCALAPPDATA%\Novium\NUPM`, puts `nupm.exe`/`novium.exe` in
 `%LOCALAPPDATA%\Novium\bin`, updates your user PATH, and bundles its own
 Python. It's unsigned, so SmartScreen shows **"unknown publisher"** — click
-**More info → Run anyway** (the one-liner above avoids the EXE entirely).
+**More info → Run anyway** (the one-liner above avoids the EXE entirely), or
+verify it first against `SHA256SUMS` in the release.
 
 **`install.bat`** is a double-clickable alternative. If you downloaded
 `install.ps1`, don't double-click it (opens Notepad) — right-click →
@@ -89,28 +94,29 @@ From a source checkout instead: `pip install -e .` or `python novium-upm.py <com
 
 Each auto-syncs first when the manifest changed — and build/run/test tasks are
 auto-detected from `package.json`, Makefiles, Cargo, Go, CMake, and Python
-projects, so most need no configuration. **Every command accepts `--dry-run`**
-(mutating ones preview exactly what they would change) and the agent-facing
-commands (`search`, `install`, `list`, `uninstall`, …) accept `--json` for
-machine-readable output. Everything else (`setup` options,
-`dev-tools`, `doctor`, `share`, `benchmark`, `fun`, runtimes, the `novium`
-family, flags, config, env vars) is in the **[full command reference](COMMANDS.md)**.
+projects, so most need no configuration. **Every command accepts `--dry-run`**,
+and the agent-facing commands (`search`, `install`, `list`, `uninstall`,
+`status`, `code`, …) accept `--json`.
 
-## Install with your native package manager
+## When something goes wrong: error codes + undo
 
-`apt`, `brew`, `choco`, RPM and Arch packages are published with every
-release — no `curl | bash` needed:
+Every failure prints a code, a one-line inspection, a **fix route**, and a
+link to the full catalog:
 
-```bash
-sudo apt install ./nupm_<version>_all.deb          # Debian/Ubuntu
-brew install --formula ./nupm.rb                   # macOS/Linux (formula URL+SHA-256 filled in)
-choco install nupm -s . -y                         # Windows (uses nupm-setup.exe, SHA-256-verified)
+```
+code 2-04: checksum mismatch
+  inspection: downloaded artifact hash does not match the recorded SHA-256
+  fix route:  nupm i --reinstall <pkg>   (re-downloads and re-verifies)
+  reference:  https://github.com/.../docs/error_codes.md#2-04
 ```
 
-See **[docs/INSTALL.md](docs/INSTALL.md)** for every channel and for
-uninstalling (`nupm uninstall <pkg>` for project packages;
-`nupm-setup.exe --uninstall` / `install.ps1 -Uninstall` / your package
-manager's remove for NUPM itself).
+- `nupm code <X-XX>` explains any code in the terminal (`--list`, `--json`).
+  Categories: `0` success/info · `1` nupm core · `2` install · `3` network ·
+  `4` build/test · `5` other.
+- **`nupm log [file]`** shows what NUPM changed; **`nupm restore <file>`**
+  puts it back — installs, cleans, edits, even deletions. Restores are
+  themselves snapshotted, so undoing an undo always works.
+- Full catalog: [docs/error_codes.md](docs/error_codes.md) (74 codes).
 
 ## How it works
 
@@ -120,9 +126,60 @@ manager's remove for NUPM itself).
   content-hashed, byte-reproducible, no timestamps.
 - **One global cache** (`~/.novium/pkg`) stores each package once and links it
   into every project that uses it.
+- **Hosted registry by default:** `nupm search` and `nupm install` work with
+  zero configuration against the static registry published via GitHub Pages
+  (`https://invarisum.github.io/Novium-Universal-Package-Manager/registry.json`);
+  bare `nupm search` lists every package, category filters narrow it
+  (`--browser`, `--lang`, `--editor`, `--media`, `--dev`, `--runtime`,
+  `--terminal`), and `nupm i blender` resolves to
+  `BlenderFoundation.Blender` automatically.
 - **Supply-chain safe by default:** SHA-256-verified downloads, optional
   Ed25519-signed indexes, ZipSlip-safe extraction, atomic writes, SBOM export.
   Details: [docs/SECURITY.md](docs/SECURITY.md).
+
+## The registry: 1,000+ real packages
+
+The official registry ships 1,000+ winget packages installable **through
+NUPM's own download pipeline** (direct URL + SHA-256 — no winget CLI needed),
+including browsers (Chrome, Firefox, Safari, Opera, Vivaldi), runtimes
+(Python 3.10–3.13, Node.js, Java 8/17/21, Go, Rust), dev tools (Git, VS Code,
+JetBrains, Postman, Docker Desktop), media (Spotify, VLC, Blender), security
+(Wireshark, Nmap, Bitwarden), and system tools (PowerToys, Windows Terminal,
+PuTTY, WinSCP). Prefer the winget CLI? `nupm i --via winget <id>` (alias
+`--thru`) delegates to it explicitly.
+
+## For agents & headless use
+
+- **Everything machine-readable:** `search --json`, `install --dry-run --json`
+  (full plan), `list/tree/why/verify/status/doctor/uninstall --json`, and
+  `{"error": …, "code": "X-XX"}` envelopes on failures.
+- **CLI-first, no GUI, zero runtime dependencies** — ideal for containers,
+  runners and CI; `--non-interactive` never prompts.
+- **Preview-by-default mode:** `nupm config set dry_run true` (or
+  `NOVIUM_DRY_RUN=1`) turns every mutating command into a plan-only run.
+- **One command per OS** — fresh PC to working environment in one line.
+
+## Why NUPM
+
+### For developers who care about engineering quality
+- **100% statement + branch coverage** — every statement and branch in `nupm/`
+  is exercised by the test suite, measured on the combined
+  Linux/Windows/macOS CI gate (`fail_under = 100`).
+- **2,800+ tests** plus a ruthless-tier stress run (fuzzing, payload sweep,
+  chaos, property checks) from the Novium Test Framework.
+- **Deterministic lockfiles** — content-hashed, byte-reproducible.
+- **Typing and linting enforced** — `ruff` and `mypy` clean in CI.
+- **VERSIONINFO embedded** — Windows EXEs carry FileVersion, CompanyName and
+  product metadata.
+- **No telemetry** — nothing is collected or sent. Ever.
+
+### For teams that care about cross-platform parity
+- **Tested on Windows 11 x86_64, Windows ARM64, Windows Server 2022, Ubuntu
+  22.04 + latest, Fedora 44 ARM64 (QEMU), Arch Linux ARM (QEMU)** — full suite
+  on every target.
+- **macOS** — `macos-latest` CI runs the full suite per push.
+- **Same suite everywhere** — the same pytest suite runs on every platform;
+  no "it works on my machine" gaps.
 
 ## Platform, privacy & license
 
@@ -134,41 +191,24 @@ manager's remove for NUPM itself).
 | Arch Linux (ARM64, QEMU) | Fully tested (full suite) |
 | Windows ARM64 | CI-tested (native `windows-11-arm` runner, full suite) |
 | Windows Server 2022 | CI-tested (pre-11 generation) |
-| macOS (ARM64) | Coverage only — included in the combined 100% coverage measurement; not fully tested |
+| macOS (ARM64) | CI-tested (full suite per push) |
 
 **Telemetry: none.** Nothing is ever collected or sent. **License:** Apache-2.0
 — see [LICENSE](LICENSE) / [NOTICE](NOTICE).
 
-## Why NUPM
+## Everyday extras
 
-### For developers who care about engineering quality
-- **100% statement + branch coverage** — every statement and branch in `nupm/` is exercised by the test suite, measured via combined multi-platform CI (Linux, Windows, macOS).
-- **Deterministic lockfiles** — `novium.lock.json` is content-hashed and byte-reproducible; no timestamps, no drift.
-- **Typing and linting enforced** — `ruff` and `mypy` run in CI; Python is typed and linted.
-- **VERSIONINFO embedded** — Windows EXEs carry FileVersion, CompanyName, and product metadata; SmartScreen context is explicit.
-- **No telemetry** — nothing is collected or sent. Ever.
+| Command | What it does |
+|---------|--------------|
+| `nupm status` | One-glance project + machine dashboard (`--json`) |
+| `nupm doctor` | Check cache, registry, toolchains, PATH, shell integration |
+| `nupm cache du --top 10` | What's eating your disk; `cache gc` reclaims it |
+| `nupm log` / `nupm restore` | What changed; put it back |
+| `nupm benchmark` | Startup/latency medians and install throughput → ETA |
 
-### For developers who build with AI agents and headless tooling
-- **Registry is just JSON over HTTP** — `registry.json` on GitHub Pages. Any agent or script can fetch it with no auth, no API key, no SDK.
-- **CLI-first, no GUI** — `nupm i <package>` from a shell script; every operation is scriptable and scriptable-friendly.
-- **Headless by design** — no GUI dependencies; ideal for containers, runners, and CI.
-- **Dev tools ready out of the box** — Playwright, Puppeteer, Chromium, Node, Python, Rust, Go — one command to install anything an AI agent needs to browse, scrape, or build.
-- **One command per OS** — `curl | bash` or `iwr | iex`; fresh PC to working environment in one line.
-
-### For teams that care about cross-platform parity
-- **Tested on Windows 11 x86_64, Windows ARM64, Windows Server 2022, Ubuntu 22.04, Ubuntu latest, Fedora 44 ARM64 (QEMU), Arch Linux ARM (QEMU)** — full suite on every target.
-- **macOS coverage** — included in the combined 100% coverage measurement via `macos-latest` CI.
-- **Same suite everywhere** — the same pytest suite runs on every platform; no "it works on my machine" gaps.
-
-## Official registry (static, static-hosted)
-
-**`https://invarisum.github.io/Novium-Universal-Package-Manager/registry.json`**
-
-A static GitHub Pages registry — no account required to read, no API key, no hosted account to moderate. Any agent or script can `curl` it and install. This is the registry `nupm --registry https://invarisum.github.io/Novium-Universal-Package-Manager/registry.json` points to by default for `search` and `install`.
-
-Registered packages include browsers (Chrome, Firefox, Safari, Opera, Vivaldi), runtimes (Python 3.10–3.13, Node.js, Java 8/17/21, Go, Rust), dev tools (Git, VS Code, JetBrains tools, Postman, Docker Desktop), media (Spotify, VLC, Blender), security (Wireshark, Nmap, Bitwarden), and system tools (PowerToys, Windows Terminal, PuTTY, WinSCP).
-
-See `nupm --registry https://invarisum.github.io/Novium-Universal-Package-Manager/registry.json search` for the full list.
+Everything else (`setup` options, `dev-tools`, `share`, the `novium` family,
+runtimes, flags, config, env vars) is in the
+**[full command reference](COMMANDS.md)**.
 
 ## Hack on it
 
@@ -178,4 +218,5 @@ python -m ruff check . && python -m mypy nupm
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
+[docs/INSTALL.md](docs/INSTALL.md), [docs/error_codes.md](docs/error_codes.md),
 the [roadmap](docs/ROADMAP.md), and the [changelog](CHANGELOG.md).

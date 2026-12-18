@@ -9,19 +9,20 @@ from typing import Any
 
 from ..cache import PackageCache
 from ..registry import PackageRegistry
-from .abi_codes import (
-    ABI_FUNCTIONS,
-    NOVIUM_PKG_ERR_CHECKSUM,
-    NOVIUM_PKG_ERR_CONFLICT,
-    NOVIUM_PKG_ERR_GENERIC,
-    NOVIUM_PKG_ERR_INVALID_ARG,
-    NOVIUM_PKG_ERR_NOT_FOUND,
-    NOVIUM_PKG_ERR_SECURITY,
-    NOVIUM_PKG_OK,
-)
+from . import abi_codes as _generated
 
 # Status codes and exported functions are generated from novium_pkg_abi.h
-# (single source of truth). Re-exported here for backwards compatibility.
+# (single source of truth, see scripts/gen_c_abi.py). They are re-declared
+# here as explicit module attributes so the FFI contract is verifiable in
+# this file itself (novium_pkg_abi.h <-> c_abi.py drift checks read these).
+NOVIUM_PKG_OK = _generated.NOVIUM_PKG_OK
+NOVIUM_PKG_ERR_GENERIC = _generated.NOVIUM_PKG_ERR_GENERIC
+NOVIUM_PKG_ERR_NOT_FOUND = _generated.NOVIUM_PKG_ERR_NOT_FOUND
+NOVIUM_PKG_ERR_CONFLICT = _generated.NOVIUM_PKG_ERR_CONFLICT
+NOVIUM_PKG_ERR_CHECKSUM = _generated.NOVIUM_PKG_ERR_CHECKSUM
+NOVIUM_PKG_ERR_SECURITY = _generated.NOVIUM_PKG_ERR_SECURITY
+NOVIUM_PKG_ERR_INVALID_ARG = _generated.NOVIUM_PKG_ERR_INVALID_ARG
+ABI_FUNCTIONS = _generated.ABI_FUNCTIONS
 __all__ = [
     "ABI_FUNCTIONS",
     "NOVIUM_PKG_ERR_CHECKSUM",

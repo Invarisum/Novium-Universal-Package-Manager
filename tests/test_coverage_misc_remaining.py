@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import socket
+from pathlib import Path
 
 import pytest
 
@@ -73,6 +74,31 @@ def test_software_disk_cache_invalid_tools_returns_none(tmp_path, monkeypatch):
     data["tools"] = []  # corrupted payload -> treated as no cache
     cache_file.write_text(json.dumps(data), encoding="utf-8")
     assert software._load_detection_cache(sig) is None
+
+
+def test_spawn_detached_anchors_cwd_even_when_home_unwritable(
+        tmp_path, monkeypatch):
+    """The `except OSError -> Path.home()` fallback for the daemon anchor."""
+    from nupm import daemon
+
+    monkeypatch.setenv("NOVIUM_HOME", str(tmp_path / "unwritable" / "novium"))
+    # Make mkdir fail: put a FILE where the directory would go.
+    blocker = tmp_path / "unwritable" / "novium"
+    blocker.parent.mkdir(parents=True, exist_ok=True)
+    blocker.write_text("not a dir", encoding="utf-8")
+
+    spawned = []
+
+    class FakePopen:
+        def __init__(self, argv, **kwargs):
+            spawned.append(kwargs.get("cwd"))
+
+    import subprocess as _subprocess
+
+    monkeypatch.setattr(_subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "realhome")
+    daemon.spawn_detached(["python", "-c", "pass"])
+    assert spawned == [str(tmp_path / "realhome")]
 
 
 def test_jobs_dir_absolute_cache_dir(tmp_path, monkeypatch):

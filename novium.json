@@ -1,42 +1,15 @@
 {
   "name": "novium_upm",
-  "version": "1.4.0b3",
+  "version": "1.4.0",
   "edition": "2024",
   "kind": "workspace",
-  "description": "Novium Universal Package Manager v1.4.0b3 \u2014 package, dependency, asset, build/run, isolation (env) and hardening manager for the entire Novium software stack",
+  "description": "Novium Universal Package Manager — unified package, runtime, model and tool manager for the Novium stack",
   "license": "Apache-2.0",
-  "authors": [
-    "Invarisum-Novium systems division"
-  ],
-  "repository": "https://github.com/novium-stack/novium-upm",
-  "build": {
-    "target": "native",
-    "profile": "debug"
-  },
-  "ecosystem": {
-    "workspace": "..\\novium.workspace.json",
-    "role": "universal-package-manager",
-    "contracts": {
-      "cache_root": "%APPDATA%/novium/pkg and ~/.novium/pkg",
-      "manifest": "novium.json / nupm.json",
-      "lockfile": "novium.lock.json",
-      "c_abi": "novium_pkg_* in bridge/novium_pkg_abi.h"
-    },
-    "stress": {
-      "suite": "pkgmanager",
-      "command": "python -m novium_stress --tier quick --only pkgmanager",
-      "report": "STRESS_REPORT.md"
-    },
-    "nupm": {
-      "install_editable": "pip install -e .",
-      "workspace_audit": "nupm workspace audit --path ..",
-      "stress": "nupm stress --path .",
-      "harden": "nupm h --path .",
-      "env": "nupm env create --venv",
-      "lock": "nupm lock verify",
-      "lint": "python -m ruff check .",
-      "ci": "nupm ci --no-build --no-test --no-workspace",
-      "tiny": "python nupm.py b|r|t|up|i|h"
-    }
+  "artifacts": {
+    "cli": "novium-upm.py",
+    "tests": "tests",
+    "security": "nupm/security.py",
+    "manifest_mod": "nupm/manifest.py",
+    "abi_header": "nupm/bridge/novium_pkg_abi.h"
   }
 }

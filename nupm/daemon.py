@@ -127,6 +127,18 @@ def spawn_detached(argv: list[str]) -> None:
     env = {k: v for k, v in os.environ.items()
            if k != "_MEIPASS" and not k.startswith("_PYI_")}
 
+    # Anchor the daemon's CWD at a stable directory: the child must never
+    # inherit the caller's working directory, or it pins that directory
+    # (Windows cannot delete a directory that is any process's CWD) and
+    # temp/project dirs become undeletable until reboot. Protocol v2 sends
+    # the client's CWD per request, so nothing is lost by this.
+    anchor = Path(os.environ.get("NOVIUM_HOME", "") or
+                  Path.home() / ".novium")
+    try:
+        anchor.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        anchor = Path.home()
+
     flags = 0
     if sys.platform == "win32":
         flags = (getattr(subprocess, "DETACHED_PROCESS", 0)
@@ -135,7 +147,8 @@ def spawn_detached(argv: list[str]) -> None:
     try:
         subprocess.Popen(argv, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         creationflags=flags, close_fds=True, env=env)
+                         creationflags=flags, close_fds=True, env=env,
+                         cwd=str(anchor))
     except (OSError, subprocess.SubprocessError):
         if flags:
             # Job may not allow breakaway; retry with plain detached flags.
@@ -143,7 +156,8 @@ def spawn_detached(argv: list[str]) -> None:
                                      0x01000000)
             subprocess.Popen(argv, stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             creationflags=plain, close_fds=True, env=env)
+                             creationflags=plain, close_fds=True, env=env,
+                             cwd=str(anchor))
         else:
             raise
 

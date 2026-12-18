@@ -259,7 +259,9 @@ class TestCiGate(unittest.TestCase):
             _write_manifest(d)
             rc, out = _run(["ci", "--no-build", "--no-test", "--no-workspace", "--json"], d)
             self.assertEqual(rc, 0)
-            payload = json.loads(out)
+            # Tolerate trailing non-JSON output (spawned children may write to
+            # the redirected stream after the command returned).
+            payload = json.JSONDecoder().raw_decode(out[out.index("{"):])[0]
             self.assertTrue(payload["ok"])
             names = {s["stage"] for s in payload["stages"]}
             self.assertIn("lock", names)
