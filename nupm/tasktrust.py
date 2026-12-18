@@ -125,6 +125,9 @@ def save_trust(project_dir: Path, data: dict) -> None:
     project's ``.novium`` directory.
     """
     path = trust_file(project_dir)
+    from .filelog import snapshot
+
+    snapshot(path, command="tasktrust.save")
     directory = path.parent
     directory.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(_normalize(data), indent=2, sort_keys=True) + "\n"

@@ -3,10 +3,36 @@
 Auto-starting the persistent daemon is a production performance optimisation;
 tests must not spawn detached processes or depend on a previous run's state.
 Individual daemon tests override this with ``monkeypatch`` where needed.
+
+Registry isolation: since the hosted registry is the production default,
+every test would otherwise hit the real network when it constructs a
+``PackageRegistry`` without an explicit URL. The autouse fixture points
+``$NOVIUM_REGISTRY`` at an empty local registry so the suite stays hermetic;
+tests that exercise the hosted-default behaviour override it themselves.
 """
 from __future__ import annotations
 
+import json
+
 import pytest
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _empty_default_registry(tmp_path_factory):
+    registry_dir = tmp_path_factory.mktemp("default-registry")
+    (registry_dir / "registry.json").write_text(
+        json.dumps({"name": "test", "registry_version": "1.0",
+                    "packages": {}}),
+        encoding="utf-8")
+    import os
+
+    previous = os.environ.get("NOVIUM_REGISTRY")
+    os.environ["NOVIUM_REGISTRY"] = str(registry_dir)
+    yield
+    if previous is None:
+        os.environ.pop("NOVIUM_REGISTRY", None)
+    else:
+        os.environ["NOVIUM_REGISTRY"] = previous
 
 
 @pytest.fixture(scope="session", autouse=True)

@@ -80,12 +80,14 @@ for _cmd in (
     "cmd_clean", "cmd_completion", "cmd_config", "cmd_daemon",
     "cmd_devtools", "cmd_doctor", "cmd_env", "cmd_error_code",
     "cmd_explain", "cmd_export", "cmd_export_cdeps", "cmd_fetch", "cmd_fix",
+    "cmd_log",
     "cmd_git", "cmd_harden", "cmd_help", "cmd_import", "cmd_index", "cmd_info",
     "cmd_init", "cmd_install", "cmd_job", "cmd_joke", "cmd_keygen",
     "cmd_licenses", "cmd_lint", "cmd_list", "cmd_lock", "cmd_manifest",
     "cmd_new", "cmd_novium", "cmd_outdated", "cmd_pack", "cmd_plugin",
     "cmd_profile", "cmd_prune", "cmd_publish", "cmd_quickstart", "cmd_r",
     "cmd_register", "cmd_register_cloud", "cmd_register_local", "cmd_reinstall",
+    "cmd_restore",
     "cmd_remove", "cmd_repair", "cmd_rollback", "cmd_runtime", "cmd_sbom",
     "cmd_search", "cmd_self_update", "cmd_serve", "cmd_share", "cmd_shell",
     "cmd_sign_index", "cmd_software", "cmd_status", "cmd_stress", "cmd_t",
@@ -652,6 +654,28 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                         help="Emit machine-readable JSON")
     p_code.set_defaults(func=cmd_error_code)
 
+    # Git-like history for every file NUPM writes.
+    p_log = subparsers.add_parser(
+        "log", help="Show what NUPM changed (per file, or the recent tail)")
+    p_log.add_argument("path", nargs="?", default="",
+                       help="File to inspect (omit for the global tail)")
+    p_log.add_argument("--limit", type=int, default=0,
+                       help="Max entries to show (default: 30 global tail)")
+    p_log.add_argument("--json", action="store_true",
+                       help="Emit machine-readable JSON")
+    p_log.set_defaults(func=cmd_log)
+
+    p_restore = subparsers.add_parser(
+        "restore",
+        help="Restore a file from NUPM history (undo installs, cleans, edits)")
+    p_restore.add_argument("file", nargs="?", default="",
+                           help="File to restore")
+    p_restore.add_argument("--to", type=int, default=0, metavar="N",
+                           help="Restore the Nth-newest snapshot (0 = latest)")
+    p_restore.add_argument("--json", action="store_true",
+                           help="Emit machine-readable JSON")
+    p_restore.set_defaults(func=cmd_restore)
+
     # One-glance health dashboard: project, sync state, cache, daemon.
     p_status = subparsers.add_parser(
         "status", help="One-glance project + machine health dashboard")
@@ -834,6 +858,10 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_search = subparsers.add_parser("search", help="Search registries for packages")
     p_search.add_argument("query", nargs="?", default="", help="Name/description/tag substring")
     p_search.add_argument("--kind", help="Filter by package kind")
+    for _flag in ("browser", "lang", "editor", "media", "dev", "runtime",
+                  "terminal"):
+        p_search.add_argument(f"--{_flag}", action="store_true",
+                              help=f"Only show {_flag}-related packages")
     p_search.add_argument("--via", choices=_BACKEND_NAMES, default="",
                           help="Search pip/uv/cargo/go/apt instead of NUPM registries")
     p_search.add_argument("--dry-run", action="store_true",

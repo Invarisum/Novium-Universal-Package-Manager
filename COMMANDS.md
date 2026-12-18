@@ -119,6 +119,9 @@ nupm i --from-page https://example.com/downloads --pick 2
 | `nupm why-not <spec>` | Explain whether a version is installable here |
 | `nupm outdated` | Show newer versions (`--digest`, `--json`) |
 | `nupm search [query]` | Search the hosted registry — omit the query to list **every** package (`--kind`, `--json`, `--via`) |
+| `nupm search --browser/--lang/--editor/--media/--dev/--runtime/--terminal` | Category filters — combinable (AND across flags, keyword OR within); work with `--json` |
+| `nupm log [file]` | What NUPM changed — history for one file or the recent global tail (`--json`, `--limit N`) |
+| `nupm restore <file> [--to N]` | Undo: restore any NUPM-touched file (installs, cleans, edits). Restores are themselves snapshotted, so they're always undoable (`--json`) |
 | `nupm info <pkg>` | Show package details |
 | `nupm fetch` / `download` | Resumable, checksum-verified downloads (`--from`, `--json`, `--background`) |
 | `nupm export-c-deps` | Generate `.novium-cdeps.json` for the C/C++ compiler |

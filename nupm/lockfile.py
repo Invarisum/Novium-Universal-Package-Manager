@@ -134,6 +134,9 @@ class Lockfile:
         """
         target_dir = directory or Path.cwd()
         target_file = target_dir / "novium.lock.json"
+        from .filelog import snapshot
+
+        snapshot(target_file, command="lockfile.save")
         target_file.parent.mkdir(parents=True, exist_ok=True)
 
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=target_file.parent, delete=False) as tf:

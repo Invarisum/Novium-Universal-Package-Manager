@@ -106,6 +106,9 @@ def load_registrations() -> dict[str, RegisteredSource]:
 def save_registrations(sources: dict[str, RegisteredSource]) -> Path:
     """Atomically persist the registrations database."""
     path = registrations_path()
+    from .filelog import snapshot
+
+    snapshot(path, command="register.save")
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {"sources": {name: s.to_dict() for name, s in sources.items()}}
     tmp = path.with_name(path.name + ".tmp")

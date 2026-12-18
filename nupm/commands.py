@@ -721,6 +721,13 @@ def cmd_profile(args: argparse.Namespace) -> int:
         if bool(getattr(args, "dry_run", False)):
             print(f"[dry-run] would remove custom profile '{name}'")
             return 0
+        import contextlib
+
+        from .filelog import snapshot
+        from .profiles import GLOBAL_PROFILES_FILE
+
+        with contextlib.suppress(Exception):
+            snapshot(GLOBAL_PROFILES_FILE, command="profile.remove")
         removed = False
         # Remove from project novium.json.
         try:
@@ -824,6 +831,9 @@ def cmd_bundle(args: argparse.Namespace) -> int:
             print(f"[dry-run] would create bundle '{name}' with "
                   f"{len(specs)} package(s)")
             return 0
+        from .filelog import snapshot
+
+        snapshot(_bundle_path(p_dir, name), command="bundle.create")
         _save_bundle(p_dir, name, data)
         print(f"nupm bundle: created '{name}' with {len(specs)} package(s):")
         for s in specs:
@@ -896,6 +906,9 @@ def cmd_bundle(args: argparse.Namespace) -> int:
         if bool(getattr(args, "dry_run", False)):
             print(f"[dry-run] would remove bundle '{name}' ({path})")
             return 0
+        from .filelog import snapshot
+
+        snapshot(path, command="bundle.remove")
         if not getattr(args, "yes", False):
             if not sys.stdin.isatty():
                 print("nupm bundle remove: non-interactive; pass --yes.",
@@ -1655,6 +1668,39 @@ def _ver_sort_key(v: str) -> tuple[int, SemVer]:
     return (1, sv) if sv is not None else (0, SemVer.parse("0.0.0"))
 
 
+#: Category filters for `nupm search --browser/--lang/...`: each flag keeps
+#: packages whose name/description/tags contain ANY keyword (OR within a
+#: filter); enabling several flags ANDs the groups.
+SEARCH_FILTERS: dict[str, tuple[str, ...]] = {
+    "browser": ("chrome", "firefox", "safari", "edge", "opera", "vivaldi",
+                "brave", "tor browser", "waterfox", "maxthon", "yandex",
+                "basilisk", "browser"),
+    "lang": ("python", "nodejs", "node ", "openjdk", "jdk ", "java ",
+             "golang", "go-lang", "go ", "rustup", "rust", "strawberryperl",
+             "perl", "php", "ruby", "lua", "dotnet", "sdkman", "compiler"),
+    "editor": ("visualstudiocode", "vs code", "vscode", "notepad++",
+               "neovim", "sublime", "vim ", "emacs", "intellij",
+               "jetbrains", "studio code", "editor"),
+    "media": ("vlc", "spotify", "blender", "obs ", "audacity", "gimp",
+              "inkscape", "handbrake", "ffmpeg", "mpv", "itunes", "kdenlive",
+              "media player", "video", "music"),
+    "dev": ("docker", "postman", "insomnia", "wireshark", "putty", "winscp",
+            "terraform", "kubernetes", "kubectl", "httpie", "git ", "git.",
+            "github", "gitlab", "api client"),
+    "runtime": ("runtime", "jdk", "jre", "dotnet", "nodejs", "python",
+                "rustup", "golang", "openjdk", "interpreter"),
+    "terminal": ("terminal", "alacritty", "wezterm", "powershell", "kitty",
+                 "hyper", "conemu", "ssh "),
+}
+
+
+def _matches_filters(entry: dict[str, Any],
+                     enabled: list[str]) -> bool:
+    blob = " ".join([entry["name"], entry["description"],
+                     " ".join(entry["tags"] or [])]).lower()
+    return all(any(kw in blob for kw in SEARCH_FILTERS[f]) for f in enabled)
+
+
 def cmd_search(args: argparse.Namespace) -> int:
     """Search registry indexes (name/description/tags) for matching packages."""
     if getattr(args, "via", ""):
@@ -1692,12 +1738,16 @@ def cmd_search(args: argparse.Namespace) -> int:
                 entry["tags"] = meta["tags"]
 
     results = []
+    enabled_filters = [f for f in SEARCH_FILTERS
+                       if getattr(args, f.replace("-", "_"), False)]
     for entry in merged.values():
         if kind_filter and entry["kind"] != kind_filter:
             continue
         blob = " ".join([entry["name"], entry["description"],
                          " ".join(entry["tags"] or [])]).lower()
         if query and query not in blob:
+            continue
+        if not _matches_filters(entry, enabled_filters):
             continue
         versions = sorted(entry["versions"], key=_ver_sort_key, reverse=True)
         results.append({
@@ -2062,6 +2112,9 @@ def cmd_config(args: argparse.Namespace) -> int:
             out_lines.append(ln)
         if not replaced:
             out_lines.append(line.rstrip("\n"))
+        from .filelog import snapshot
+
+        snapshot(target, command="config.set")
         target.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
         print(f"nupm config: set {key} = {value!r} in {target}")
         return 0
@@ -3588,6 +3641,15 @@ def cmd_clean(args: argparse.Namespace) -> int:
             if target.is_dir() or target.is_file():
                 would_clean.append(label)
         else:
+            from .filelog import snapshot
+
+            if target.is_file():
+                snapshot(target, command="clean")
+            elif target.is_dir():
+                for f in sorted(target.rglob("*")):
+                    if f.is_file() and f.suffix in (".json", ".cmd", ".ps1",
+                                                    ".sh", ".conf", ".txt"):
+                        snapshot(f, command="clean")
             if target.is_dir():
                 shutil.rmtree(target, ignore_errors=True)
                 cleaned.append(label)
@@ -3643,6 +3705,9 @@ def cmd_git(args: argparse.Namespace) -> int:
         if bool(getattr(args, "dry_run", False)):
             print(f"[dry-run] would add Novium entries to {gitignore}")
             return 0
+        from .filelog import snapshot
+
+        snapshot(gitignore, command="git.ignore")
         with gitignore.open("a", encoding="utf-8") as fh:
             if existing and not existing.endswith("\n"):
                 fh.write("\n")
@@ -3705,9 +3770,14 @@ def cmd_git(args: argparse.Namespace) -> int:
         if manifest.is_file():
             _subprocess.run(["git", "add", str(manifest)], cwd=p_dir, check=True)
             _subprocess.run(["git", "add", str(gitignore)], cwd=p_dir, check=True)
+            # --no-gpg-sign + -c commit.gpgsign=false: a global
+            # `commit.gpgsign` with a passphrase-protected key would block
+            # this automated commit on a PIN prompt forever.
             commit = _subprocess.run(
-                ["git", "commit", "-m", "chore(nupm): add novium.json and .gitignore"],
-                cwd=p_dir, capture_output=True, text=True)
+                ["git", "commit", "--no-gpg-sign",
+                 "-c", "commit.gpgsign=false", "-m",
+                 "chore(nupm): add novium.json and .gitignore"],
+                cwd=p_dir, capture_output=True, text=True, timeout=60)
             if commit.returncode == 0:
                 print("nupm git init: committed novium.json and .gitignore")
             else:
@@ -4388,6 +4458,9 @@ def cmd_shell(args: argparse.Namespace) -> int:
     if bool(getattr(args, "dry_run", False)):
         print(f"[dry-run] would install {shell} init into {target}")
         return 0
+    from .filelog import snapshot
+
+    snapshot(target, command="shell.init")
     path = install(snippet, target)
     print(f"nupm: installed {shell} init in {path}")
     print(f"nupm: restart the shell (or dot-source {path}) to apply it")
@@ -4465,6 +4538,81 @@ def cmd_help(args: argparse.Namespace) -> int:
     print("Global flags: --yes --json --quiet --verbose --advanced")
     print()
     print("Use `nupm help all` or `nupm --advanced` to see every command.")
+    return 0
+
+
+def cmd_log(args: argparse.Namespace) -> int:
+    """Git-like history: what NUPM changed, per file or globally."""
+    from . import filelog
+    from .ux import human_bytes
+
+    path_arg = (getattr(args, "path", "") or "").strip()
+    json_out = bool(getattr(args, "json", False))
+    limit = int(getattr(args, "limit", 0) or 0) or (
+        filelog.DEFAULT_TAIL if not path_arg else 10_000)
+    entries = (filelog.entries_for(Path(path_arg)) if path_arg
+               else filelog.recent(limit))
+    if json_out:
+        print(json.dumps({"entries": entries, "count": len(entries)},
+                         indent=2, sort_keys=True))
+        return 0
+    if not entries:
+        if path_arg:
+            print(f"No history for {path_arg}.")
+        else:
+            print("No history yet. NUPM records file changes as they happen "
+                  "(see `nupm restore`).")
+        return 0
+    title = f"History for {path_arg}" if path_arg else "Recent NUPM file changes"
+    print(f"{title} (newest first):")
+    for e in entries[:limit]:
+        when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["ts"]))
+        state = "DELETED" if e.get("deleted") else human_bytes(
+            int(e.get("bytes") or 0))
+        print(f"  {when}  {state:>10}  {e.get('command') or '-':18} "
+              f"{e['path']}")
+    return 0
+
+
+def cmd_restore(args: argparse.Namespace) -> int:
+    """Restore a file from its NUPM history (undo for every tracked write)."""
+    from . import filelog
+    from .ux import human_bytes
+
+    path_arg = getattr(args, "file", "")
+    if not path_arg:
+        print("nupm restore: a file path is required.", file=sys.stderr)
+        return 2
+    target = Path(path_arg)
+    offset = int(getattr(args, "to", 0) or 0)
+    if getattr(args, "json", False):
+        result = filelog.restore(target, offset=offset,
+                                 command="restore")
+        print(json.dumps({"file": str(target), **result},
+                         indent=2, sort_keys=True))
+        return 0 if result.get("restored") else 1
+    history = filelog.entries_for(target)
+    if not history:
+        print(f"No history for {target}.", file=sys.stderr)
+        return 1
+    if offset >= len(history):
+        print(f"nupm restore: only {len(history)} snapshot(s) available.",
+              file=sys.stderr)
+        return 1
+    result = filelog.restore(target, offset=offset, command="restore")
+    if not result.get("restored"):
+        print(f"nupm restore: {result.get('error')}", file=sys.stderr)
+        return 1
+    if result.get("deleted"):
+        print(f"Restored {target} to its state before "
+              f"'{result.get('command') or 'unknown'}' "
+              f"(file was absent then — removed current copy).")
+    else:
+        print(f"Restored {target} "
+              f"({human_bytes(int(result.get('bytes') or 0))}, from "
+              f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(result['from_ts']))}).")
+    print("Undo this restore with: nupm restore "
+          f"{target}   (the pre-restore state was recorded).")
     return 0
 
 
