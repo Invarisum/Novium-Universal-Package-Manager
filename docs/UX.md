@@ -38,7 +38,7 @@ NOVIUM_AGENT=1 nupm doctor           # preset: quiet + json + non-interactive
 ```
 
 These flags are scoped to one command; nested dispatch (the family CLI and
-standalone `novium`) inherits them. See `docs/JSON_SCHEMA.md` for the exit-code
+standalone `novium`) inherits them. See `docs/error_codes.md` for the exit-code
 and JSON contract.
 
 ## Sharing files on the local network

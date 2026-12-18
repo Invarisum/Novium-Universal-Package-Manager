@@ -98,25 +98,25 @@ projects, so most need no configuration. **Every command accepts `--dry-run`**,
 and the agent-facing commands (`search`, `install`, `list`, `uninstall`,
 `status`, `code`, …) accept `--json`.
 
-## When something goes wrong: error codes + undo
+## When something goes wrong: error codes + one-command undo
 
-Every failure prints a code, a one-line inspection, a **fix route**, and a
-link to the full catalog:
+Every failure prints a code, a one-line inspection, a **fix route** (the
+small recovery that always works), and a link to the full catalog:
 
 ```
 code 2-04: checksum mismatch
   inspection: downloaded artifact hash does not match the recorded SHA-256
   fix route:  nupm i --reinstall <pkg>   (re-downloads and re-verifies)
-  reference:  https://github.com/.../docs/error_codes.md#2-04
+  reference:  https://github.com/Invarisum/Novium-Universal-Package-Manager/blob/main/docs/error_codes.md#2-04
 ```
 
 - `nupm code <X-XX>` explains any code in the terminal (`--list`, `--json`).
   Categories: `0` success/info · `1` nupm core · `2` install · `3` network ·
-  `4` build/test · `5` other.
+  `4` build/test · `5` other — 74 codes, each with its fix route.
 - **`nupm log [file]`** shows what NUPM changed; **`nupm restore <file>`**
   puts it back — installs, cleans, edits, even deletions. Restores are
   themselves snapshotted, so undoing an undo always works.
-- Full catalog: [docs/error_codes.md](docs/error_codes.md) (74 codes).
+- Full catalog: [docs/error_codes.md](docs/error_codes.md).
 
 ## How it works
 
@@ -196,14 +196,16 @@ PuTTY, WinSCP). Prefer the winget CLI? `nupm i --via winget <id>` (alias
 **Telemetry: none.** Nothing is ever collected or sent. **License:** Apache-2.0
 — see [LICENSE](LICENSE) / [NOTICE](NOTICE).
 
-## Everyday extras
+## Health, history & housekeeping
 
 | Command | What it does |
 |---------|--------------|
 | `nupm status` | One-glance project + machine dashboard (`--json`) |
 | `nupm doctor` | Check cache, registry, toolchains, PATH, shell integration |
+| `nupm log [file]` | What NUPM changed — per file or the recent global tail |
+| `nupm restore <file>` | Undo: installs, cleans, edits, even deletions |
+| `nupm code <X-XX>` | Explain any error/success code in the terminal |
 | `nupm cache du --top 10` | What's eating your disk; `cache gc` reclaims it |
-| `nupm log` / `nupm restore` | What changed; put it back |
 | `nupm benchmark` | Startup/latency medians and install throughput → ETA |
 
 Everything else (`setup` options, `dev-tools`, `share`, the `novium` family,
