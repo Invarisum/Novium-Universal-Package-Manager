@@ -193,7 +193,7 @@ class Lockfile:
             return None
 
         try:
-            content = p.read_text(encoding="utf-8")
+            content = p.read_text(encoding="utf-8-sig")
             data = json.loads(content)
             return cls.from_dict(data)
         except Exception:

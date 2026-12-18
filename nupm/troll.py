@@ -260,12 +260,22 @@ def active() -> bool:
 
 
 def random_joke() -> str:
+    from . import videomode
+
+    index = videomode.joke_index(len(_TROLL_JOKES))
+    if index is not None:
+        return _TROLL_JOKES[index]
     return random.choice(_TROLL_JOKES)
 
 
 def typo_joke(bad: str, good: str) -> str:
     """A one-line needle aimed at a misspelled command/flag."""
-    return random.choice(_TYPO_JOKES).format(bad=bad, good=good or "something sensible")
+    from . import videomode
+
+    index = videomode.joke_index(len(_TYPO_JOKES))
+    needle = (_TYPO_JOKES[index] if index is not None
+              else random.choice(_TYPO_JOKES))
+    return needle.format(bad=bad, good=good or "something sensible")
 
 
 def line(joke: str = "") -> str:

@@ -498,7 +498,9 @@ class NoviumManifest:
             raise ManifestError(f"Manifest file not found: {p}")
 
         try:
-            content = p.read_text(encoding="utf-8")
+            # utf-8-sig: Windows editors (Notepad, PowerShell 5.1 `Set-Content
+            # -Encoding UTF8`) prepend a BOM; strip it instead of failing JSON.
+            content = p.read_text(encoding="utf-8-sig")
             data = json.loads(content)
         except json.JSONDecodeError as exc:
             raise ManifestError(f"Invalid JSON in manifest {p}: {exc}") from exc

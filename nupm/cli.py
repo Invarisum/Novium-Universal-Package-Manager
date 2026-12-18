@@ -223,6 +223,13 @@ def _json_requested(argv: list[str] | None = None) -> bool:
     return "--json" in argv
 
 
+def _display_version() -> str:
+    """Version string shown on camera; the studio can override it (video mode)."""
+    from .videomode import version_override
+
+    return version_override() or _pkg_version
+
+
 def _json_error(message: str, *, exit_code: int = 2, code: str = "",
                 **extra) -> None:
     """Emit one machine-readable error line on stderr.
@@ -543,7 +550,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
         description="Novium Universal Package Manager (NUPM) - Unified package and asset manager for the Novium stack.",
     )
     parser.add_argument("--registry", default="", help="Registry URL or local path override")
-    parser.add_argument("--version", action="version", version=f"nupm {_pkg_version}")
+    parser.add_argument("--version", action="version",
+                        version=f"nupm {_display_version()}")
     parser.add_argument("--quiet", action="store_true", help="Only print essential output")
     parser.add_argument("--json", dest="global_json", action="store_true",
                         help="Machine-readable output where supported")
@@ -1819,7 +1827,7 @@ def main(argv: list[str] | None = None) -> int:
     fast_argv = list(argv if argv is not None else sys.argv[1:])
     _warn_untested_python()
     if fast_argv in (["--version"], ["-V"]):
-        print(f"nupm {_pkg_version}")
+        print(f"nupm {_display_version()}")
         raise SystemExit(0)
 
     # Internal flag: start the persistent daemon as a detached process.

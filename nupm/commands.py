@@ -5380,7 +5380,18 @@ def cmd_lock(args: argparse.Namespace) -> int:
 
     lock = Lockfile.load(p_dir)
     if lock is None:
-        print("No lockfile found. Run `nupm i` or `nupm lock create --registry-url <url>` first.", file=sys.stderr)
+        from .lockfile import LOCKFILE_NAMES
+
+        corrupt = next((p_dir / name for name in LOCKFILE_NAMES
+                        if (p_dir / name).is_file()), None)
+        if corrupt is None:
+            print("No lockfile found. Run `nupm i` or `nupm lock create --registry-url <url>` first.", file=sys.stderr)
+            return 1
+        from .errors import format_error
+
+        print(f"{corrupt.name} exists but could not be parsed — the lockfile is corrupt.",
+              file=sys.stderr)
+        print(format_error("1-04", f"{corrupt.name}: not valid JSON"), file=sys.stderr)
         return 1
 
     if args.action == "hash":
@@ -5446,6 +5457,9 @@ def cmd_lock(args: argparse.Namespace) -> int:
     print(f"lock: {len(problems)} problem(s):")
     for p in problems:
         print(f"  - {p}")
+    from .errors import format_error
+
+    print(format_error("1-04", f"{len(problems)} problem(s) in novium.lock.json"))
     return 1
 
 

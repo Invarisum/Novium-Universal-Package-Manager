@@ -7,7 +7,8 @@ workflow validates tag ``v1.4`` against pyproject ``1.4.0``):
     python scripts/prepare_stable.py [--version 1.4.0] [--commit]
 
 Bumps: pyproject.toml, pixi.toml, nupm/__init__.py (both __version__ and
-the no-metadata fallback), novium.json. Refuses to run when the working
+the no-metadata fallback), novium-upm.py (--version fallback), novium.json.
+Refuses to run when the working
 tree is dirty unless ``--allow-dirty`` is given, and verifies the tag
 target with scripts/check_release_version.py.
 """
@@ -68,6 +69,11 @@ def main(argv: list[str] | None = None) -> int:
     if new != text:
         init.write_text(new, encoding="utf-8")
         changes.append("nupm/__init__.py")
+
+    upm = ROOT / "novium-upm.py"
+    if _replace(upm, r'(?m)^(\s*version\s*=\s*")[^"]+(")',
+                rf"\g<1>{version}\g<2>"):
+        changes.append("novium-upm.py")
 
     m = ROOT / "novium.json"
     text = m.read_text(encoding="utf-8")
