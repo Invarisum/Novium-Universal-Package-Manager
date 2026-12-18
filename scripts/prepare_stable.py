@@ -7,7 +7,8 @@ workflow validates tag ``v1.4`` against pyproject ``1.4.0``):
     python scripts/prepare_stable.py [--version 1.4.0] [--commit]
 
 Bumps: pyproject.toml, pixi.toml, nupm/__init__.py (both __version__ and
-the no-metadata fallback), novium-upm.py (--version fallback), novium.json.
+the no-metadata fallback), novium-upm.py (--version fallback), novium.json,
+scripts/windows_installer.py (SETUP_VERSION) and scripts/make_demo_gif.py.
 Refuses to run when the working
 tree is dirty unless ``--allow-dirty`` is given, and verifies the tag
 target with scripts/check_release_version.py.
@@ -82,6 +83,16 @@ def main(argv: list[str] | None = None) -> int:
     if new != text:
         m.write_text(new, encoding="utf-8")
         changes.append("novium.json")
+
+    wi = ROOT / "scripts" / "windows_installer.py"
+    if _replace(wi, r'(?m)^(SETUP_VERSION\s*=\s*")[^"]+(")',
+                rf"\g<1>{version}\g<2>"):
+        changes.append("scripts/windows_installer.py")
+
+    gif = ROOT / "scripts" / "make_demo_gif.py"
+    if _replace(gif, r'(?m)^(\s*"Novium Package Manager v)[^"]+(",)',
+                rf"\g<1>{version}\g<2>"):
+        changes.append("scripts/make_demo_gif.py")
 
     if not changes:
         print(f"nothing to bump: every carrier already says {version}")

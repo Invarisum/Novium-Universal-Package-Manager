@@ -103,7 +103,7 @@ def main() -> int:
     check("`version 1.4.0` shows on camera", out == "nupm 1.4.0", out)
     videomode.update(version=None)
     out = run(["--version"], demo, env).stdout.strip()
-    check("version override off shows repo version", out.startswith("nupm 1.4.0b"),
+    check("version override off shows repo version", out.startswith("nupm 1.4."),
           out)
 
     # --- 6. demo project: manifest -> lockfile ---------------------------
