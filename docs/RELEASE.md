@@ -39,9 +39,9 @@ installers already resolve.
 
 ## Notes
 
-- `winget/nupm/1.4.0.yaml` (the winget-pkgs submission) needs the released
-  installer's SHA-256, so it is generated after the release finishes (the
-  beta `1.4.0b3.yaml` remains as a worked example).
+- `winget/nupm/1.4.0.yaml` (the winget-pkgs submission) points at the
+  released `v1.4` `nupm-setup.exe` and its published SHA-256 (the beta
+  `1.4.0b3.yaml` remains as a historical worked example).
 - If any CI leg hits a macOS-arm64 runner-capacity cancellation, re-run the
   failed jobs (`gh run rerun <id> --failed`) — capacity, not code.
 - After the release: `py -m pip install -e .` on this machine already points

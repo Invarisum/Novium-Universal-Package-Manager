@@ -35,8 +35,8 @@ mypy + coverage + lock + harden), 2026-12-15, via PR #8.
 - **Verification material for the unsigned EXE:** `SHA256SUMS` now covers
   `nupm-setup.exe` (it previously omitted exactly the file users are told to
   verify), `install.sh`, unix and Chocolatey artifacts; the winget
-  submission's `InstallerSha256` was verified byte-for-byte against the
-  released `v1.4-b3` `nupm-setup.exe`.
+  manifest's `InstallerSha256` was verified byte-for-byte against the
+  released `v1.4` `nupm-setup.exe`.
 
 ## Fixed in the known-issues pass
 
@@ -132,8 +132,8 @@ mypy + coverage + lock + harden), 2026-12-15, via PR #8.
   create a Trusted Signing account / buy a certificate and set the
   secrets; no code change needed. Until then, users can verify
   `nupm-setup.exe` against `SHA256SUMS` (which now includes it) or install
-  via the winget manifest, whose `InstallerSha256` matches the released
-  EXE exactly (verified 2026-12-17).
+  via the winget manifest (`winget/nupm/1.4.0.yaml`), whose `InstallerSha256`
+  matches the released `v1.4` EXE exactly (verified 2026-12-18).
 - **GitHub `/latest` endpoint:** ~~GitHub only creates it after the first
   stable (non-prerelease) release, so during the beta train `/latest` was
   absent and the installers resolved the newest release from the releases
