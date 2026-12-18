@@ -50,6 +50,30 @@ class TestLocalRegistry(unittest.TestCase):
             self.assertEqual(entry["license"], "MIT")
             self.assertIs(entry["header_only"], True)
 
+    def test_option_source_label_does_not_shadow_url(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            index = {
+                "packages": {
+                    "wingetdemo": {"1.0.0": {
+                        "kind": "winget", "url": "https://example.com/a.msi",
+                        "options": {"source": "winget-pkgs"},
+                    }},
+                    "registered": {"1.0.0": {
+                        "kind": "lang",
+                        "options": {"source": "pkgs/registered.nupkg"},
+                    }},
+                },
+            }
+            (root / "registry.json").write_text(json.dumps(index), encoding="utf-8")
+            data = PackageRegistry(str(root)).load_index()
+            winget_entry = data["packages"]["wingetdemo"]["1.0.0"]
+            self.assertNotIn("source", winget_entry)
+            self.assertEqual(winget_entry["url"], "https://example.com/a.msi")
+            reg_entry = data["packages"]["registered"]["1.0.0"]
+            self.assertTrue(reg_entry["source"].startswith("file:"))
+            self.assertTrue(reg_entry["source"].endswith("pkgs/registered.nupkg"))
+
     def test_missing_index_reports_clear_error(self):
         with tempfile.TemporaryDirectory() as td, self.assertRaises(RegistryError):
             PackageRegistry(str(Path(td) / "missing")).load_index()

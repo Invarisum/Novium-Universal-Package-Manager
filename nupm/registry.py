@@ -236,6 +236,12 @@ class PackageRegistry:
                 options = entry.get("options")
                 if isinstance(options, dict):
                     for key, value in options.items():
+                        # An entry's real artifact location is ``url``. Do not
+                        # let a flattened option (e.g. winget's source *label*
+                        # ``"winget-pkgs"``) shadow it as ``source``: the
+                        # solver prefers ``source`` and would fetch the label.
+                        if key == "source" and entry.get("url"):
+                            continue
                         entry.setdefault(key, value)
                 if not base_url:
                     continue

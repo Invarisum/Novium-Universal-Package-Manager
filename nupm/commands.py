@@ -4236,6 +4236,11 @@ def cmd_new(args: argparse.Namespace) -> int:
         for name in list_templates():
             print(f"{name:12} {describe_template(name)}")
         return 0
+    if not args.name:
+        print("nupm new: a project name is required "
+              "(usage: nupm new <template> <name>, e.g. `nupm new lang myproj`). "
+              "`nupm new list` shows templates.", file=sys.stderr)
+        return 2
     parent = Path(getattr(args, "path", ".")).resolve()
     if bool(getattr(args, "dry_run", False)):
         print(f"[dry-run] would scaffold '{args.name}' from template "
@@ -4550,7 +4555,7 @@ def cmd_log(args: argparse.Namespace) -> int:
     json_out = bool(getattr(args, "json", False))
     limit = int(getattr(args, "limit", 0) or 0) or (
         filelog.DEFAULT_TAIL if not path_arg else 10_000)
-    entries = (filelog.entries_for(Path(path_arg)) if path_arg
+    entries = (filelog.entries_for(Path(path_arg).resolve()) if path_arg
                else filelog.recent(limit))
     if json_out:
         print(json.dumps({"entries": entries, "count": len(entries)},
@@ -4583,7 +4588,9 @@ def cmd_restore(args: argparse.Namespace) -> int:
     if not path_arg:
         print("nupm restore: a file path is required.", file=sys.stderr)
         return 2
-    target = Path(path_arg)
+    # Snapshots are keyed by absolute path; resolve cwd-relative names so
+    # `nupm restore novium.json` works from inside the project.
+    target = Path(path_arg).resolve()
     offset = int(getattr(args, "to", 0) or 0)
     if getattr(args, "json", False):
         result = filelog.restore(target, offset=offset,
