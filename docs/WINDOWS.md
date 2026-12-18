@@ -8,7 +8,7 @@ Defender SmartScreen as **"unknown publisher"** or **"unknown code"**.
 This document explains how to minimize SmartScreen warnings and how to release
 NUPM for Windows without spending money on code-signing certificates.
 
-> **Beta:** v1.4 is beta software — see [Known issues](KNOWN-ISSUES.md)
+> **v1.4 stable.** See [Known issues](KNOWN-ISSUES.md) for the honest
 > before rolling this out widely.
 
 ---
@@ -18,7 +18,7 @@ NUPM for Windows without spending money on code-signing certificates.
 **One-liner (recommended)** — paste into PowerShell:
 
 ```powershell
-iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b3/install.ps1 | iex
+iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.ps1 | iex
 ```
 
 This downloads the lean source bundle, provisions a private Python only if
@@ -44,7 +44,7 @@ The self-contained setup EXE is unsigned, so SmartScreen will usually warn:
 
 There's no way to eliminate this warning without a paid EV code-signing
 certificate. The one-liner above avoids the EXE entirely.
-(**Decision, 2026-12-15:** accept the warning for the beta; signing can be
+(**Decision, 2026-12-15:** accept the warning until a signing certificate is provisioned;
 enabled later by setting the `NOVIUM_CODESIGN_PFX`/`NOVIUM_CODESIGN_PASSWORD`
 secrets — the release workflow then signs automatically. Azure Trusted
 Signing is also wired into the release workflow: set repository variable
@@ -57,7 +57,7 @@ Other methods, in order of preference:
 
 | Method | Command / Action |
 |--------|-----------------|
-| **One-liner (best)** | `iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/download/v1.4-b3/install.ps1 \| iex` |
+| **One-liner (best)** | `iwr -useb https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest/download/install.ps1 \| iex` |
 | **Run downloaded .ps1** | Right-click `install.ps1` → **Run with PowerShell** |
 | **PowerShell terminal** | `powershell -ExecutionPolicy Bypass -File install.ps1` |
 | **Double-click EXE (advanced)** | Download `nupm-setup.exe` and double-click it (SmartScreen steps above) |

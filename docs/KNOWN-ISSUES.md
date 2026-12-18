@@ -3,8 +3,8 @@
 > Status: the stable v1.4 tag ships today; the items below are the honest
 > leftovers, none of which block the release.
 
-Everything known to be failing, partial, or not yet verified, collected for
-the 1.4.0b3 beta. Platform baseline: **Windows 11 fully tested; Ubuntu and
+Everything known to be failing, partial, or not yet verified, collected
+through the v1.4 stable release. Platform baseline: **Windows 11 fully tested; Ubuntu and
 macOS CI-tested (see below) but exercised less than Windows 11.** macOS
 evidence: run `49489499025` green on all of 3.10–3.13 (unit + e2e + lint +
 mypy + coverage + lock + harden), 2026-12-15, via PR #8.
@@ -126,7 +126,7 @@ mypy + coverage + lock + harden), 2026-12-15, via PR #8.
   (`scripts/sign_windows_exes.ps1`), and Azure Trusted Signing is wired
   in as an opt-in (repository variable `NOVIUM_TRUSTED_SIGNING=true`
   plus `NOVIUM_AZURE_*` secrets; `signtool` + `Azure.CodeSigning.Dlib`).
-  **Decision (2026-12-15): accept the warning for the beta** — the
+  **Decision (2026-12-15): accept the warning until signing is provisioned** — the
   source-first one-liner installer remains the hero path
   (see [WINDOWS.md](WINDOWS.md)). Remaining step is purely account-side:
   create a Trusted Signing account / buy a certificate and set the
@@ -134,11 +134,12 @@ mypy + coverage + lock + harden), 2026-12-15, via PR #8.
   `nupm-setup.exe` against `SHA256SUMS` (which now includes it) or install
   via the winget manifest, whose `InstallerSha256` matches the released
   EXE exactly (verified 2026-12-17).
-- **GitHub `/latest` endpoint:** GitHub only creates it after the first
-  stable (non-prerelease) release. **Decision (2026-12-15): stay on the
-  prerelease train** — v1.4-b3 is a prerelease by design, so `/latest`
-  intentionally remains absent; the installers resolve the newest release
-  from the releases list and published docs use pinned tag URLs.
+- **GitHub `/latest` endpoint:** ~~GitHub only creates it after the first
+  stable (non-prerelease) release, so during the beta train `/latest` was
+  absent and the installers resolved the newest release from the releases
+  list.~~ **Resolved 2026-12-18:** the stable `v1.4` release creates
+  `/latest`, and published docs use `releases/latest/download/...` URLs;
+  pinned-tag installs (`NOVIUM_RELEASE_TAG`) remain supported.
 - **Public registry:** a static registry is now published via GitHub Pages
   (`.github/workflows/pages.yml` + `scripts/publish_pages_registry.py`):
   `https://invarisum.github.io/Novium-Universal-Package-Manager/registry.json`.

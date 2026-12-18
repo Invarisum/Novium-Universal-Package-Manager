@@ -42,7 +42,7 @@ The 1.4 line graduates to stable. Highlights since the beta train:
   ruthless-tier stress run (pkgmanager suite + payload/security/chaos/
   propcheck, 200 fuzz iterations) all green.
 
-## [Unreleased] — v1.4 beta hardening
+## [1.4.0-b3] — 2026-12-15 (beta train, internal)
 
 - Relicensed MIT → **Apache-2.0** (+ `NOTICE` with attribution requirements
   and third-party inventory; dependency audit shows no GPL/LGPL code).

@@ -2,8 +2,8 @@
 
 ## Scope
 
-**Turn a fresh Windows or Linux PC into a ready-to-code, local-AI development
-machine — and reuse one cache across projects.**
+**Turn a fresh Windows, Linux or macOS PC into a ready-to-code, local-AI
+development machine — and reuse one cache across projects.**
 
 Everything below serves that one promise: if it doesn't make a fresh machine
 code-ready faster, or make the shared cache more reusable, it's out of scope.
@@ -12,6 +12,35 @@ with a shared cache, trust model, and speed contract — it orchestrates real
 tools (cargo, cmake, pip, git…); it does not reimplement them.
 
 Status tags: **Now** (in progress) · **Next** · **Later** · **Exploring**.
+
+---
+
+## v1.4 — stable *(shipped 2026-12-18)*
+
+The consolidation release: one command surface, one error language, one
+registry, one undo story.
+
+- [x] **Error codes everywhere** — every failure prints an `X-XX` code with
+  an inspection, an always-works fix route, and a link to
+  [docs/error_codes.md](error_codes.md) (74 codes); `nupm code` explains them
+  in the terminal.
+- [x] **Per-file history** — `nupm log` / `nupm restore` for everything NUPM
+  writes; restores are snapshotted, so undo always works.
+- [x] **Zero-config hosted registry** — `nupm search`/`nupm install` work
+  out of the box; 1,000+ winget packages in NUPM's own download pipeline;
+  bare-name resolution (`nupm i blender`); category filters
+  (`--browser`, `--lang`, `--editor`, `--media`, `--dev`, `--runtime`,
+  `--terminal`).
+- [x] **Machine-readable everywhere** — `--json` on search/install/list/tree/
+  why/verify/status/doctor/uninstall; error envelopes carry the code.
+- [x] **Universal `--dry-run`** on every command, plus preview-by-default
+  mode (`nupm config set dry_run true`).
+- [x] **winget end to end** — `--via/--thru winget`, Chocolatey `.nupkg`,
+  brew formula with real URL+SHA, Debian `.deb`, RPM spec, Arch `PKGBUILD`.
+- [x] **Installer without restarts** — launchers land on an already-on-PATH
+  directory; restart asked for only when genuinely needed.
+- [x] **Quality floor** — 2,800+ tests, 100% statement + branch coverage on
+  the combined three-platform CI gate, ruthless-tier stress run green.
 
 ---
 
@@ -53,6 +82,9 @@ commands behave like one suite.
   (Winget is already used internally by `setup`/installers for dependencies.)
 - [ ] **macOS support completed** — currently "in progress"; parity with
   Windows/Linux install + shell paths.
+- [ ] **Code signing** — signing certificate or Azure Trusted Signing
+  provisioned; SmartScreen disappears (the release workflow already wires
+  both paths — account-side step only).
 
 ## v1.7 — Crypto & trust *(Later)*
 
@@ -89,6 +121,7 @@ commands behave like one suite.
 - Interactive TUI picker over the suite (`nupm` with no args in a TTY)
 - Per-project wrapper activation (enter dir → wrapped env, leave → raw shell)
 - Documentation site generated from `COMMANDS.md`
+- `nupm mirror` — self-hosted registry mirror with pull-through caching
 
 ## Feedback round *(TBD)*
 
