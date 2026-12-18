@@ -1,6 +1,6 @@
 {
   "name": "novium_upm",
-  "version": "1.4.0b3",
+  "version": "1.4.0",
   "edition": "2024",
   "kind": "workspace",
   "description": "Novium Universal Package Manager — unified package, runtime, model and tool manager for the Novium stack",

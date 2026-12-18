@@ -230,7 +230,7 @@ BIN_DIR = "bin"
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\NUPM"
 
 #: Version kept in sync with pyproject.toml.
-SETUP_VERSION = "1.4.0b3"
+SETUP_VERSION = "1.4.0"
 
 
 def bundle_root() -> Path:
