@@ -337,7 +337,12 @@ def test_token_and_checksum_use_constant_time_compare(
         calls.append((left, right))
         return real_compare(left, right)
 
-    monkeypatch.setattr(share.hmac, "compare_digest", spy)
+    # The constant-time comparison now lives in nupm.spam._eq (imported into
+    # share); it resolves `hmac.compare_digest` via the stdlib module at call
+    # time, so patch it there.
+    import hmac as hmac_mod
+
+    monkeypatch.setattr(hmac_mod, "compare_digest", spy)
     token = "tok"
     peer, root = share_server(token=token)
     data = b"abc"

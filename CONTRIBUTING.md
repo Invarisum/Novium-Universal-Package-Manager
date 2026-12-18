@@ -56,6 +56,24 @@ The four pillars and their invariants are documented in
 3. New host attribute → record it in the lockfile but keep it out of
    `contentHash`.
 
+## Versioning & release semantics (strict)
+
+- **No patch releases.** There is no `1.4.1`, `1.4.2`, … — a stable line is
+  exactly one tag (`v1.4`). Fixes land on `main` and ship with the next minor
+  (`v1.5`), or via an `rN` tag when they are critical security fixes (below).
+- **`bN` betas (e.g. `v1.4-b1`, `-b2`, `-b3`) are pure internal testing
+  builds.** They exist to exercise the release pipeline and let the team
+  dogfood; they are never announced as user-facing releases and issues should
+  not be filed against them.
+- **`rN` tags (e.g. `v1.4-r1`, `-r2`) exist only for critical security
+  patches** — an actively exploited vulnerability or data-loss bug that
+  cannot wait for the next minor. Anything else is rejected at review.
+  An `rN` contains exactly one cherry-picked fix on top of the stable tag,
+  nothing more.
+- Everything else rides `main` → next minor. Keep `pyproject.toml`, `pixi.toml`
+  and `nupm/__init__.py` in sync with the tag (CI validates them); use
+  `scripts/prepare_stable.py --commit` when cutting a stable.
+
 ## Commit & PR hygiene
 
 - Small, reviewable commits with imperative messages

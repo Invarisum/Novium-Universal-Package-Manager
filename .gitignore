@@ -100,3 +100,6 @@ novium_pkg_plugin.dll
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# runtime/debug leftovers
+progress.txt

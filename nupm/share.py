@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import hmac
 import json
 import os
 import re
@@ -33,20 +32,13 @@ from pathlib import Path
 from typing import Any, cast
 
 from nupm.guard import SecurityError, safe_resolve
-from nupm.spam import SpamProtection, client_key_from_headers, validate_csrf
+from nupm.spam import SpamProtection, _eq, client_key_from_headers, validate_csrf
 
 DEFAULT_PORT = 8901
 DEFAULT_MAX_UPLOAD_BYTES = 2 << 30  # 2 GiB
 _CHUNK = 64 << 10
 _TOKEN_HEADER = "X-Nupm-Token"
 _NAME_HEADER = "X-Nupm-Name"
-
-
-def _eq(left: str, right: str) -> bool:
-    """Constant-time comparison that tolerates non-ASCII header values."""
-    return hmac.compare_digest(
-        left.encode("utf-8", "replace"), right.encode("utf-8", "replace")
-    )
 
 
 def _parse_port(raw: str) -> int:
