@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "novium-upm"
-version = "1.4.0"
+version = "1.4.0b3"
 description = "Turn a fresh Windows or Linux PC into a ready-to-code, local-AI development machine — and reuse one cache across projects."
 readme = "README.md"
 requires-python = ">=3.10"

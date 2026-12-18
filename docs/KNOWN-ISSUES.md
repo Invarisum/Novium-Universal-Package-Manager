@@ -1,4 +1,7 @@
-# Known issues & incomplete areas (v1.4 beta)
+# Known issues & incomplete areas (v1.4)
+
+> Status: the stable v1.4 tag ships today; the items below are the honest
+> leftovers, none of which block the release.
 
 Everything known to be failing, partial, or not yet verified, collected for
 the 1.4.0b3 beta. Platform baseline: **Windows 11 fully tested; Ubuntu and

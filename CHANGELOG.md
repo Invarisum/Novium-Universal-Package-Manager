@@ -2,7 +2,7 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
-## [1.4.0] — 2026-12-18 (first stable)
+## [1.4.0] — first stable (tagging today, 2026-12-18)
 
 The 1.4 line graduates to stable. Highlights since the beta train:
 
