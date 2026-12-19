@@ -148,6 +148,50 @@ def cmd_joke(args: argparse.Namespace) -> int:
     return joke_command(args)
 
 
+def cmd_quests(args: argparse.Namespace) -> int:
+    """Show today's quests, streak and achievements."""
+    from . import quests
+
+    if getattr(args, "dry_run", False):
+        print("[dry-run] would show today's quests, streak and achievements")
+        return 0
+    data = quests.summary()
+    if getattr(args, "json", False):
+        print(json.dumps(data, indent=2, sort_keys=True))
+        return 0
+    if getattr(args, "achievements", False):
+        for ach in quests.achievements(quests.read_state()):
+            mark = "*" if ach["unlocked"] else "-"
+            print(f"{mark} {ach['name']} - {ach['description']} "
+                  f"({ach['progress']}/{ach['target']})")
+        return 0
+    print(f"Today's quests ({data['date']}) - "
+          f"streak: {data['streak']} day(s)")
+    for quest in data["quests"]:
+        mark = "[x]" if quest["done"] else "[ ]"
+        line = (f"  {mark} {quest['title']} "
+                f"(progress {quest['progress']}/{quest['target']})")
+        if not quest["done"]:
+            line += f" - {quest['command']}"
+        print(line)
+    print(f"Achievements: {data['achievements_unlocked']}/"
+          f"{data['achievements_total']} unlocked "
+          f"- nupm quests --achievements")
+    print(f"Suggested next: {data['suggested_next']}")
+    return 0
+
+
+def cmd_next(args: argparse.Namespace) -> int:
+    """Print the single best next command for this project."""
+    from . import quests
+
+    if getattr(args, "dry_run", False):
+        print("[dry-run] would suggest the next command")
+        return 0
+    print(quests.suggest_next())
+    return 0
+
+
 def cmd_init(args: argparse.Namespace) -> int:
     dest = Path(args.path or ".").resolve()
     manifest_file = dest / "novium.json"

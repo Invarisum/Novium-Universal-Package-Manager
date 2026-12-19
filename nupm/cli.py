@@ -84,8 +84,8 @@ for _cmd in (
     "cmd_git", "cmd_harden", "cmd_help", "cmd_import", "cmd_index", "cmd_info",
     "cmd_init", "cmd_install", "cmd_job", "cmd_joke", "cmd_keygen",
     "cmd_licenses", "cmd_lint", "cmd_list", "cmd_lock", "cmd_manifest",
-    "cmd_new", "cmd_novium", "cmd_outdated", "cmd_pack", "cmd_plugin",
-    "cmd_profile", "cmd_prune", "cmd_publish", "cmd_quickstart", "cmd_r",
+    "cmd_new", "cmd_next", "cmd_novium", "cmd_outdated", "cmd_pack", "cmd_plugin",
+    "cmd_profile", "cmd_prune", "cmd_publish", "cmd_quests", "cmd_quickstart", "cmd_r",
     "cmd_register", "cmd_register_cloud", "cmd_register_local", "cmd_reinstall",
     "cmd_restore",
     "cmd_remove", "cmd_repair", "cmd_rollback", "cmd_runtime", "cmd_sbom",
@@ -474,6 +474,7 @@ __all__ = [
     "cmd_lock",
     "cmd_manifest",
     "cmd_new",
+    "cmd_next",
     "cmd_novium",
     "cmd_outdated",
     "cmd_pack",
@@ -481,6 +482,7 @@ __all__ = [
     "cmd_profile",
     "cmd_prune",
     "cmd_publish",
+    "cmd_quests",
     "cmd_quickstart",
     "cmd_r",
     "cmd_register",
@@ -542,6 +544,12 @@ EVERYDAY_COMMANDS: frozenset[str] = frozenset({
     "help",                    # show help
 })
 
+#: Commands that feed the quests/streaks habit loop (see nupm.quests).
+_QUEST_COMMANDS: frozenset[str] = frozenset({
+    "add", "code", "doctor", "error-code", "i", "install", "joke", "log",
+    "next", "quests", "reinstall", "restore", "search", "setup", "status",
+})
+
 
 def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     parser = _HighlightParser(
@@ -579,6 +587,19 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_quick = subparsers.add_parser("quickstart", help="Friendly first-run check")
     p_quick.add_argument("--path", default=".", help="Project directory (default: cwd)")
     p_quick.set_defaults(func=cmd_quickstart)
+
+    # Habit loop: daily quests, streaks, achievements + one-word guidance.
+    p_quests = subparsers.add_parser(
+        "quests", help="Today's quests, your streak and achievements")
+    p_quests.add_argument("--achievements", action="store_true",
+                          help="List every achievement and its progress")
+    p_quests.add_argument("--json", action="store_true",
+                          help="Emit machine-readable JSON")
+    p_quests.set_defaults(func=cmd_quests)
+
+    p_next = subparsers.add_parser(
+        "next", help="Print the single best next command for this project")
+    p_next.set_defaults(func=cmd_next)
 
     # Fresh-PC onboarding: scan dependencies, install with approval, register.
     p_setup = subparsers.add_parser(
@@ -1821,6 +1842,24 @@ def _find_fast_exe() -> Path | None:
     return None
 
 
+def _record_quest_event(args: argparse.Namespace, result: object) -> None:
+    """Feed a successful command into the quests loop; never raises."""
+    if result or os.environ.get("NOVIUM_NO_QUESTS"):
+        return
+    if getattr(args, "command", "") not in _QUEST_COMMANDS:
+        return
+    try:
+        from . import quests
+
+        lines = quests.record_event(
+            args.command, dry_run=bool(getattr(args, "dry_run", False)))
+    except Exception:
+        return
+    if lines and _interactive():
+        for line in lines:
+            print(line, file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     # Fast path: `--version` needs no handlers, so skip building the full
     # parser (and importing every command module) entirely.
@@ -2009,6 +2048,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.func = args.func.resolve()
             _commands._ensure_handler_globals(args.func)
             result = args.func(args)
+            _record_quest_event(args, result)
             if ux.flag("explain"):
                 from .guard import audit_path, verify_audit
 

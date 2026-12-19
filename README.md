@@ -109,6 +109,8 @@ From a source checkout instead: `pip install -e .` or `python novium-upm.py <com
 | `nupm up` | Bump deps to newest compatible versions |
 | `nupm uninstall <pkg>` | Remove a package from the project store + lockfile (`--dry-run` previews) |
 | `nupm h` | Security & consistency hardening gate |
+| `nupm quests` | Today's 3 daily quests, your streak, achievements (`--achievements`, `--json`) |
+| `nupm next` | Print the single best next command for this project — copy, paste, go |
 
 Each auto-syncs first when the manifest changed — and build/run/test tasks are
 auto-detected from `package.json`, Makefiles, Cargo, Go, CMake, and Python
@@ -135,6 +137,22 @@ code 2-04: checksum mismatch
   puts it back — installs, cleans, edits, even deletions. Restores are
   themselves snapshotted, so undoing an undo always works.
 - Full catalog: [docs/error_codes.md](docs/error_codes.md).
+
+## Daily quests, streaks & achievements — the habit loop
+
+Using NUPM a little every day goes somewhere:
+
+- **`nupm quests`** deals 3 deterministic micro-quests a day (preview something,
+  hear 3 jokes, search twice…) with progress, your day streak, and achievement
+  summary. Completing quests and unlocking achievements (First Steps → Century,
+  Package Rookie → Joke Connoisseur → Week of Wonders) prints an unlock toast
+  in your terminal the moment it happens.
+- **`nupm next`** answers “what now?” in one word: it prints the single best
+  next command for the project in front of you (`nupm setup --dry-run` on a
+  bare folder, `nupm i` with no lockfile, `nupm status` on drift…). Copy, paste, go.
+- Progress lives in `~/.novium/quests.json`, records only successful commands,
+  never runs under `--json`/`--quiet`, and opts out completely with
+  `NOVIUM_NO_QUESTS=1`. `nupm quests --achievements` lists every milestone.
 
 ## How it works
 

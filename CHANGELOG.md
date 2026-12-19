@@ -2,6 +2,19 @@
 
 All notable changes to the Novium Universal Package Manager are documented here.
 
+## [Unreleased]
+
+- **Daily quests, streaks & achievements:** `nupm quests` deals 3 deterministic
+  micro-quests a day with progress, a consecutive-day streak, and 10 lifetime
+  achievements (First Steps → Century); unlocks print a toast in interactive
+  terminals. Progress is recorded only for successful commands, never under
+  `--json`/`--quiet`, and opts out with `NOVIUM_NO_QUESTS=1`.
+- **`nupm next`:** prints the single best next command for the current project
+  (setup on a bare folder, install with no lockfile, status on drift).
+- **Progress redraw fix:** progress/joke lines now render at a fixed width
+  (mirroring `install.ps1`), so a shorter joke can no longer leave the tail of
+  a longer one overlaid on screen.
+
 ## [1.4.0] - 2026-12-18 (first stable release, tag `v1.4`)
 
 The 1.4 line graduates to stable. Highlights since the beta train:
