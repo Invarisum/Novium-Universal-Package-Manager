@@ -9,6 +9,10 @@
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#platform-privacy--license)
 [![App release](https://img.shields.io/badge/App%20release-X-black.svg?logo=x&logoColor=white)](https://x.com/Invarisum/status/2132014693254611197)
 [![Project](https://img.shields.io/badge/Project-%40Invarisum%20on%20X-black.svg?logo=x&logoColor=white)](https://x.com/Invarisum)
+[![YouTube](https://img.shields.io/badge/YouTube-%40Invarisum-FF0000?logo=youtube&logoColor=white)](https://www.youtube.com/channel/UCoTkD_IypuR42tL2a1QYJBg)
+[![GitHub stars](https://img.shields.io/github/stars/Invarisum/Novium-Universal-Package-Manager)](https://github.com/Invarisum/Novium-Universal-Package-Manager/stargazers)
+[![Release](https://img.shields.io/github/v/release/Invarisum/Novium-Universal-Package-Manager?label=latest%20release)](https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Invarisum/Novium-Universal-Package-Manager/total)](https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest)
 
 **Turn a fresh Windows, Linux or macOS machine into a ready-to-code,
 local-AI development machine — and reuse one cache across projects.**
@@ -21,6 +25,12 @@ local-AI development machine — and reuse one cache across projects.**
 ![NUPM terminal demo](docs/assets/nupm-demo.gif)
 
 ## Watch — the v1.4 launch videos
+
+<p align="center">
+  <a href="https://youtu.be/h1oOB1P85ZE"><img src="https://i.ytimg.com/vi/h1oOB1P85ZE/maxresdefault.jpg" alt="Official demo of NUPM stable v1.4 (video)" width="300"></a>
+  <a href="https://youtu.be/YPLr88nfEQo"><img src="https://i.ytimg.com/vi/YPLr88nfEQo/maxresdefault.jpg" alt="Using NUPM the wrong way (video)" width="300"></a>
+  <a href="https://youtu.be/2Bcj2riovYg"><img src="https://i.ytimg.com/vi/2Bcj2riovYg/maxresdefault.jpg" alt="NUPM Speedrun (video)" width="300"></a>
+</p>
 
 1. [Official demo video](https://youtu.be/h1oOB1P85ZE) — the 80-second tour: scan, search, preview, install, tamper → heal, history/undo, status.
 2. [Using NUPM wrong way](https://youtu.be/YPLr88nfEQo) — typos, troll mode, and real-history jokes (deadpan, fast cuts).
