@@ -221,6 +221,9 @@ def banner(version: str, *, subtitle: str = "") -> str:
         lines.append(f"     {paint(holidays.greeting_for(active), 'orange', bold=True)}")
         if active["id"] == "christmas":
             lines.extend(f"     {dim(snow)}" for snow in holidays.SNOW_ART[:2])
+    mariah = holidays.mariah_thaw()
+    if mariah:
+        lines.append(f"     {paint(mariah, 'orange', bold=True)}")
     if subtitle:
         lines.append(f"     {dim(subtitle)}")
     rule = dim(glyph.h * 52)

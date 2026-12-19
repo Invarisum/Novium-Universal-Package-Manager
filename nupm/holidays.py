@@ -45,8 +45,20 @@ META: dict[str, tuple[str, str, str, dict[str, str]]] = {
                         "magenta": "red", "blue": "yellow"}),
     "easter": ("Easter", "Happy Easter!", "o",
                {"cyan": "magenta", "orange": "yellow", "blue": "cyan"}),
+    "april-fools": ("April Fools' Day", "Happy April Fools' Day!", "*",
+                    {"cyan": "yellow", "orange": "cyan",
+                     "magenta": "orange", "green": "magenta"}),
+    "mothers": ("Mother's Day", "Happy Mother's Day!", "<3",
+                {"cyan": "magenta", "orange": "red", "blue": "magenta"}),
     "memorial": ("Memorial Day", "In remembrance", "*",
                  {"cyan": "blue", "orange": "gray", "magenta": "blue"}),
+    "childrens": ("Children's Day", "Happy Children's Day!", "*",
+                  {"cyan": "yellow", "orange": "cyan", "magenta": "magenta"}),
+    "computex": ("Computex", "Happy Computex!", "*",
+                 {"cyan": "cyan", "orange": "blue",
+                  "magenta": "cyan", "blue": "magenta"}),
+    "august-fools": ("August Fools' Day", "Happy August Fools' Day!", "*",
+                     {"cyan": "cyan", "orange": "yellow", "blue": "yellow"}),
     "juneteenth": ("Juneteenth", "Happy Juneteenth!", "*",
                    {"cyan": "red", "orange": "yellow", "blue": "green"}),
     "independence": ("Independence Day", "Happy Independence Day!", "*",
@@ -96,6 +108,20 @@ SPECIALS: dict[str, tuple[str, ...]] = {
                    "Micro-quest: nupm code 0-01"),
     "easter": ("Egg hunt: hide 5 eggs in your notes, then nupm fun ascii cat.",
                "Spring has sprung; so has your cache. nupm status"),
+    "april-fools": ("Prank responsibly: this terminal is legally a clown car "
+                    "for today only.",
+                    "Micro-quest: nupm joke 3 - no repeats, we promise."),
+    "mothers": ("Happy Mother's Day! Call yours, then come back and run "
+                "nupm joke.",
+                "Micro-quest: nupm fun quote"),
+    "childrens": ("Play break: let a coinflip choose your next quest - "
+                  "nupm fun coinflip.",
+                  "Micro-quest: nupm bored"),
+    "computex": ("Computex season: the future is being demoed in Taipei "
+                 "right now.",
+                 "Micro-quest: nupm status - read the future (your machine)."),
+    "august-fools": ("April Fools called: it wants its sequel reviewed.",
+                     "Summer prank mode: nupm fun dadjoke"),
     "memorial": ("We remember those who served and did not come home.",
                  "A quiet minute, then back to building. nupm status"),
     "juneteenth": ("Juneteenth: freedom arrived, and we celebrate it arriving "
@@ -174,9 +200,15 @@ def observances(year: int) -> list[dict[str, Any]]:
     if year in LUNAR_NEW_YEAR:
         add("lunar-new-year", LUNAR_NEW_YEAR[year])
     add("easter", easter_sunday(year))
+    add("april-fools", date(year, 4, 1))
+    add("mothers", _nth_weekday(year, 5, 6, 2))
     add("memorial", _last_weekday(year, 5, 0))
+    add("childrens", date(year, 6, 1))
+    # Computex week opens the first Tuesday of June (approx. announced dates).
+    add("computex", _nth_weekday(year, 6, 1, 1))
     add("juneteenth", date(year, 6, 19))
     add("independence", date(year, 7, 4))
+    add("august-fools", date(year, 8, 1))
     add("labor", _nth_weekday(year, 9, 0, 1))
     add("indigenous", _nth_weekday(year, 10, 0, 2))
     add("halloween", date(year, 10, 31))
@@ -276,12 +308,26 @@ def special_lines(hid: str, day: date | None = None) -> list[str]:
     return list(SPECIALS.get(hid, ()))
 
 
+def mariah_thaw(day: date | None = None) -> str | None:
+    """The Mariah Carey thaw meme line for the season, if any.
+
+    November: she is *starting to thaw*. December: fully thawed, and
+    therefore legally Christmas season. All other months: mercifully quiet.
+    """
+    month = today(day).month
+    if month == 11:
+        return "Mariah Carey is starting to thaw..."
+    if month == 12:
+        return "Mariah Carey has fully thawed!"
+    return None
+
+
 def week_bounds(obs_date: date) -> tuple[date, date]:
     return (obs_date - timedelta(days=WINDOW_DAYS),
             obs_date + timedelta(days=WINDOW_DAYS))
 
 
 __all__ = ["META", "SPECIALS", "WINDOW_DAYS", "active_holiday",
-           "easter_sunday", "glyph", "greeting_for", "observance_for",
-           "observances", "palette", "special_lines", "today", "upcoming",
-           "week_bounds"]
+           "easter_sunday", "glyph", "greeting_for", "mariah_thaw",
+           "observance_for", "observances", "palette", "special_lines",
+           "today", "upcoming", "week_bounds"]

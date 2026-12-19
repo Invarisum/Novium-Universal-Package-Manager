@@ -160,13 +160,17 @@ Using NUPM a little every day goes somewhere:
   `nupm fun` listing the whole family. The top-level `nupm joke` / `nupm bored`
   forms keep working as aliases, and family routes feed the same quests/EXP.
 - **Holiday weeks:** during the week of every US federal holiday — plus Lunar
-  New Year (2024–2035), Easter, Valentine's Day, and Halloween — the whole
-  terminal recolours to that holiday's palette with its greeting in banners
-  and the picker (snow included at Christmas). `nupm holiday` runs that
-  holiday's special, `nupm holiday christmas` tells you exactly when its week
+  New Year (2024–2035), Easter, Valentine's Day, Mother's Day, Children's Day,
+  April Fools', August Fools', Computex, and Halloween — the whole terminal
+  recolours to that holiday's palette with its greeting in banners and the
+  picker (snow included at Christmas). `nupm holiday` runs that holiday's
+  special, `nupm holiday christmas` tells you exactly when its week
   starts/ends when it's locked, and `nupm holiday --list` shows every date.
   Preview any date with `NOVIUM_HOLIDAY_DATE=2026-12-25`; opt out with
   `NOVIUM_NO_HOLIDAY=1`.
+- **Mariah watch:** all November the banner/picker/`nupm holiday` announce
+  “Mariah Carey is starting to thaw...” — and all December, “Mariah Carey has
+  fully thawed!” It is legally Christmas now.
 - **`nupm next`** answers “what now?” in one word: it prints the single best
   next command for the project in front of you (`nupm setup --dry-run` on a
   bare folder, `nupm i` with no lockfile, `nupm status` on drift…). Copy, paste, go.

@@ -22,6 +22,10 @@ All notable changes to the Novium Universal Package Manager are documented here.
 - **`nupm joke <count>` never repeats:** multi-joke runs now deal sampled
   without replacement (director-queued joke still first) and cap at the pool
   size; a new 2038/32-bit-integer joke joins the pool.
+- **More holidays + Mariah watch:** Mother's Day, Children's Day, April
+  Fools', August Fools', and Computex join the holiday calendar (20 total),
+  and November/December banners announce Mariah Carey starting to thaw, then
+  fully thawed.
 - **Holiday weeks:** every US federal holiday (computed by rule) plus Lunar
   New Year (2024–2035), Easter, Valentine's Day, and Halloween now recolour
   the terminal with a seasonal palette/greeting during their week (snow at

@@ -255,6 +255,9 @@ def cmd_holiday(args: argparse.Namespace) -> int:
         shown_id, shown_date = nxt["id"], nxt["date"]
         lines = [f"No holiday this week. Next up: {nxt['name']} on "
                  f"{nxt['date']} - run `nupm holiday {nxt['id']}` during its week."]
+    mariah = holidays.mariah_thaw(today_d)
+    if mariah:
+        lines.insert(0, mariah)
     if json_out:
         print(json.dumps({"today": today_d.isoformat(), "holiday": shown_id,
                           "date": shown_date, "unlocked": unlocked,

@@ -312,6 +312,9 @@ def _interactive_picker() -> int:
     active = holidays.active_holiday()
     if active:
         print(theme.paint(holidays.greeting_for(active), "orange", bold=True))
+    mariah = holidays.mariah_thaw()
+    if mariah:
+        print(theme.paint(mariah, "orange", bold=True))
     print()
     print("What do you want to do?")
     print()

@@ -26,13 +26,18 @@ def at(monkeypatch):
 
 def test_observances_2026_dates():
     by_id = {o["id"]: o["date"] for o in holidays.observances(2026)}
-    assert len(by_id) == 15
+    assert len(by_id) == 20
     assert by_id["new-year"] == date(2026, 1, 1)
     assert by_id["mlk"] == date(2026, 1, 19)          # 3rd Monday Jan
     assert by_id["presidents"] == date(2026, 2, 16)   # 3rd Monday Feb
     assert by_id["lunar-new-year"] == date(2026, 2, 17)
     assert by_id["easter"] == date(2026, 4, 5)
+    assert by_id["april-fools"] == date(2026, 4, 1)
+    assert by_id["mothers"] == date(2026, 5, 10)      # 2nd Sunday May
     assert by_id["memorial"] == date(2026, 5, 25)     # last Monday May
+    assert by_id["childrens"] == date(2026, 6, 1)
+    assert by_id["computex"] == date(2026, 6, 2)      # 1st Tuesday June
+    assert by_id["august-fools"] == date(2026, 8, 1)
     assert by_id["juneteenth"] == date(2026, 6, 19)
     assert by_id["independence"] == date(2026, 7, 4)
     assert by_id["labor"] == date(2026, 9, 7)         # 1st Monday Sep
@@ -67,7 +72,7 @@ def test_active_window_edges_and_optout(at, monkeypatch):
     assert holidays.active_holiday()["id"] == "christmas"
     at("2026-12-29")  # New Year's week has begun (Jan 1 - 3)
     assert holidays.active_holiday()["id"] == "new-year"
-    at("2026-06-01")
+    at("2026-06-10")  # between Computex week and Juneteenth week: quiet
     assert holidays.active_holiday() is None
     at("2026-12-25")
     monkeypatch.setenv("NOVIUM_NO_HOLIDAY", "1")
@@ -100,7 +105,7 @@ def test_glyph_and_palette_by_season(at):
     at("2026-12-25")
     assert holidays.glyph() == "*"
     assert holidays.palette()["cyan"] == "white"
-    at("2026-06-01")
+    at("2026-06-10")
     assert holidays.glyph() is None
     assert holidays.palette() == {}
 
@@ -166,7 +171,7 @@ def test_holiday_locked_future_and_past(at, capsys):
 
 
 def test_holiday_no_active_week_points_to_next(at, capsys):
-    at("2026-06-01")
+    at("2026-06-10")
     assert cli.main(["holiday"]) == 0
     out = capsys.readouterr().out
     assert "No holiday this week" in out and "Juneteenth" in out
@@ -184,7 +189,7 @@ def test_holiday_list_plain_and_json(at, capsys):
     assert "this week" in out
     assert cli.main(["holiday", "--list", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
-    assert len(payload["holidays"]) == 15
+    assert len(payload["holidays"]) == 20
 
 
 def test_holiday_unknown_and_out_of_range(at, capsys):
@@ -196,6 +201,32 @@ def test_holiday_unknown_and_out_of_range(at, capsys):
     assert "only listed" in capsys.readouterr().out
     assert cli.main(["holiday", "--dry-run"]) == 0
     assert "[dry-run]" in capsys.readouterr().out
+
+
+def test_mariah_thaw_months():
+    assert holidays.mariah_thaw(date(2026, 11, 1)) == \
+        "Mariah Carey is starting to thaw..."
+    assert "starting to thaw" in holidays.mariah_thaw(date(2026, 11, 30))
+    assert holidays.mariah_thaw(date(2026, 12, 1)) == \
+        "Mariah Carey has fully thawed!"
+    assert "fully thawed" in holidays.mariah_thaw(date(2026, 12, 31))
+    assert holidays.mariah_thaw(date(2026, 10, 31)) is None
+    assert holidays.mariah_thaw(date(2027, 1, 1)) is None
+
+
+def test_mariah_banner_picker_and_command(at, capsys):
+    at("2026-11-15")
+    assert "starting to thaw" in theme.banner("v1")
+    assert cli._interactive_picker() == 2
+    assert "starting to thaw" in capsys.readouterr().out
+    assert cli.main(["holiday"]) == 0
+    out = capsys.readouterr().out
+    assert "starting to thaw" in out and "No holiday this week" in out
+    at("2026-12-10")  # fully thawed, Christmas week itself not yet begun
+    banner = theme.banner("v1")
+    assert "fully thawed" in banner and "Merry Christmas" not in banner
+    assert cli.main(["holiday"]) == 0
+    assert "fully thawed" in capsys.readouterr().out
 
 
 def test_holiday_command_earns_exp(at, tmp_path, monkeypatch, capsys):
