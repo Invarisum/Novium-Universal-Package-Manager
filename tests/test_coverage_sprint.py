@@ -60,7 +60,7 @@ def test_fun_quiet_flag(monkeypatch):
 def test_troll_negative_count_clamped(capsys, monkeypatch):
     from nupm import troll
 
-    monkeypatch.setattr(troll, "random_joke", lambda: "joke!")
+    monkeypatch.setattr(troll, "unique_jokes", lambda n: ["joke!"] * n)
     assert troll.joke_command(SimpleNamespace(count=-3)) == 0
     assert capsys.readouterr().out.splitlines() == ["joke!"]
 

@@ -127,13 +127,20 @@ class TestFun(unittest.TestCase):
 
     def test_family_joke_counts_and_clamps(self):
         self.assertIn(fun.joke(), troll._TROLL_JOKES)
-        # Count via a stub: the real pool contains one multi-line joke.
-        with mock.patch.object(troll, "random_joke", return_value="joke"):
+        # Count via a stub: the real pool contains multi-line jokes.
+        with mock.patch.object(troll, "unique_jokes",
+                               side_effect=lambda n: ["joke"] * n) as deal:
             self.assertEqual(len(fun.joke("3").splitlines()), 3)
-            self.assertEqual(len(fun.joke("abc").splitlines()), 1)
-            self.assertEqual(len(fun.joke("0").splitlines()), 1)
-            self.assertEqual(len(fun.joke("-2").splitlines()), 1)
-            self.assertEqual(len(fun.joke("99999").splitlines()), 10_000)
+            self.assertEqual(deal.call_args_list[-1].args[0], 3)
+            fun.joke("abc")
+            self.assertEqual(deal.call_args_list[-1].args[0], 1)
+            fun.joke("0")
+            self.assertEqual(deal.call_args_list[-1].args[0], 1)
+            fun.joke("-2")
+            self.assertEqual(deal.call_args_list[-1].args[0], 1)
+            fun.joke("99999")
+            self.assertEqual(deal.call_args_list[-1].args[0],
+                             len(troll._TROLL_JOKES))
 
     def test_family_bored_and_cmd_routes(self):
         self.assertIn(fun.bored(), troll.BORED_ACTIVITIES)

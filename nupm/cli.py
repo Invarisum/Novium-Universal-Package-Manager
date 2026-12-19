@@ -1338,7 +1338,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_joke = subparsers.add_parser(
         "joke", help="Print package-manager-themed jokes (alias: nupm fun joke)")
     p_joke.add_argument("count", nargs="?", type=int, default=1,
-                        help="How many jokes to print (default: 1)")
+                        help="How many distinct jokes to print (default: 1, never repeats)")
     p_joke.set_defaults(func=joke_command)
 
     # bored: fun-family alias (canonical home is `nupm fun bored`)

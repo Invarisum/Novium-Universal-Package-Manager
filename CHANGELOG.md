@@ -19,6 +19,9 @@ All notable changes to the Novium Universal Package Manager are documented here.
 - **One fun family:** `joke`, `bored`, and all `fun` toys are unified under
   `nupm fun` (`fun joke`, `fun bored`, …); top-level `nupm joke`/`nupm bored`
   remain as aliases, and family routes earn EXP / feed quests like the aliases.
+- **`nupm joke <count>` never repeats:** multi-joke runs now deal sampled
+  without replacement (director-queued joke still first) and cap at the pool
+  size; a new 2038/32-bit-integer joke joins the pool.
 - **Progress redraw fix:** progress/joke lines now render at a fixed width
   (mirroring `install.ps1`), so a shorter joke can no longer leave the tail of
   a longer one overlaid on screen.

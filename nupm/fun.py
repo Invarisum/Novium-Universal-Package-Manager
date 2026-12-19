@@ -297,9 +297,8 @@ def joke(value: str = "") -> str:
         count = 1
     if count < 1:
         count = 1
-    if count > 10_000:
-        count = 10_000
-    return "\n".join(troll.random_joke() for _ in range(count))
+    count = min(count, len(troll._TROLL_JOKES))
+    return "\n".join(troll.unique_jokes(count))
 
 
 def bored() -> str:

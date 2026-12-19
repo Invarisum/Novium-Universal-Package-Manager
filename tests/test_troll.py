@@ -18,6 +18,28 @@ class TestTroll(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn(out.getvalue().strip(), troll._TROLL_JOKES)
 
+    def test_2038_joke_is_in_the_pool(self):
+        self.assertIn(
+            "Somewhere in 1973 a developer doing 32-bit integer looked at "
+            "2038 and said \"that's future me's problem.\" "
+            "Most relatable line of code ever written.",
+            troll._TROLL_JOKES)
+
+    def test_unique_jokes_never_repeat_and_cap_at_pool(self):
+        dealt = troll.unique_jokes(10)
+        self.assertEqual(len(dealt), 10)
+        self.assertEqual(len(set(dealt)), 10)
+        self.assertTrue(all(j in troll._TROLL_JOKES for j in dealt))
+        capped = troll.unique_jokes(999999)
+        self.assertEqual(len(capped), len(troll._TROLL_JOKES))
+        self.assertEqual(set(capped), set(troll._TROLL_JOKES))
+
+    def test_unique_jokes_deals_queued_joke_first(self):
+        with mock.patch("nupm.videomode.joke_index", return_value=7):
+            dealt = troll.unique_jokes(5)
+        self.assertEqual(dealt[0], troll._TROLL_JOKES[7])
+        self.assertEqual(len(set(dealt)), 5)
+
     def test_joke_pool_is_varied(self):
         self.assertGreaterEqual(len(troll._TROLL_JOKES), 25)
         self.assertTrue(all(isinstance(j, str) and j for j in troll._TROLL_JOKES))

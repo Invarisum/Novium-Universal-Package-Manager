@@ -190,6 +190,7 @@ _TROLL_JOKES: list[str] = [
     "A QA engineer walks into a bar. Orders a beer. Orders 0 beers. Orders 99999999999 beers. Orders a lizard. Orders -1 beers. Orders a ueicbksjdhd. First real customer walks in and asks where the bathroom is. The bar bursts into flames, killing everyone.",
     "During real development of NUPM around v1.2-dev3: 3 bugs in the whole repo. When they got fixed... they weren't, but we got 12 additional CI breaks and 6 more Python-related issues.",
     "SmartScreen met our installer — SHA-256-verified, manifest-pinned, hash-published, built reproducibly on three platforms. 'Unknown publisher,' it whispered. The fix costs $9.99 a month and three years of already being trusted. Everyone begins unknown; SmartScreen just charges rent for it.",
+    "Somewhere in 1973 a developer doing 32-bit integer looked at 2038 and said \"that's future me's problem.\" Most relatable line of code ever written.",
 ]
 
 
@@ -268,6 +269,24 @@ def random_joke() -> str:
     return random.choice(_TROLL_JOKES)
 
 
+def unique_jokes(count: int) -> list[str]:
+    """Deal ``count`` jokes with no repeats (capped at the pool size).
+
+    A director-queued joke (video mode) always deals first; the rest are
+    sampled without replacement from the remaining pool.
+    """
+    from . import videomode
+
+    queued = videomode.joke_index(len(_TROLL_JOKES))
+    dealt: list[str] = []
+    if queued is not None:
+        dealt.append(_TROLL_JOKES[queued])
+    remaining = [j for i, j in enumerate(_TROLL_JOKES) if i != queued]
+    dealt.extend(random.sample(
+        remaining, min(max(count - len(dealt), 0), len(remaining))))
+    return dealt
+
+
 def typo_joke(bad: str, good: str) -> str:
     """A one-line needle aimed at a misspelled command/flag."""
     from . import videomode
@@ -288,11 +307,14 @@ def line(joke: str = "") -> str:
 
 
 def joke_command(args: argparse.Namespace | None = None) -> int:
-    """Print package-manager-themed joke(s).
+    """Print package-manager-themed joke(s), never repeating within a run.
 
     ``nupm joke``            -> one joke
-    ``nupm joke 5``          -> five jokes
-    ``nupm joke 100``        -> one hundred jokes
+    ``nupm joke 5``          -> five distinct jokes
+    ``nupm joke 100``        -> one hundred distinct jokes
+
+    Counts above the pool size are capped at the pool size — with no
+    repeats allowed, that is the most distinct jokes one run can deal.
     """
     count = 1
     if args is not None:
@@ -302,11 +324,9 @@ def joke_command(args: argparse.Namespace | None = None) -> int:
             count = 1
     if count < 1:
         count = 1
-    # Cap so nobody accidentally prints 10^9 lines. 10k is plenty.
-    if count > 10_000:
-        count = 10_000
-    for _ in range(count):
-        print(random_joke())
+    count = min(count, len(_TROLL_JOKES))
+    for joke in unique_jokes(count):
+        print(joke)
     return 0
 
 

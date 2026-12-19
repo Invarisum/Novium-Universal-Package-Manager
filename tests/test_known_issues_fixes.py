@@ -231,17 +231,16 @@ def test_troll_active_agent_and_argv_branches(monkeypatch):
 def test_troll_joke_command_counts(capsys, monkeypatch):
     # Deterministic joke text: the pool contains multi-line jokes, so exact
     # line counts against random draws are flaky by construction.
-    monkeypatch.setattr(troll, "random_joke", lambda: "joke!")
+    monkeypatch.setattr(troll, "unique_jokes", lambda n: ["joke!"] * n)
     assert troll.joke_command(SimpleNamespace(count="not-a-number")) == 0
     assert len(capsys.readouterr().out.splitlines()) == 1
     assert troll.joke_command(SimpleNamespace(count=0)) == 0
     assert len(capsys.readouterr().out.splitlines()) == 1
     assert troll.joke_command(SimpleNamespace(count=3)) == 0
     assert len(capsys.readouterr().out.splitlines()) == 3
-    # Capped at 10_000 jokes (some jokes contain embedded newlines, so the
-    # line count can only be >= the joke count).
+    # Capped at the pool size: repeats are never dealt within one run.
     assert troll.joke_command(SimpleNamespace(count=999999)) == 0
-    assert len(capsys.readouterr().out.splitlines()) >= 10_000
+    assert len(capsys.readouterr().out.splitlines()) == len(troll._TROLL_JOKES)
     assert troll.joke_command(None) == 0
     assert len(capsys.readouterr().out.splitlines()) == 1
 
