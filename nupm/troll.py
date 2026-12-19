@@ -310,6 +310,32 @@ def joke_command(args: argparse.Namespace | None = None) -> int:
     return 0
 
 
+#: Offline boredom-killers handed out by ``nupm bored`` — micro-quests,
+#: trivia and stretch breaks that need no network and no installs.
+BORED_ACTIVITIES: tuple[str, ...] = (
+    "Micro-quest: run `nupm joke` three times in a row. No refunds on groans.",
+    "Micro-quest: preview an install you will never do: nupm i blender --dry-run",
+    "Learn a code: nupm code 1-04",
+    "Stretch break: stand up, roll your shoulders, ship it rested.",
+    "Trivia: what does 127.0.0.1 mean? (Answer: localhost - no place like home.)",
+    "Trivia: which command undoes almost anything? (Answer: nupm restore <file>)",
+    "Coin flip of destiny: nupm fun coinflip",
+    "Magic 8-ball break: nupm fun magic8ball",
+    "History safari: nupm log - find the oldest change NUPM remembers.",
+    "Status flex: nupm status - read every line like a dashboard narrator.",
+    "Ask the oracle, then obey it: nupm next",
+    "Speedrun the scan: nupm setup --dry-run against the clock.",
+    "Zen minute: stare at the progress bar. It is thoughtfully paced.",
+    "Collect them all: nupm quests --achievements",
+)
+
+
+def bored_command(args: argparse.Namespace | None = None) -> int:
+    """Print one random offline boredom-killer (``nupm bored``)."""
+    print(random.choice(BORED_ACTIVITIES))
+    return 0
+
+
 def trollify(message: str) -> str:
     """Optionally append a joke to an error message."""
     if troll_enabled():

@@ -11,6 +11,11 @@ All notable changes to the Novium Universal Package Manager are documented here.
   `--json`/`--quiet`, and opts out with `NOVIUM_NO_QUESTS=1`.
 - **`nupm next`:** prints the single best next command for the current project
   (setup on a bare folder, install with no lockfile, status on drift).
+- **EXP & levels:** every tracked command earns 1 EXP and 20 EXP make a level;
+  `nupm quests` shows Level/EXP with a progress bar, with Rising Star (level 5)
+  and Living Legend (level 10) achievements.
+- **`nupm bored`:** a random fully-offline micro-quest/trivia/stretch-break
+  activity (and a matching daily quest) for quiet, unplugged moments.
 - **Progress redraw fix:** progress/joke lines now render at a fixed width
   (mirroring `install.ps1`), so a shorter joke can no longer leave the tail of
   a longer one overlaid on screen.

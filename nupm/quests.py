@@ -27,6 +27,9 @@ from typing import Any
 
 _STATE_FILE = "quests.json"
 
+#: Tracked commands needed per level. Every recorded command is 1 EXP.
+EXP_PER_LEVEL = 20
+
 #: (id, title, action, daily target, suggested command)
 QUEST_POOL: tuple[dict[str, Any], ...] = (
     {"id": "preview", "title": "Preview something safely", "action": "preview",
@@ -45,6 +48,8 @@ QUEST_POOL: tuple[dict[str, Any], ...] = (
      "target": 1, "command": "nupm status"},
     {"id": "installer", "title": "Install a package", "action": "install",
      "target": 1, "command": "nupm i hello-novium"},
+    {"id": "bored", "title": "Bored? Not anymore", "action": "bored",
+     "target": 1, "command": "nupm bored"},
 )
 
 #: (id, name, description, metric key, target)
@@ -52,6 +57,8 @@ ACHIEVEMENTS: tuple[tuple[str, str, str, str, int], ...] = (
     ("first-steps", "First Steps", "Run any tracked NUPM command", "total", 1),
     ("warm-up", "Warming Up", "Run 10 commands", "total", 10),
     ("century", "Century", "Run 100 commands", "total", 100),
+    ("rising-star", "Rising Star", "Reach level 5", "level", 5),
+    ("legend", "Living Legend", "Reach level 10", "level", 10),
     ("rookie", "Package Rookie", "Install 1 package", "install", 1),
     ("regular", "Package Regular", "Install 10 packages", "install", 10),
     ("joker", "Joke Connoisseur", "Hear 10 jokes", "joke", 10),
@@ -142,7 +149,18 @@ def _metric(state: dict[str, Any], key: str) -> int:
         return sum(_as_int(entry.get("commands", 0)) for entry in _iter_days(state))
     if key == "days":
         return len(_day_keys(state))
+    if key == "level":
+        return _metric(state, "total") // EXP_PER_LEVEL + 1
     return _action_total(state, key)
+
+
+def level_info(state: dict[str, Any]) -> dict[str, Any]:
+    """XP/level derived from lifetime tracked commands (1 command = 1 EXP)."""
+    total = _metric(state, "total")
+    return {"level": total // EXP_PER_LEVEL + 1,
+            "exp": total,
+            "exp_in_level": total % EXP_PER_LEVEL,
+            "exp_per_level": EXP_PER_LEVEL}
 
 
 def todays_quests(day: date | None = None) -> list[dict[str, Any]]:
@@ -259,8 +277,13 @@ def summary(state: dict[str, Any] | None = None,
                        "progress": _actions_on(state, iso, quest["action"]),
                        "done": quest["id"] in done_ids})
     achs = achievements(state)
+    info = level_info(state)
     return {
         "date": iso,
+        "level": info["level"],
+        "exp": info["exp"],
+        "exp_in_level": info["exp_in_level"],
+        "exp_per_level": info["exp_per_level"],
         "streak": streak(state, day),
         "commands_today": _as_int(_day_entry(state, iso).get("commands", 0)),
         "quests": quests,
@@ -270,6 +293,6 @@ def summary(state: dict[str, Any] | None = None,
     }
 
 
-__all__ = ["ACHIEVEMENTS", "QUEST_POOL", "achievements", "read_state",
-           "record_event", "state_path", "streak", "suggest_next",
-           "summary", "todays_quests"]
+__all__ = ["ACHIEVEMENTS", "EXP_PER_LEVEL", "QUEST_POOL", "achievements",
+           "level_info", "read_state", "record_event", "state_path",
+           "streak", "suggest_next", "summary", "todays_quests"]

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from nupm import cli, quests
+from nupm import cli, quests, troll
 
 
 @pytest.fixture()
@@ -96,7 +96,9 @@ def test_achievements_metrics_and_corrupt_state():
     assert by_id["decoder"]["unlocked"]
     assert by_id["week"]["progress"] == 4  # bad-* keys still count as days
     locked = quests.achievements({"days": []})
-    assert all(a["progress"] == 0 and not a["unlocked"] for a in locked)
+    # Level achievements report progress 1 (everyone starts at level 1).
+    assert all(not a["unlocked"] for a in locked)
+    assert {a["id"]: a["progress"] for a in locked}["legend"] == 1
 
 
 # --------------------------------------------------------------------------- #
@@ -152,6 +154,20 @@ def test_record_event_survives_corrupt_shapes(home):
         assert entry["actions"]["joke"] == 1
 
 
+def test_level_info_boundaries():
+    def state(exp):
+        return {"days": {"d": {"commands": exp, "actions": {}}}}
+
+    assert quests.level_info(state(0)) == {
+        "level": 1, "exp": 0, "exp_in_level": 0, "exp_per_level": 20}
+    assert quests.level_info(state(19))["level"] == 1
+    assert quests.level_info(state(20))["level"] == 2
+    assert quests.level_info(state(47))["exp_in_level"] == 7
+    by_id = {a["id"]: a for a in quests.achievements(state(180))}
+    assert by_id["legend"]["progress"] == 10 and by_id["legend"]["unlocked"]
+    assert by_id["rising-star"]["unlocked"]
+
+
 def test_suggest_next_four_branches(tmp_path):
     assert quests.suggest_next(tmp_path) == "nupm setup --dry-run"
     (tmp_path / "novium.json").write_text("{}", encoding="utf-8")
@@ -170,7 +186,9 @@ def test_summary_from_explicit_state_and_disk(home):
     data = quests.summary(today=today)
     assert data["date"] == _iso(today) and data["streak"] == 1
     assert data["commands_today"] == 1
-    assert len(data["quests"]) == 3 and data["achievements_total"] == 10
+    assert (data["level"], data["exp"], data["exp_in_level"]) == (1, 1, 1)
+    assert data["exp_per_level"] == quests.EXP_PER_LEVEL == 20
+    assert len(data["quests"]) == 3 and data["achievements_total"] == 12
     explicit = quests.summary(state={}, today=today)
     assert explicit["commands_today"] == 0
 
@@ -211,6 +229,7 @@ def test_main_quests_plain_json_achievements_and_dry_run(
     assert cli.main(["quests"]) == 0
     out = capsys.readouterr().out
     assert "Today's quests" in out and "Suggested next:" in out
+    assert "Level 1 - 1 EXP total" in out and "1/20 EXP to level 2" in out
 
     assert cli.main(["quests", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
@@ -255,6 +274,28 @@ def test_main_joke_records_and_toasts_when_interactive(
     assert cli.main(["joke"]) == 0
     err = capsys.readouterr().err
     assert "Achievement unlocked: First Steps" in err
+
+
+def test_main_quests_shows_level_bar(home, quests_on, capsys):
+    seeded = {"days": {_iso(_today()): {"commands": 27, "actions": {}}}}
+    quests.state_path().write_text(json.dumps(seeded), encoding="utf-8")
+    assert cli.main(["quests"]) == 0
+    out = capsys.readouterr().out
+    assert "Level 2 - 27 EXP total" in out
+    assert "7/20 EXP to level 3" in out and "[#######-------------]" in out
+    assert cli.main(["quests", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    # The plain `quests` run above itself earned 1 EXP before this display.
+    assert (payload["level"], payload["exp_in_level"]) == (2, 8)
+
+
+def test_main_bored_prints_pool_activity_and_earns_exp(
+        home, quests_on, capsys):
+    assert cli.main(["bored"]) == 0
+    out = capsys.readouterr().out.strip()
+    assert out in troll.BORED_ACTIVITIES
+    entry = quests.read_state()["days"][_iso(_today())]
+    assert entry["actions"]["bored"] == 1 and entry["commands"] == 1
 
 
 def test_main_joke_opted_out_by_default_fixture(home, capsys):

@@ -6,6 +6,7 @@ COMMANDS = frozenset({
     "b",
     "benchmark",
     "bootstrap",
+    "bored",
     "build",
     "bundle",
     "cache",

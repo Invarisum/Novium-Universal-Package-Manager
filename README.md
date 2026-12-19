@@ -109,8 +109,9 @@ From a source checkout instead: `pip install -e .` or `python novium-upm.py <com
 | `nupm up` | Bump deps to newest compatible versions |
 | `nupm uninstall <pkg>` | Remove a package from the project store + lockfile (`--dry-run` previews) |
 | `nupm h` | Security & consistency hardening gate |
-| `nupm quests` | Today's 3 daily quests, your streak, achievements (`--achievements`, `--json`) |
+| `nupm quests` | Today's 3 daily quests, your streak, level + EXP bar, achievements (`--achievements`, `--json`) |
 | `nupm next` | Print the single best next command for this project — copy, paste, go |
+| `nupm bored` | A random offline micro-quest/trivia/stretch break — no network, ever |
 
 Each auto-syncs first when the manifest changed — and build/run/test tasks are
 auto-detected from `package.json`, Makefiles, Cargo, Go, CMake, and Python
@@ -147,6 +148,11 @@ Using NUPM a little every day goes somewhere:
   summary. Completing quests and unlocking achievements (First Steps → Century,
   Package Rookie → Joke Connoisseur → Week of Wonders) prints an unlock toast
   in your terminal the moment it happens.
+- **EXP & levels:** every tracked command earns **1 EXP**; **20 EXP = 1 level**.
+  `nupm quests` shows your level with a progress bar (`Level 2 … 7/20 EXP to
+  level 3`), and Rising Star / Living Legend achievements wait at levels 5 and 10.
+- **Offline & bored?** `nupm bored` deals a random no-network micro-quest,
+  trivia bit, or stretch break — and earns EXP like everything else.
 - **`nupm next`** answers “what now?” in one word: it prints the single best
   next command for the project in front of you (`nupm setup --dry-run` on a
   bare folder, `nupm i` with no lockfile, `nupm status` on drift…). Copy, paste, go.

@@ -148,9 +148,16 @@ def cmd_joke(args: argparse.Namespace) -> int:
     return joke_command(args)
 
 
+def cmd_bored(args: argparse.Namespace) -> int:
+    """Print a random offline boredom-killer."""
+    from .troll import bored_command
+    return bored_command(args)
+
+
 def cmd_quests(args: argparse.Namespace) -> int:
     """Show today's quests, streak and achievements."""
     from . import quests
+    from .progress import bar
 
     if getattr(args, "dry_run", False):
         print("[dry-run] would show today's quests, streak and achievements")
@@ -167,6 +174,10 @@ def cmd_quests(args: argparse.Namespace) -> int:
         return 0
     print(f"Today's quests ({data['date']}) - "
           f"streak: {data['streak']} day(s)")
+    pct = data["exp_in_level"] / data["exp_per_level"] * 100
+    print(f"Level {data['level']} - {data['exp']} EXP total")
+    print(f"  {bar(pct)} {data['exp_in_level']}/{data['exp_per_level']} "
+          f"EXP to level {data['level'] + 1}")
     for quest in data["quests"]:
         mark = "[x]" if quest["done"] else "[ ]"
         line = (f"  {mark} {quest['title']} "

@@ -94,7 +94,7 @@ for _cmd in (
     "cmd_task",
     "cmd_toolchain", "cmd_tree", "cmd_trust", "cmd_uninstall", "cmd_update",
     "cmd_vendor", "cmd_verify", "cmd_why", "cmd_why_not", "cmd_workspace",
-    "cmd_x", "cmd_setup", "cmd_benchmark", "cmd_fun",
+    "cmd_x", "cmd_setup", "cmd_benchmark", "cmd_fun", "cmd_bored",
 ):
     _LAZY_IMPORTS[_cmd] = (".commands", _cmd)
 
@@ -441,6 +441,7 @@ __all__ = [
     "cmd_audit",
     "cmd_b",
     "cmd_benchmark",
+    "cmd_bored",
     "cmd_bundle",
     "cmd_cache",
     "cmd_ci",
@@ -546,8 +547,9 @@ EVERYDAY_COMMANDS: frozenset[str] = frozenset({
 
 #: Commands that feed the quests/streaks habit loop (see nupm.quests).
 _QUEST_COMMANDS: frozenset[str] = frozenset({
-    "add", "code", "doctor", "error-code", "i", "install", "joke", "log",
-    "next", "quests", "reinstall", "restore", "search", "setup", "status",
+    "add", "bored", "code", "doctor", "error-code", "i", "install", "joke",
+    "log", "next", "quests", "reinstall", "restore", "search", "setup",
+    "status",
 })
 
 
@@ -1336,6 +1338,11 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_joke.add_argument("count", nargs="?", type=int, default=1,
                         help="How many jokes to print (default: 1)")
     p_joke.set_defaults(func=joke_command)
+
+    # bored: offline micro-quests for quiet moments (no network, ever)
+    p_bored = subparsers.add_parser(
+        "bored", help="Print a random offline boredom-killer micro-quest")
+    p_bored.set_defaults(func=cmd_bored)
 
     # fetch / download: standalone resumable, checksum-verified downloader
     for _name, _hint in (("fetch", "Download files from URLs (resumable, checksum-verified)"),
