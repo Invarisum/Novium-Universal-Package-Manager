@@ -298,6 +298,21 @@ def test_main_bored_prints_pool_activity_and_earns_exp(
     assert entry["actions"]["bored"] == 1 and entry["commands"] == 1
 
 
+def test_main_fun_family_routes_earn_their_member_exp(
+        home, quests_on, capsys):
+    assert cli.main(["fun", "joke", "2"]) == 0
+    capsys.readouterr()
+    assert cli.main(["fun", "bored"]) == 0
+    capsys.readouterr()
+    assert cli.main(["fun", "fortune"]) == 0
+    capsys.readouterr()
+    entry = quests.read_state()["days"][_iso(_today())]
+    assert entry["actions"]["joke"] == 1
+    assert entry["actions"]["bored"] == 1
+    assert entry["actions"]["fun"] == 1
+    assert entry["commands"] == 3
+
+
 def test_main_joke_opted_out_by_default_fixture(home, capsys):
     # The autouse conftest fixture sets NOVIUM_NO_QUESTS=1 for the suite.
     assert cli.main(["joke"]) == 0

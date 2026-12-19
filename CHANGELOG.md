@@ -16,6 +16,9 @@ All notable changes to the Novium Universal Package Manager are documented here.
   and Living Legend (level 10) achievements.
 - **`nupm bored`:** a random fully-offline micro-quest/trivia/stretch-break
   activity (and a matching daily quest) for quiet, unplugged moments.
+- **One fun family:** `joke`, `bored`, and all `fun` toys are unified under
+  `nupm fun` (`fun joke`, `fun bored`, …); top-level `nupm joke`/`nupm bored`
+  remain as aliases, and family routes earn EXP / feed quests like the aliases.
 - **Progress redraw fix:** progress/joke lines now render at a fixed width
   (mirroring `install.ps1`), so a shorter joke can no longer leave the tail of
   a longer one overlaid on screen.

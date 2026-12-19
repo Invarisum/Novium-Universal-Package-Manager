@@ -186,6 +186,8 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "pomodoro": ("Toys", "A focused work timer in minutes"),
     "countdown": ("Toys", "Print a visible countdown"),
     "clock": ("Toys", "A small ASCII clock"),
+    "joke": ("Family", "A troll-pool joke (alias: nupm joke)"),
+    "bored": ("Family", "Random offline micro-quest (alias: nupm bored)"),
     "list": ("Info", "List every fun action"),
 }
 
@@ -283,6 +285,28 @@ def countdown(seconds: int = 5) -> int:
     if not _quiet():
         print(f"  {theme.paint(theme.g().check, 'green')} Go!")
     return 0
+
+
+def joke(value: str = "") -> str:
+    """One troll-pool joke (or ``value`` many) as a single text block."""
+    from . import troll
+
+    try:
+        count = int(value) if str(value).strip() else 1
+    except (TypeError, ValueError):
+        count = 1
+    if count < 1:
+        count = 1
+    if count > 10_000:
+        count = 10_000
+    return "\n".join(troll.random_joke() for _ in range(count))
+
+
+def bored() -> str:
+    """One random offline boredom-killer activity."""
+    from . import troll
+
+    return random.choice(troll.BORED_ACTIVITIES)
 
 
 def clock() -> str:

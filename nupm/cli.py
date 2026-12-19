@@ -547,9 +547,9 @@ EVERYDAY_COMMANDS: frozenset[str] = frozenset({
 
 #: Commands that feed the quests/streaks habit loop (see nupm.quests).
 _QUEST_COMMANDS: frozenset[str] = frozenset({
-    "add", "bored", "code", "doctor", "error-code", "i", "install", "joke",
-    "log", "next", "quests", "reinstall", "restore", "search", "setup",
-    "status",
+    "add", "bored", "code", "doctor", "error-code", "fun", "i", "install",
+    "joke", "log", "next", "quests", "reinstall", "restore", "search",
+    "setup", "status",
 })
 
 
@@ -653,10 +653,11 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_bench.set_defaults(func=cmd_benchmark)
 
     # Boredom relief: easter eggs, trolls and tiny toys under one umbrella.
-    p_fun = subparsers.add_parser("fun", help="Fortunes, facts, roasts, timers and other distractions")
+    p_fun = subparsers.add_parser("fun", help="The fun family: joke, bored, fortunes, facts, roasts, timers")
     p_fun.add_argument("action", nargs="?", default="list",
-                       help="fortune | fact | quote | dadjoke | magic8ball | coinflip | ascii | "
-                            "roast | blame | excuse | timer | pomodoro | countdown | clock | list")
+                       help="joke | bored | fortune | fact | quote | dadjoke | magic8ball | "
+                            "coinflip | ascii | roast | blame | excuse | timer | pomodoro | "
+                            "countdown | clock | list")
     p_fun.add_argument("value", nargs="?", default="",
                        help="Question for magic8ball, art name, or duration/target")
     p_fun.add_argument("--target", default="", help="Roast/blame target")
@@ -1333,15 +1334,16 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_comp.add_argument("shell", choices=["bash", "zsh", "powershell"])
     p_comp.set_defaults(func=cmd_completion)
 
-    # joke: because even package managers need a sense of humor
-    p_joke = subparsers.add_parser("joke", help="Print package-manager-themed jokes")
+    # joke: fun-family alias (canonical home is `nupm fun joke`)
+    p_joke = subparsers.add_parser(
+        "joke", help="Print package-manager-themed jokes (alias: nupm fun joke)")
     p_joke.add_argument("count", nargs="?", type=int, default=1,
                         help="How many jokes to print (default: 1)")
     p_joke.set_defaults(func=joke_command)
 
-    # bored: offline micro-quests for quiet moments (no network, ever)
+    # bored: fun-family alias (canonical home is `nupm fun bored`)
     p_bored = subparsers.add_parser(
-        "bored", help="Print a random offline boredom-killer micro-quest")
+        "bored", help="Random offline boredom-killer (alias: nupm fun bored)")
     p_bored.set_defaults(func=cmd_bored)
 
     # fetch / download: standalone resumable, checksum-verified downloader
@@ -1858,8 +1860,13 @@ def _record_quest_event(args: argparse.Namespace, result: object) -> None:
     try:
         from . import quests
 
+        # Family routes count as their member: `fun joke` feeds the joke
+        # quest/achievement, any other `fun <action>` is a generic `fun`.
+        command = args.command
+        if command == "fun" and getattr(args, "action", "") in ("joke", "bored"):
+            command = args.action
         lines = quests.record_event(
-            args.command, dry_run=bool(getattr(args, "dry_run", False)))
+            command, dry_run=bool(getattr(args, "dry_run", False)))
     except Exception:
         return
     if lines and _interactive():

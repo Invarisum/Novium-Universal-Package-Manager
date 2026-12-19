@@ -6,7 +6,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
-from nupm import commands, fun
+from nupm import commands, fun, troll
 
 
 class TestFun(unittest.TestCase):
@@ -124,6 +124,34 @@ class TestFun(unittest.TestCase):
 
     def test_cmd_fun_unknown_action(self):
         self.assertEqual(commands.cmd_fun(self._args("nope")), 2)
+
+    def test_family_joke_counts_and_clamps(self):
+        self.assertIn(fun.joke(), troll._TROLL_JOKES)
+        # Count via a stub: the real pool contains one multi-line joke.
+        with mock.patch.object(troll, "random_joke", return_value="joke"):
+            self.assertEqual(len(fun.joke("3").splitlines()), 3)
+            self.assertEqual(len(fun.joke("abc").splitlines()), 1)
+            self.assertEqual(len(fun.joke("0").splitlines()), 1)
+            self.assertEqual(len(fun.joke("-2").splitlines()), 1)
+            self.assertEqual(len(fun.joke("99999").splitlines()), 10_000)
+
+    def test_family_bored_and_cmd_routes(self):
+        self.assertIn(fun.bored(), troll.BORED_ACTIVITIES)
+        listing = fun.list_actions()
+        self.assertIn("joke", listing)
+        self.assertIn("bored", listing)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(commands.cmd_fun(self._args("joke", value="2")), 0)
+        self.assertIn("nupm fun - joke", out.getvalue())
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(commands.cmd_fun(self._args("bored")), 0)
+        self.assertIn("nupm fun - bored", out.getvalue())
+        out = io.StringIO()
+        with redirect_stdout(out):
+            commands.cmd_fun(self._args("joke", value="1", json=True))
+        self.assertIn('"action": "joke"', out.getvalue())
 
 
 if __name__ == "__main__":

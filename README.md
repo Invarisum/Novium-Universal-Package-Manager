@@ -111,6 +111,7 @@ From a source checkout instead: `pip install -e .` or `python novium-upm.py <com
 | `nupm h` | Security & consistency hardening gate |
 | `nupm quests` | Today's 3 daily quests, your streak, level + EXP bar, achievements (`--achievements`, `--json`) |
 | `nupm next` | Print the single best next command for this project — copy, paste, go |
+| `nupm fun` | The fun family: `fun joke`, `fun bored`, fortune, dadjoke, timers… (`nupm joke` / `nupm bored` still work as aliases) |
 | `nupm bored` | A random offline micro-quest/trivia/stretch break — no network, ever |
 
 Each auto-syncs first when the manifest changed — and build/run/test tasks are
@@ -153,6 +154,10 @@ Using NUPM a little every day goes somewhere:
   level 3`), and Rising Star / Living Legend achievements wait at levels 5 and 10.
 - **Offline & bored?** `nupm bored` deals a random no-network micro-quest,
   trivia bit, or stretch break — and earns EXP like everything else.
+- **One fun family:** `joke`, `bored`, and every `fun` toy now live under
+  `nupm fun` (`nupm fun joke`, `nupm fun bored`, `nupm fun fortune`, …) with
+  `nupm fun` listing the whole family. The top-level `nupm joke` / `nupm bored`
+  forms keep working as aliases, and family routes feed the same quests/EXP.
 - **`nupm next`** answers “what now?” in one word: it prints the single best
   next command for the project in front of you (`nupm setup --dry-run` on a
   bare folder, `nupm i` with no lockfile, `nupm status` on drift…). Copy, paste, go.

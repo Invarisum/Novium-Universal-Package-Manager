@@ -4953,6 +4953,8 @@ def cmd_fun(args: argparse.Namespace) -> int:
         "blame": lambda: fun.blame(target),
         "excuse": fun.excuse,
         "clock": fun.clock,
+        "joke": lambda: fun.joke(value),
+        "bored": fun.bored,
     }
     text = results[action]()
     if json_out:
