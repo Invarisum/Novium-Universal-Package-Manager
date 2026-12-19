@@ -192,6 +192,79 @@ def cmd_quests(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_holiday(args: argparse.Namespace) -> int:
+    """Holiday-week specials: unlocked only during that holiday's week."""
+    from . import holidays
+
+    if getattr(args, "dry_run", False):
+        print("[dry-run] would show the holiday special")
+        return 0
+    today_d = holidays.today()
+    json_out = bool(getattr(args, "json", False))
+    if getattr(args, "holiday_list", False):
+        rows = sorted(holidays.upcoming(today_d),
+                      key=lambda r: (r["date"] is None, r["date"] or ""))
+        if json_out:
+            print(json.dumps({"today": today_d.isoformat(), "holidays": rows},
+                             indent=2, sort_keys=True))
+        else:
+            for row in rows:
+                print(f"  {row['id']:<15} {row['name']:<32} "
+                      f"{row['date'] or 'unlisted':<12} {row['status']}")
+        return 0
+    target = (getattr(args, "holiday", "") or "").strip().lower()
+    if target and target not in holidays.META:
+        print(f"nupm holiday: unknown holiday '{target}'", file=sys.stderr)
+        print("Run nupm holiday --list to see every holiday.", file=sys.stderr)
+        return 2
+    active = holidays.active_holiday(today_d, ignore_optout=True)
+    unlocked = False
+    shown_id = target or None
+    shown_date: Any = None
+    if target:
+        obs = holidays.observance_for(target, today_d)
+        if obs is None:
+            lines = [f"{holidays.META[target][0]} dates are only listed "
+                     f"for 2024-2035."]
+        else:
+            shown_date = obs["date"].isoformat()
+            start, end = holidays.week_bounds(obs["date"])
+            unlocked = start <= today_d <= end
+            if unlocked:
+                lines = [holidays.greeting_for(obs),
+                         *holidays.special_lines(target, today_d)]
+            elif today_d < start:
+                lines = [f"{obs['name']} is on {obs['date'].isoformat()}; its "
+                         f"week starts in {(start - today_d).days} day(s) "
+                         f"({start.isoformat()}). "
+                         f"Come back then: nupm holiday {target}"]
+            else:
+                lines = [f"{obs['name']} is on {obs['date'].isoformat()}; its "
+                         f"week ended {(today_d - end).days} day(s) ago "
+                         f"({end.isoformat()}). "
+                         f"Come back next year: nupm holiday {target}"]
+    elif active:
+        unlocked = True
+        shown_id = active["id"]
+        shown_date = active["date"].isoformat()
+        lines = [holidays.greeting_for(active),
+                 *holidays.special_lines(active["id"], today_d)]
+    else:
+        nxt = min((r for r in holidays.upcoming(today_d) if r["date"]),
+                  key=lambda r: r["date"])
+        shown_id, shown_date = nxt["id"], nxt["date"]
+        lines = [f"No holiday this week. Next up: {nxt['name']} on "
+                 f"{nxt['date']} - run `nupm holiday {nxt['id']}` during its week."]
+    if json_out:
+        print(json.dumps({"today": today_d.isoformat(), "holiday": shown_id,
+                          "date": shown_date, "unlocked": unlocked,
+                          "lines": lines}, indent=2, sort_keys=True))
+    else:
+        for line in lines:
+            print(line)
+    return 0
+
+
 def cmd_next(args: argparse.Namespace) -> int:
     """Print the single best next command for this project."""
     from . import quests

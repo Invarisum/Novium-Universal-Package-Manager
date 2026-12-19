@@ -58,6 +58,9 @@ def _no_daemon_autostart(monkeypatch):
     # Quests recording is a production habit loop, not test behaviour:
     # keep the suite from writing a real quests.json (quest tests opt back in).
     monkeypatch.setenv("NOVIUM_NO_QUESTS", "1")
+    # Holiday theming is date-driven; pin it off so the suite is hermetic
+    # whatever the calendar says (holiday tests opt back in per-test).
+    monkeypatch.setenv("NOVIUM_NO_HOLIDAY", "1")
     yield
     # A test that queues a real background job leaves the jobs worker thread
     # running for the rest of the session; it would then race on the global

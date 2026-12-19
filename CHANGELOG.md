@@ -22,6 +22,12 @@ All notable changes to the Novium Universal Package Manager are documented here.
 - **`nupm joke <count>` never repeats:** multi-joke runs now deal sampled
   without replacement (director-queued joke still first) and cap at the pool
   size; a new 2038/32-bit-integer joke joins the pool.
+- **Holiday weeks:** every US federal holiday (computed by rule) plus Lunar
+  New Year (2024–2035), Easter, Valentine's Day, and Halloween now recolour
+  the terminal with a seasonal palette/greeting during their week (snow at
+  Christmas), and `nupm holiday [id]` unlocks that holiday's special only
+  inside its week. `NOVIUM_HOLIDAY_DATE` previews a date; `NOVIUM_NO_HOLIDAY=1`
+  opts out.
 - **Progress redraw fix:** progress/joke lines now render at a fixed width
   (mirroring `install.ps1`), so a shorter joke can no longer leave the tail of
   a longer one overlaid on screen.

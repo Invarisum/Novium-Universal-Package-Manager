@@ -102,6 +102,21 @@ def g() -> _Glyphs:
     return _glyphs
 
 
+_palette_cache: tuple[tuple[str, str], dict[str, str]] | None = None
+
+
+def _active_palette() -> dict[str, str]:
+    """Holiday palette for today ({} outside holiday weeks / when opted out)."""
+    global _palette_cache
+    from . import holidays
+
+    key = (holidays.today().isoformat(),
+           os.environ.get("NOVIUM_NO_HOLIDAY", ""))
+    if _palette_cache is None or _palette_cache[0] != key:
+        _palette_cache = (key, holidays.palette())
+    return _palette_cache[1]
+
+
 def paint(text: object, color: str = "", *, bold: bool = False,
           dim: bool = False, italic: bool = False) -> str:
     value = str(text)
@@ -115,13 +130,16 @@ def paint(text: object, color: str = "", *, bold: bool = False,
     if italic:
         codes.append("3")
     if color in _FG:
-        codes.append(_FG[color])
+        # In a holiday week generic accents wear the holiday palette.
+        codes.append(_FG[_active_palette().get(color, color)])
     return f"\033[{';'.join(codes)}m{value}{_RESET}" if codes else value
 
 
 def brand(text: object = None) -> str:
     if text is None:
-        text = g().star
+        from . import holidays
+
+        text = holidays.glyph() or g().star
     return paint(text, "orange", bold=True)
 
 
@@ -191,11 +209,18 @@ def panel(title: str, body: str | Iterable[str], *, width: int = 76,
 
 def banner(version: str, *, subtitle: str = "") -> str:
     """Welcome banner in the style of a modern agentic CLI."""
+    from . import holidays
+
     glyph = g()
     lines = [
-        f"  {brand(glyph.star)}  {paint('Welcome to NUPM', bold=True)}"
+        f"  {brand()}  {paint('Welcome to NUPM', bold=True)}"
         f"  {dim(version)}",
     ]
+    active = holidays.active_holiday()
+    if active:
+        lines.append(f"     {paint(holidays.greeting_for(active), 'orange', bold=True)}")
+        if active["id"] == "christmas":
+            lines.extend(f"     {dim(snow)}" for snow in holidays.SNOW_ART[:2])
     if subtitle:
         lines.append(f"     {dim(subtitle)}")
     rule = dim(glyph.h * 52)

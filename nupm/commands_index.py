@@ -33,6 +33,7 @@ COMMANDS = frozenset({
     "h",
     "harden",
     "help",
+    "holiday",
     "i",
     "import",
     "index",

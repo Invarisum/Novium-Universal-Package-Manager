@@ -85,7 +85,7 @@ for _cmd in (
     "cmd_init", "cmd_install", "cmd_job", "cmd_joke", "cmd_keygen",
     "cmd_licenses", "cmd_lint", "cmd_list", "cmd_lock", "cmd_manifest",
     "cmd_new", "cmd_next", "cmd_novium", "cmd_outdated", "cmd_pack", "cmd_plugin",
-    "cmd_profile", "cmd_prune", "cmd_publish", "cmd_quests", "cmd_quickstart", "cmd_r",
+    "cmd_holiday", "cmd_profile", "cmd_prune", "cmd_publish", "cmd_quests", "cmd_quickstart", "cmd_r",
     "cmd_register", "cmd_register_cloud", "cmd_register_local", "cmd_reinstall",
     "cmd_restore",
     "cmd_remove", "cmd_repair", "cmd_rollback", "cmd_runtime", "cmd_sbom",
@@ -306,9 +306,12 @@ def _interactive_picker() -> int:
 
     AI agents never reach here — they call `nupm add python --json` directly.
     """
-    from . import theme, ux
+    from . import holidays, theme, ux
 
     print(theme.header(f"Novium Package Manager v{_pkg_version}"))
+    active = holidays.active_holiday()
+    if active:
+        print(theme.paint(holidays.greeting_for(active), "orange", bold=True))
     print()
     print("What do you want to do?")
     print()
@@ -461,6 +464,7 @@ __all__ = [
     "cmd_git",
     "cmd_harden",
     "cmd_help",
+    "cmd_holiday",
     "cmd_import",
     "cmd_index",
     "cmd_info",
@@ -547,9 +551,9 @@ EVERYDAY_COMMANDS: frozenset[str] = frozenset({
 
 #: Commands that feed the quests/streaks habit loop (see nupm.quests).
 _QUEST_COMMANDS: frozenset[str] = frozenset({
-    "add", "bored", "code", "doctor", "error-code", "fun", "i", "install",
-    "joke", "log", "next", "quests", "reinstall", "restore", "search",
-    "setup", "status",
+    "add", "bored", "code", "doctor", "error-code", "fun", "holiday", "i",
+    "install", "joke", "log", "next", "quests", "reinstall", "restore",
+    "search", "setup", "status",
 })
 
 
@@ -602,6 +606,16 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     p_next = subparsers.add_parser(
         "next", help="Print the single best next command for this project")
     p_next.set_defaults(func=cmd_next)
+
+    p_holiday = subparsers.add_parser(
+        "holiday", help="Holiday-week special (only works during its week)")
+    p_holiday.add_argument("holiday", nargs="?", default="",
+                           help="Holiday id (see --list); omit for this week's")
+    p_holiday.add_argument("--list", dest="holiday_list", action="store_true",
+                           help="List every holiday and its week status")
+    p_holiday.add_argument("--json", action="store_true",
+                           help="Emit machine-readable JSON")
+    p_holiday.set_defaults(func=cmd_holiday)
 
     # Fresh-PC onboarding: scan dependencies, install with approval, register.
     p_setup = subparsers.add_parser(

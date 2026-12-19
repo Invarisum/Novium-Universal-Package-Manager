@@ -112,6 +112,7 @@ From a source checkout instead: `pip install -e .` or `python novium-upm.py <com
 | `nupm quests` | Today's 3 daily quests, your streak, level + EXP bar, achievements (`--achievements`, `--json`) |
 | `nupm next` | Print the single best next command for this project — copy, paste, go |
 | `nupm fun` | The fun family: `fun joke`, `fun bored`, fortune, dadjoke, timers… (`nupm joke` / `nupm bored` still work as aliases) |
+| `nupm holiday` | This week's holiday special — every US federal holiday, Lunar New Year, Easter & more (`--list`, `--json`) |
 | `nupm bored` | A random offline micro-quest/trivia/stretch break — no network, ever |
 
 Each auto-syncs first when the manifest changed — and build/run/test tasks are
@@ -158,6 +159,14 @@ Using NUPM a little every day goes somewhere:
   `nupm fun` (`nupm fun joke`, `nupm fun bored`, `nupm fun fortune`, …) with
   `nupm fun` listing the whole family. The top-level `nupm joke` / `nupm bored`
   forms keep working as aliases, and family routes feed the same quests/EXP.
+- **Holiday weeks:** during the week of every US federal holiday — plus Lunar
+  New Year (2024–2035), Easter, Valentine's Day, and Halloween — the whole
+  terminal recolours to that holiday's palette with its greeting in banners
+  and the picker (snow included at Christmas). `nupm holiday` runs that
+  holiday's special, `nupm holiday christmas` tells you exactly when its week
+  starts/ends when it's locked, and `nupm holiday --list` shows every date.
+  Preview any date with `NOVIUM_HOLIDAY_DATE=2026-12-25`; opt out with
+  `NOVIUM_NO_HOLIDAY=1`.
 - **`nupm next`** answers “what now?” in one word: it prints the single best
   next command for the project in front of you (`nupm setup --dry-run` on a
   bare folder, `nupm i` with no lockfile, `nupm status` on drift…). Copy, paste, go.
