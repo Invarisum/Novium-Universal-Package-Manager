@@ -203,7 +203,8 @@ def test_holiday_unknown_and_out_of_range(at, capsys):
     assert "[dry-run]" in capsys.readouterr().out
 
 
-def test_mariah_thaw_months():
+def test_mariah_thaw_months(monkeypatch):
+    monkeypatch.delenv("NOVIUM_NO_HOLIDAY", raising=False)
     assert holidays.mariah_thaw(date(2026, 11, 1)) == \
         "Mariah Carey is starting to thaw..."
     assert "starting to thaw" in holidays.mariah_thaw(date(2026, 11, 30))

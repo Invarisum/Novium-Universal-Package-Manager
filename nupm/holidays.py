@@ -313,7 +313,10 @@ def mariah_thaw(day: date | None = None) -> str | None:
 
     November: she is *starting to thaw*. December: fully thawed, and
     therefore legally Christmas season. All other months: mercifully quiet.
+    Respects the NOVIUM_NO_HOLIDAY opt-out like the rest of the theming.
     """
+    if os.environ.get("NOVIUM_NO_HOLIDAY"):
+        return None
     month = today(day).month
     if month == 11:
         return "Mariah Carey is starting to thaw..."
