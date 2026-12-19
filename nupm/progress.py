@@ -64,7 +64,10 @@ def render(label: str, done: int, total: int | None, elapsed: float,
         core = f"\r  {label}: {done} ({elapsed:.1f}s elapsed)"
     if joke_index >= 0:
         core += "  " + joke_at(joke_index)
-    return core
+    # Fixed width, mirroring install.ps1's Write-InstallProgress: every
+    # redraw fully covers the previous line, so a shorter joke can never
+    # leave the tail of a longer one visible ("overlayed" jokes).
+    return core.ljust(140)[:140]
 
 
 class LiveProgress:

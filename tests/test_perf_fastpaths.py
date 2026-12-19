@@ -127,6 +127,27 @@ class TestProgress:
         live._run()
         live.finish()
 
+    def test_render_fixed_width_clears_previous_joke(self):
+        # Regression: a short joke redrawn over a long one must not leave
+        # the previous joke's tail visible on the terminal line.
+        longest = max(range(len(progress.JOKES)),
+                      key=lambda i: len(progress.joke_at(i)))
+        shortest = min(range(len(progress.JOKES)),
+                       key=lambda i: len(progress.joke_at(i)))
+        long_line = progress.render("install pkg", 1, 3, 1.0, joke_index=longest)
+        short_line = progress.render("install pkg", 2, 3, 1.0, joke_index=shortest)
+        assert len(long_line) == len(short_line) == 140
+        screen = ""
+        for line in (long_line, short_line):
+            body = line[1:]  # strip the \r: redraw starts at column 0
+            screen = body + screen[len(body):]
+        assert progress.joke_at(longest) not in screen
+        assert progress.joke_at(shortest) in screen
+
+    def test_render_truncates_overlong_line_to_fixed_width(self):
+        line = progress.render("x" * 200, 1, 2, 1.0, joke_index=0)
+        assert len(line) == 140 and line.startswith("\r")
+
 
 class TestMetadataCache:
     def test_get_loader_and_ttl(self, monkeypatch, tmp_path):

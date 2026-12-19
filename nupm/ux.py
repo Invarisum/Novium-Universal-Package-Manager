@@ -331,12 +331,14 @@ class Progress:
         with self._lock:
             done, total_value = self._done, self._total
         elapsed = duration(time.monotonic() - self._start)
+        # Pad to the same fixed 140-column width as progress.render so the
+        # final line fully covers the last joke-bearing redraw.
         if total_value:
-            sys.stderr.write(
-                f"\r  {self.label}: {human_bytes(done)}/{human_bytes(total_value)} "
-                f"in {elapsed}          \n")
+            line = (f"\r  {self.label}: {human_bytes(done)}/{human_bytes(total_value)} "
+                    f"in {elapsed}")
         else:
-            sys.stderr.write(f"\r  {self.label}: {human_bytes(done)} in {elapsed}          \n")
+            line = f"\r  {self.label}: {human_bytes(done)} in {elapsed}"
+        sys.stderr.write(line.ljust(140) + "\n")
         sys.stderr.flush()
 
 

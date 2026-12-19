@@ -182,6 +182,18 @@ class TestProgressAndTiming(unittest.TestCase):
             tiny.finish()
         self.assertEqual(err.getvalue(), "")
 
+    def test_progress_finish_pads_to_fixed_width(self):
+        # Regression: the final line must cover the whole joke-bearing
+        # progress line, not just trail a few spaces after it.
+        err = io.StringIO()
+        prog = ux.Progress("bigpkg", min_bytes=1 << 20)
+        with contextlib.redirect_stderr(err):
+            prog(512, 2 << 20)
+            prog.finish()
+        final = err.getvalue().split("\r")[-1].rstrip("\n")
+        self.assertEqual(len(final), 139)
+        self.assertTrue(final.strip().startswith("bigpkg:"))
+
 
 class TestProgressiveHelp(unittest.TestCase):
     def test_default_help_lists_every_command(self):

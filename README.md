@@ -20,6 +20,14 @@ local-AI development machine — and reuse one cache across projects.**
 
 ![NUPM terminal demo](docs/assets/nupm-demo.gif)
 
+## Watch — the v1.4 launch videos
+
+1. [Official demo video](https://youtu.be/h1oOB1P85ZE) — the 80-second tour: scan, search, preview, install, tamper → heal, history/undo, status.
+2. [Using NUPM wrong way](https://youtu.be/YPLr88nfEQo) — typos, troll mode, and real-history jokes (deadpan, fast cuts).
+3. [Speedrun](https://youtu.be/2Bcj2riovYg) — fresh VM to verified project, any%, no backup. Post your time.
+
+More on the [Invarisum YouTube channel](https://www.youtube.com/channel/UCoTkD_IypuR42tL2a1QYJBg).
+
 ## The 30-second win
 
 ```bash
