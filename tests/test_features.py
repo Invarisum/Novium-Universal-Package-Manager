@@ -295,11 +295,14 @@ class TestVersionSource(unittest.TestCase):
 
     def test_version_flag(self):
         import contextlib as _cl
+        from unittest import mock
         buf = io.StringIO()
-        with self.assertRaises(SystemExit) as cm, _cl.redirect_stdout(buf):
-            main(["--version"])
-        self.assertEqual(cm.exception.code, 0)
-        self.assertIn(nupm.__version__, buf.getvalue())
+        tmp = tempfile.mkdtemp()
+        with mock.patch.dict(os.environ, {"NOVIUM_HOME": tmp}):
+            with self.assertRaises(SystemExit) as cm, _cl.redirect_stdout(buf):
+                main(["--version"])
+            self.assertEqual(cm.exception.code, 0)
+            self.assertIn(nupm.__version__, buf.getvalue())
 
     def test_py_typed_marker_present(self):
         self.assertTrue((Path(nupm.__file__).parent / "py.typed").is_file())

@@ -10,7 +10,7 @@ def test_accelerator_skips_without_compiler(monkeypatch):
 
 
 def test_accelerator_reads_version():
-    assert accel.project_version().startswith("1.4.")
+    assert accel.project_version() == "1.4-l2"
 
 
 def test_accelerator_source_is_pure_cpp():

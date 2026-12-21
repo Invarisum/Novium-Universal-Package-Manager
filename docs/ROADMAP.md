@@ -15,7 +15,7 @@ Status tags: **Now** (in progress) · **Next** · **Later** · **Exploring**.
 
 ---
 
-## v1.4 — stable *(shipped 2026-12-18)*
+## v1.4-l2 — stable *(shipped 2026-12-18)*
 
 The consolidation release: one command surface, one error language, one
 registry, one undo story.

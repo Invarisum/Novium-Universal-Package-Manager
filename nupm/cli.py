@@ -550,6 +550,8 @@ EVERYDAY_COMMANDS: frozenset[str] = frozenset({
     "doctor",                  # scan + fix the machine
     "remove",                  # uninstall a package
     "help",                    # show help
+    "fun", "joke", "bored",    # the fun family (see `nupm help`)
+    "quests", "next", "holiday",  # habit loop + holiday specials
 })
 
 #: Commands that feed the quests/streaks habit loop (see nupm.quests).

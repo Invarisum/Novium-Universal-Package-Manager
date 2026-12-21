@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Prepare the stable v1.4 release: bump every version carrier to 1.4.0.
+"""Prepare the stable v1.4 release: bump every version carrier to 1.4-l2.
 
 Run this once, right before tagging the stable release (the release
-workflow validates tag ``v1.4`` against pyproject ``1.4.0``):
+workflow validates tag ``v1.4-l2`` against pyproject ``1.4-l2``):
 
-    python scripts/prepare_stable.py [--version 1.4.0] [--commit]
+    python scripts/prepare_stable.py [--version 1.4-l2] [--commit]
 
 Bumps: pyproject.toml, pixi.toml, nupm/__init__.py (both __version__ and
 the no-metadata fallback), novium-upm.py (--version fallback), novium.json,
@@ -35,8 +35,8 @@ def _replace(path: Path, pattern: str, replacement: str) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="1.4.0",
-                        help="stable version to bump to (default: 1.4.0)")
+    parser.add_argument("--version", default="1.4-l2",
+                        help="stable version to bump to (default: 1.4-l2)")
     parser.add_argument("--commit", action="store_true",
                         help="commit the bump with a release message")
     parser.add_argument("--allow-dirty", action="store_true",

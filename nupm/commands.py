@@ -4606,7 +4606,7 @@ def cmd_shell(args: argparse.Namespace) -> int:
 def cmd_help(args: argparse.Namespace) -> int:
     """Print the command reference.
 
-    ``nupm help`` (no topic) shows the six everyday commands.
+    ``nupm help`` (no topic) shows the everyday core plus the fun family.
     ``nupm help all`` shows every command (power users).
     """
     import json as _json
@@ -4653,6 +4653,12 @@ def cmd_help(args: argparse.Namespace) -> int:
                 {"name": "install", "desc": "Install everything declared in novium.json", "example": "nupm install"},
                 {"name": "doctor", "desc": "Scan machine, fix PATH/toolchain/registry issues", "example": "nupm doctor --fix"},
                 {"name": "remove", "desc": "Remove a package and re-sync", "example": "nupm remove python"},
+                {"name": "fun", "desc": "Fun family: joke, bored, fortune, dadjoke, timers", "example": "nupm fun joke"},
+                {"name": "joke", "alias": "fun joke", "desc": "Distinct jokes, never repeating", "example": "nupm joke 3"},
+                {"name": "bored", "alias": "fun bored", "desc": "Random offline micro-quest", "example": "nupm bored"},
+                {"name": "quests", "desc": "Daily quests, streak, EXP levels and achievements", "example": "nupm quests"},
+                {"name": "next", "desc": "Print the best next command for this project", "example": "nupm next"},
+                {"name": "holiday", "desc": "This week's holiday special (week-only unlock)", "example": "nupm holiday"},
                 {"name": "help", "desc": "Show this menu", "example": "nupm help"},
             ],
             "global_flags": ["--yes", "--json", "--quiet", "--verbose", "--advanced"],
@@ -4670,6 +4676,14 @@ def cmd_help(args: argparse.Namespace) -> int:
     print("  doctor --fix    Scan machine, fix PATH/toolchain/registry issues")
     print("  remove <pkg>    Remove a package and re-sync")
     print("  help            Show this menu")
+    print()
+    print("  fun family (jokes, boredom relief, holidays):")
+    print("  fun [action]    joke, bored, fortune, dadjoke, timers... (`nupm fun` lists all)")
+    print("  joke [count]    Distinct jokes, never repeating (alias: nupm fun joke)")
+    print("  bored           Random offline micro-quest (alias: nupm fun bored)")
+    print("  quests          Daily quests, streak, EXP levels and achievements")
+    print("  next            Print the best next command for this project")
+    print("  holiday         This week's holiday special (week-only unlock)")
     print()
     print("Global flags: --yes --json --quiet --verbose --advanced")
     print()

@@ -86,7 +86,7 @@ def _capture(args: list[str], cwd: str, env_extra: dict | None = None) -> list[s
 
 
 PICKER = [
-    "Novium Package Manager v1.4.0",
+    "Novium Package Manager v1.4-l2",
     "",
     "What do you want to do?",
     "",

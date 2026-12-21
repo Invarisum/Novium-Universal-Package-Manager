@@ -23,7 +23,7 @@ def project_version() -> str:
     for line in body.splitlines():
         if line.strip().startswith("version"):
             return line.split("=", 1)[1].strip().strip('"\'')
-    return "1.4.0"
+    return "1.4-l2"
 
 
 def _msvc_cl() -> str | None:

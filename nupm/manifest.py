@@ -14,6 +14,9 @@ MANIFEST_NAMES = ["novium.json", "nupm.json"]
 # SemVer or stack-specific release tags (e.g. M4V1 for NoviumMind).
 # Prerelease may be dashed SemVer style (-rc.1) or PEP 440 style (rc25, b1).
 _PRE_RELEASE = r"(?:-([0-9A-Za-z.-]+)|\.?((?:alpha|beta|rc|dev|a|b|post)(?:\.?[0-9A-Za-z.-]*)?))"
+#: ``-l{N}`` (e.g. ``-l2``) marks a "latest" channel release: ``l`` means latest,
+#: no patch semantic is ever used. ``N`` is the latest-channel revision.
+_LATEST_RE = re.compile(r"^l(\d+)$")
 _VERSION_RE = re.compile(
     r"^(?:v)?(\d+)(?:\.(\d+))?(?:\.(\d+))?" + _PRE_RELEASE + r"?$|^M\d+V\d+$"
 )
@@ -63,17 +66,19 @@ def _cmp_prerelease(a: str, b: str) -> int:
 
 @dataclass
 class SemVer:
-    """Semantic version (major.minor.patch[-prerelease]).
+    """Semantic version (major.minor[-patch][-l{N}]).
 
-    Strictly parsed and **hashable**; prerelease precedence follows SemVer
-    2.0.0 (numeric identifiers compare numerically and rank below alphanumeric
-    ones, so ``1.0.0-9 < 1.0.0-10``). Stack tags like ``M4V1`` are accepted as
-    opaque prereleases.
+    Strictly parsed and **hashable**. ``-l{N}`` (e.g. ``-l2``) marks a "latest"
+    channel release: ``l`` means latest and no patch semantic is ever used.
+    Prerelease precedence follows SemVer 2.0.0 (numeric identifiers compare
+    numerically and rank below alphanumeric ones). Stack tags like ``M4V1`` are
+    accepted as opaque prereleases.
     """
     major: int = 0
     minor: int = 0
     patch: int = 0
     prerelease: str = ""
+    latest: int = 0  # -l{N}: latest-channel revision (0 = not a latest release)
 
     @classmethod
     def parse(cls, version_str: str) -> SemVer:
@@ -88,11 +93,18 @@ class SemVer:
         prerelease = m.group(4) or ""
         if m.group(5):
             prerelease = _normalize_pep440_pre(m.group(5))
+        # -l{N} latest-channel marker: ``l`` means latest, no patch semantic.
+        latest = 0
+        lm = _LATEST_RE.match(prerelease)
+        if lm:
+            latest = int(lm.group(1))
+            prerelease = ""
         return cls(
             major=int(m.group(1)),
             minor=int(m.group(2) or 0),
             patch=int(m.group(3) or 0),
             prerelease=prerelease,
+            latest=latest,
         )
 
     @classmethod
@@ -104,21 +116,37 @@ class SemVer:
             return None
 
     def __str__(self) -> str:
+        if self.latest:
+            return f"{self.major}.{self.minor}-l{self.latest}"
         base = f"{self.major}.{self.minor}.{self.patch}"
         if self.prerelease:
             return f"{base}-{self.prerelease}"
         return base
 
-    def tuple(self) -> tuple[int, int, int, str]:
-        return (self.major, self.minor, self.patch, self.prerelease)
+    def tuple(self) -> tuple[int, int, int, str, int]:
+        return (self.major, self.minor, self.patch, self.prerelease, self.latest)
 
     def cmp(self, other: SemVer) -> int:
-        t1 = (self.major, self.minor, self.patch)
-        t2 = (other.major, other.minor, other.patch)
+        t1 = (self.major, self.minor)
+        t2 = (other.major, other.minor)
         if t1 < t2:
             return -1
         if t1 > t2:
             return 1
+        # Same major.minor: -l{N} "latest" channel outranks a specific patch.
+        self_latest = self.latest > 0
+        other_latest = other.latest > 0
+        if self_latest and other_latest:
+            if self.latest != other.latest:
+                return -1 if self.latest < other.latest else 1
+            return 0
+        if self_latest:
+            return 1
+        if other_latest:
+            return -1
+        # Neither is a latest release: compare patch then prerelease.
+        if self.patch != other.patch:
+            return -1 if self.patch < other.patch else 1
         if not self.prerelease and not other.prerelease:
             return 0
         # A pre-release has lower precedence than the associated release.
@@ -146,7 +174,7 @@ class SemVer:
         return self.cmp(other) == 0
 
     def __hash__(self) -> int:
-        return hash((self.major, self.minor, self.patch, self.prerelease))
+        return hash((self.major, self.minor, self.patch, self.prerelease, self.latest))
 
 
 @dataclass

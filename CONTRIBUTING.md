@@ -58,9 +58,10 @@ The four pillars and their invariants are documented in
 
 ## Versioning & release semantics (strict)
 
-- **No patch releases.** There is no `1.4.1`, `1.4.2`, … — a stable line is
-  exactly one tag (`v1.4`). Fixes land on `main` and ship with the next minor
-  (`v1.5`), or via an `rN` tag when they are critical security fixes (below).
+- **Latest-channel releases (`-l{N}`).** A stable line is versioned as
+  `v{major}.{minor}-l{N}` where `l` means latest and `N` is the latest-channel
+  revision (e.g. `v1.4-l2`). There is no patch semantic (`1.4.1`, `1.4.2`, …)
+  — `l{N}` is the only release counter for a stable line.
 - **`bN` betas (e.g. `v1.4-b1`, `-b2`, `-b3`) are pure internal testing
   builds.** They exist to exercise the release pipeline and let the team
   dogfood; they are never announced as user-facing releases and issues should

@@ -74,20 +74,25 @@ def _lookup(reg):
 
 
 def test_semver_parse_forms():
-    assert SemVer.parse("1.2.3").tuple() == (1, 2, 3, "")
+    assert SemVer.parse("1.2.3").tuple() == (1, 2, 3, "", 0)
     assert str(SemVer.parse("1.2.3")) == "1.2.3"
-    assert SemVer.parse("2").tuple() == (2, 0, 0, "")
-    assert SemVer.parse("2.3").tuple() == (2, 3, 0, "")
-    assert SemVer.parse("v1.2.3-alpha.1").tuple() == (1, 2, 3, "alpha.1")
+    assert SemVer.parse("2").tuple() == (2, 0, 0, "", 0)
+    assert SemVer.parse("2.3").tuple() == (2, 3, 0, "", 0)
+    assert SemVer.parse("v1.2.3-alpha.1").tuple() == (1, 2, 3, "alpha.1", 0)
     assert str(SemVer.parse("v1.2.3-alpha.1")) == "1.2.3-alpha.1"
-    assert SemVer.parse("V2.0.0").tuple() == (2, 0, 0, "")
-    assert SemVer.parse("M4V1").tuple() == (0, 0, 0, "M4V1")
+    assert SemVer.parse("V2.0.0").tuple() == (2, 0, 0, "", 0)
+    assert SemVer.parse("M4V1").tuple() == (0, 0, 0, "M4V1", 0)
     assert str(SemVer.parse("M4V1")) == "0.0.0-M4V1"
+    assert SemVer.parse("1.4-l2").tuple() == (1, 4, 0, "", 2)
+    assert str(SemVer.parse("1.4-l2")) == "1.4-l2"
+    assert SemVer.parse("v1.4-l2").tuple() == (1, 4, 0, "", 2)
+    assert str(SemVer.parse("v1.4-l2")) == "1.4-l2"
     for bad in ("", "not-a-version", "1.2.3.4", "1.2.x", "vM4V1"):
         with pytest.raises(ManifestError, match="Invalid version"):
             SemVer.parse(bad)
     assert SemVer.try_parse("1.2.3") == SemVer(1, 2, 3)
     assert SemVer.try_parse("nope") is None
+    assert SemVer.try_parse("1.4-l2") == SemVer(1, 4, 0, "", 2)
 
 
 def test_semver_precedence_and_hash():
@@ -106,6 +111,16 @@ def test_semver_precedence_and_hash():
     assert a.cmp(SemVer.parse("0.9.9")) == 1
     assert a.cmp(SemVer.parse("2.0.0")) == -1
     assert a.cmp(SemVer.parse("1.0.0")) == 0
+
+
+def test_semver_latest_precedence():
+    # -l{N} "latest" channel outranks a specific patch in the same major.minor.
+    assert SemVer.parse("1.4-l2") > SemVer.parse("1.4.0")
+    assert SemVer.parse("1.4-l2") > SemVer.parse("1.4-l1")
+    assert SemVer.parse("1.4-l1") > SemVer.parse("1.4.0")
+    assert SemVer.parse("1.4-l2") == SemVer.parse("v1.4-l2")
+    assert SemVer.parse("1.4-l2") < SemVer.parse("1.5.0")
+    assert SemVer.parse("1.4-l2") > SemVer.parse("1.4.0-rc.1")
 
 
 def test_version_constraint_operators():

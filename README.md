@@ -17,7 +17,7 @@
 **Turn a fresh Windows, Linux or macOS machine into a ready-to-code,
 local-AI development machine — and reuse one cache across projects.**
 
-> **v1.4.0 — first stable release.** 2,800+ tests, 100% statement + branch
+> **v1.4-l2 — first stable release.** 2,800+ tests, 100% statement + branch
 > coverage on the combined Linux/Windows/macOS CI gate, ruthless-tier stress
 > run clean. Upgrading from a beta? Everything below works out of the box,
 > and `nupm log` / `nupm restore` can undo anything NUPM touches.

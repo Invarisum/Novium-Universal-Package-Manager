@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 _VERSION_RE = re.compile(
-    r"(\d+)\.(\d+)(?:\.(\d+))?(?:[-_.]?(rc|a|b|dev)(\d+))?"
+    r"(\d+)\.(\d+)(?:\.(\d+))?(?:[-_.]?(rc|a|b|dev|l)(\d+))?"
 )
 
 
@@ -23,6 +23,8 @@ def canonical(value: str) -> str:
     if not match:
         raise ValueError(f"cannot parse a version from {value!r}")
     major, minor, patch, pre, number = match.groups()
+    if pre == "l":
+        return f"{major}.{minor}-l{number or '0'}"
     return f"{major}.{minor}.{patch or '0'}" + (f"{pre}{number}" if pre else "")
 
 

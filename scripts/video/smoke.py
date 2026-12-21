@@ -98,9 +98,9 @@ def main() -> int:
     check("`joke off` falls back to random", videomode.joke_index(len(troll._TROLL_JOKES)) is None)
 
     # --- 5. version on camera --------------------------------------------
-    videomode.update(enabled=True, version="1.4.0")
+    videomode.update(enabled=True, version="1.4-l2")
     out = run(["--version"], demo, env).stdout.strip()
-    check("`version 1.4.0` shows on camera", out == "nupm 1.4.0", out)
+    check("`version 1.4-l2` shows on camera", out == "nupm 1.4-l2", out)
     videomode.update(version=None)
     out = run(["--version"], demo, env).stdout.strip()
     check("version override off shows repo version", out.startswith("nupm 1.4."),

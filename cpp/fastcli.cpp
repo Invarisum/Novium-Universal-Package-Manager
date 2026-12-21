@@ -32,14 +32,14 @@
 #endif
 
 static const char* COMMANDS[] = {
-    "add", "audit", "b", "benchmark", "bootstrap", "build", "bundle", "cache",
+    "add", "audit", "b", "benchmark", "bootstrap", "bored", "build", "bundle", "cache",
     "check", "ci", "clean", "completion", "config", "daemon", "dev", "dev-tools",
     "doctor", "llama",
     "download", "env", "explain", "export", "export-c-deps", "fetch", "fix",
-    "fun", "git", "h", "harden", "help", "i", "import", "index", "info",
+    "fun", "git", "h", "harden", "help", "holiday", "i", "import", "index", "info",
     "init", "install", "job", "joke", "keygen", "licenses", "lint", "list",
-    "lock", "manifest", "new", "novium", "onboard", "outdated", "pack",
-    "plugin", "profile", "prune", "publish", "quickstart", "r", "register",
+    "lock", "manifest", "next", "new", "novium", "onboard", "outdated", "pack",
+    "plugin", "profile", "prune", "publish", "quests", "quickstart", "r", "register",
     "register-cloud", "register-local", "reinstall", "remove", "repair",
     "rollback", "run", "runtime", "sbom", "search", "self-update", "serve",
     "setup", "share", "shell", "sign-index", "software", "stress", "sync",
@@ -67,6 +67,12 @@ static const char* FAST_HELP =
     "  run (r)     run the current project\n"
     "  test (t)    test the current project\n"
     "  help        show this help; `nupm help all` lists every command\n"
+    "  fun         fun family: joke, bored, fortune, timers (`nupm fun` lists all)\n"
+    "  joke        distinct jokes, never repeating\n"
+    "  bored       random offline micro-quest\n"
+    "  quests      daily quests, streak, EXP levels and achievements\n"
+    "  next        best next command for this project\n"
+    "  holiday     this week's holiday special\n"
     "\n"
     "Try: nupm quickstart        friendly first-run check\n"
     "     nupm benchmark         measure command latency on this PC\n"
