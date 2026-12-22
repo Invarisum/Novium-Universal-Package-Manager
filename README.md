@@ -13,6 +13,7 @@
 [![GitHub stars](https://img.shields.io/github/stars/Invarisum/Novium-Universal-Package-Manager)](https://github.com/Invarisum/Novium-Universal-Package-Manager/stargazers)
 [![Release](https://img.shields.io/github/v/release/Invarisum/Novium-Universal-Package-Manager?label=latest%20release)](https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Invarisum/Novium-Universal-Package-Manager/total)](https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest)
+[![Website](https://img.shields.io/badge/Website-invarisum.pages.dev-brightgreen.svg)](https://invarisum.pages.dev)
 
 **Turn a fresh Windows, Linux or macOS machine into a ready-to-code,
 local-AI development machine — and reuse one cache across projects.**
