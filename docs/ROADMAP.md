@@ -40,7 +40,7 @@ registry, one undo story.
 - [x] **Installer without restarts** — launchers land on an already-on-PATH
   directory; restart asked for only when genuinely needed.
 - [x] **Quality floor** — 2,800+ tests, 100% statement + branch coverage on
-  the combined three-platform CI gate, ruthless-tier stress run green.
+  the combined Linux/Windows CI gate, ruthless-tier stress run green.
 
 ---
 

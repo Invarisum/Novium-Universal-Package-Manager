@@ -5,7 +5,8 @@
 
 Everything known to be failing, partial, or not yet verified, collected
 through the v1.4 stable release. Platform baseline: **Windows 11 fully tested; Ubuntu and
-macOS CI-tested (see below) but exercised less than Windows 11.** macOS
+Windows CI-tested on every push.** The macOS workflow is `workflow_dispatch`-only
+after hosted arm64 capacity failures; historical macOS
 evidence: run `49489499025` green on all of 3.10–3.13 (unit + e2e + lint +
 mypy + coverage + lock + harden), 2026-12-15, via PR #8.
 
@@ -93,12 +94,12 @@ mypy + coverage + lock + harden), 2026-12-15, via PR #8.
   `VERSIONINFO` resource (company/product/file version) via
   `--version-file`, as `WINDOWS.md` always required.
 - **Test coverage:** 100% statements and 100% branches when the per-job
-  coverage data from Linux, Windows and macOS CI is merged (each job
+  coverage data from Linux and Windows CI is merged (each job
   uploads its `.coverage` artifact; `coverage combine` with a `[paths]`
   prefix mapping unifies the runner-specific file paths). This merge is
   now automated: `.github/workflows/coverage-combined.yml` runs on every
   platform-workflow completion, downloads the artifacts for that commit
-  once all three platforms have succeeded, and gates the combined
+  once both platforms have succeeded, and gates the combined
   report at 100% (`scripts/combine_ci_coverage.py`). A single platform
   run cannot reach 100% branches because of platform-exclusive edges,
   so the per-job CI floor in `pyproject.toml` stays at 95%.

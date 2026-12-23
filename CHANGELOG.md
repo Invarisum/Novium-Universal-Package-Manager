@@ -72,7 +72,7 @@ The 1.4 line graduates to stable. Highlights since the beta train:
   genuinely required), `nupm git init` commits never block on GPG prompts,
   and the spawned daemon no longer pins the caller's working directory.
 - **Quality floor:** 2,800+ tests, **100% statement + branch coverage**
-  measured on the combined Linux/Windows/macOS CI gate, ruff + mypy clean,
+  measured on the combined Linux/Windows CI gate, ruff + mypy clean,
   ruthless-tier stress run (pkgmanager suite + payload/security/chaos/
   propcheck, 200 fuzz iterations) all green.
 

@@ -19,7 +19,8 @@
 local-AI development machine — and reuse one cache across projects.**
 
 > **v1.4-l2 — first stable release.** 2,800+ tests, 100% statement + branch
-> coverage on the combined Linux/Windows/macOS CI gate, ruthless-tier stress
+> coverage on the combined Linux/Windows CI gate (macOS workflow is manual-only),
+ruthless-tier stress
 > run clean. Upgrading from a beta? Everything below works out of the box,
 > and `nupm log` / `nupm restore` can undo anything NUPM touches.
 
@@ -230,7 +231,8 @@ PuTTY, WinSCP). Prefer the winget CLI? `nupm i --via winget <id>` (alias
 ### For developers who care about engineering quality
 - **100% statement + branch coverage** — every statement and branch in `nupm/`
   is exercised by the test suite, measured on the combined
-  Linux/Windows/macOS CI gate (`fail_under = 100`).
+  Linux/Windows CI gate (`fail_under = 100`); the macOS workflow is
+  `workflow_dispatch`-only after hosted arm64 capacity failures.
 - **2,800+ tests** plus a ruthless-tier stress run (fuzzing, payload sweep,
   chaos, property checks) from the Novium Test Framework.
 - **Deterministic lockfiles** — content-hashed, byte-reproducible.
