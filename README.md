@@ -187,6 +187,10 @@ Using NUPM a little every day goes somewhere:
 
 - **Manifest** (`novium.json`) declares a project across 8 domains: `lang`,
   `cabi`, `model`, `dataset`, `crate`, `python`, `skill`, `hardware`.
+- **Unified cache** (`~/.novium/pkg`) is the single content-addressed store: every
+  `nupm i` installs into this shared cache, and `novium.json` references
+  packages by hash from the cache, so reinstalls are instant and identical
+  across projects.
 - **Agent skills install + activate:** the bundled registry ships
   `novium_agent_skill` (`kind: skill`). `nupm install novium_agent_skill` puts
   it in `.novium/skills/` and runs its declared `ecosystem.nupm.install` step,
