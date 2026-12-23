@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -47,8 +49,50 @@ class SkillHandler(PackageHandler):
         (store_dir / ".novium-package.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         return store_dir
 
+    def _activate_installed_skill(self, node: ResolvedNode, project_dir: Path,
+                                  pkg_dir: Path) -> None:
+        """Run the skill package's declared NUPM activation step, if any.
+
+        A skill package can declare ``ecosystem.nupm.install`` in its
+        ``novium.json`` as an argv array with a ``{project}`` placeholder
+        (e.g. ``["node", "bin/install.mjs", "--target", "{project}"]``).
+        Activation runs the package's own installer against the consuming
+        project so agent mirrors/memory land where the agent reads them.
+        Failures degrade to a warning: the package itself is already installed.
+        """
+        manifest = pkg_dir / "novium.json"
+        if not manifest.is_file():
+            return
+        try:
+            data = json.loads(manifest.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError):
+            return
+        spec = ((data.get("ecosystem") or {}).get("nupm") or {}).get("install")
+        if isinstance(spec, str):
+            spec = spec.split()
+        if not isinstance(spec, list) or not spec:
+            return
+        argv = [str(part).replace("{project}", str(project_dir)) for part in spec]
+        if shutil.which(argv[0]) is None:
+            print(f"warning: skill '{node.name}' installed but '{argv[0]}' is not on "
+                  f"PATH; activate it manually in {project_dir}", file=sys.stderr)
+            return
+        try:
+            res = subprocess.run(argv, cwd=str(pkg_dir), capture_output=True,
+                                 text=True, timeout=180)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"warning: skill '{node.name}' activation failed: {exc}", file=sys.stderr)
+            return
+        if res.returncode != 0:
+            lines = (res.stderr or res.stdout or "").strip().splitlines()
+            detail = lines[-1] if lines else f"exit {res.returncode}"
+            print(f"warning: skill '{node.name}' activation failed: {detail}",
+                  file=sys.stderr)
+            return
+        print(f"skill '{node.name}' activated in {project_dir}")
+
     def post_install(self, project_dir: Path, all_installed: list[ResolvedNode]) -> None:
-        """Write .novium/mcp_registry.json for NoviumMind agent dispatch."""
+        """Write .novium/mcp_registry.json and activate installed agent skills."""
         mcp_file = project_dir / ".novium" / "mcp_registry.json"
         servers: dict[str, Any] = {}
 
@@ -59,6 +103,9 @@ class SkillHandler(PackageHandler):
                 continue
 
             pkg_dir = skills_root / node.name / str(node.version)
+            self._activate_installed_skill(node, project_dir, pkg_dir)
+            if str(node.options.get("protocol", "mcp")).lower() != "mcp":
+                continue  # not an MCP server (e.g. an Agent Skills folder package)
             entry = node.options.get("entry", "tools/main.py")
             servers[node.name] = {
                 "version": str(node.version),

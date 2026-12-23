@@ -23170,6 +23170,25 @@
         "url": "pkgs/novium-std-math-1.0.0.nupkg",
         "version": "1.0.0"
       }
+    },
+    "novium_agent_skill": {
+      "1.1-b1": {
+        "c_dependencies": [],
+        "dependencies": {},
+        "description": "Novium Operator Skill - universal agent harness (router, specialist skills, memory doctrine, context bill) for 8+ coding agents, installable with NUPM or npm",
+        "kind": "skill",
+        "name": "novium_agent_skill",
+        "options": {
+          "description": "Novium Operator Skill - universal agent harness (router, specialist skills, memory doctrine, context bill) for 8+ coding agents, installable with NUPM or npm",
+          "license": "MIT",
+          "protocol": "agent-skills"
+        },
+        "protocol": "agent-skills",
+        "python_dependencies": {},
+        "sha256": "79fedb3075b60d2812f524c8dcc998653c9190b10ddb95d9680493866ce2f42f",
+        "url": "pkgs/novium_agent_skill-1.1-b1.nupkg",
+        "version": "1.1-b1"
+      }
     }
   },
   "registry_version": "1.0"

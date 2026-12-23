@@ -1,0 +1,9 @@
+{
+  "name": "novium-operator",
+  "description": "Route-first operator skill system: specialist skills, cited memory, context budgeting, A/B harness",
+  "version": "1.1-b1",
+  "author": {
+    "name": "Invarisum"
+  },
+  "license": "MIT"
+}

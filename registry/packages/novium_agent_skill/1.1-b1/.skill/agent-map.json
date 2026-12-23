@@ -1,0 +1,37 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "harness": "1.2",
+  "description": "Universal agent auto-load map for the Novium Operator Skill.",
+  "notes": "Edit skill.md, then run `python .skill/skill_harness.py --sync --detect` to write only the mirrors this project's agents actually use.",
+  "universal": {
+    "AGENTS.md": { "kind": "copy", "agents": ["opencode", "claude", "gemini", "cline", "devin", "windsurf", "cursor", "copilot"] }
+  },
+  "agent_specific": {
+    "claude": { "CLAUDE.md": { "kind": "import", "line": "@AGENTS.md" } },
+    "opencode": { ".opencode/skills/operator/SKILL.md": { "kind": "skill" } },
+    "cursor": { ".cursor/rules/operator.mdc": { "kind": "mdc" } },
+    "windsurf": { ".windsurf/rules/operator.md": { "kind": "windsurf" } },
+    "cline": { ".clinerules": { "kind": "copy" } },
+    "copilot": { ".github/copilot-instructions.md": { "kind": "copy" } },
+    "gemini": { "GEMINI.md": { "kind": "import", "line": "@AGENTS.md" } }
+  },
+  "detection_signatures": {
+    "opencode": [".opencode/opencode.json", "opencode.json"],
+    "claude": [".claude/", "CLAUDE.md", ".claude/CLAUDE.md"],
+    "cursor": [".cursor/", ".cursorrules"],
+    "cline": [".clinerules"],
+    "windsurf": [".windsurf/", ".windsurfrules"],
+    "gemini": ["GEMINI.md", ".gemini/"],
+    "copilot": [".github/copilot-instructions.md"],
+    "devin": [".devin/", "AGENTS.local.md"]
+  },
+  "prompt_cache": {
+    "enabled": false,
+    "ttl": "30m",
+    "providers": {
+      "openai": { "mode": "explicit", "breakpoint_after_skill": true },
+      "anthropic": { "stable_prefix": true },
+      "local": { "prefix_caching": true }
+    }
+  }
+}

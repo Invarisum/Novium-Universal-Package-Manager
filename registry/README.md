@@ -11,6 +11,7 @@ This directory is a tiny, self-contained NUPM registry so a source checkout can
 | `novium-std-math` | `lang` | `1.0.0` | Depends on `hello-novium@^1.0.0`, exercises transitive resolution. |
 | `novium-sample-lib` | `cabi` | `0.2.0` | Header-only, exercises the C ABI handler / `.novium-cdeps.json`. |
 | `novium-python-helpers` | `python` | `0.1.0` | Exercises the Python handler / `requirements.lock.txt`. |
+| `novium_agent_skill` | `skill` | `1.1-b1` | Novium Agent Skill (operator skill + 11 specialists + A/B harness). `nupm install novium_agent_skill` copies it to `.novium/skills/` and activates `.skill/`, agent mirrors and `.novium/memory/` via the package's declared `ecosystem.nupm.install` step. Source mirrored from the sibling checkout by `scripts/sync_agent_skill.py`. |
 
 Layout:
 

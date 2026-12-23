@@ -1,0 +1,31 @@
+{
+  "name": "novium-agent-skills",
+  "owner": {
+    "name": "Invarisum"
+  },
+  "metadata": {
+    "description": "Novium Operator Skill system - route-first operator skill, 11 specialist skills, cited memory, A/B harness",
+    "version": "1.1-b1"
+  },
+  "plugins": [
+    {
+      "name": "novium-operator",
+      "description": "Route-first operator skill + specialist skills (ceo-review, eng-review, review, qa, ship, plan, delegate, recall, context-save, context-restore, write-skill) with cited memory and an A/B compliance harness",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./.skill/skills/ceo-review",
+        "./.skill/skills/eng-review",
+        "./.skill/skills/review",
+        "./.skill/skills/qa",
+        "./.skill/skills/ship",
+        "./.skill/skills/plan",
+        "./.skill/skills/delegate",
+        "./.skill/skills/recall",
+        "./.skill/skills/context-save",
+        "./.skill/skills/context-restore",
+        "./.skill/skills/write-skill"
+      ]
+    }
+  ]
+}

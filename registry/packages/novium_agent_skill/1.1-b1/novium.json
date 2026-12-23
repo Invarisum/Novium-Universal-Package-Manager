@@ -1,0 +1,36 @@
+{
+  "name": "novium_agent_skill",
+  "version": "1.1-b1",
+  "edition": "2026",
+  "kind": "skill",
+  "description": "Novium Operator Skill - universal agent harness (router, specialist skills, memory doctrine, context bill) for 8+ coding agents, installable with NUPM or npm",
+  "license": "MIT",
+  "repository": "https://github.com/Invarisum/Novium-Agent-skill",
+  "agent_bridge": ">=1.0",
+  "artifacts": {
+    "cli": "bin/install.mjs",
+    "tests": "bin/run-tests.mjs",
+    "lint": "bin/lint.mjs"
+  },
+  "ecosystem": {
+    "workspace": "..\\novium.workspace.json",
+    "role": "agent-skill",
+    "nupm": {
+      "build": "node bin/install.mjs --all",
+      "test": "node bin/run-tests.mjs",
+      "lint": "node bin/lint.mjs",
+      "install": ["node", "bin/install.mjs", "--target", "{project}"]
+    },
+    "skills": {
+      "packs": ["core", "design", "release", "ops", "dev-tools", "gbrain"],
+      "core": ["skill", "router", "levels", "guard", "creed", "context-bill", "memory"],
+      "specialists": ["ceo-review", "eng-review", "review", "qa", "ship", "plan", "delegate", "recall", "context-save", "context-restore", "write-skill"],
+      "opt_in": []
+    },
+    "bridge": {
+      "provider": "../Novium RAG dataset compiler",
+      "module": "rag_engine.agent_bridge",
+      "contract": "compile_agent / recall / --outcome / --cycle; memory layout .novium/memory + .skill"
+    }
+  }
+}

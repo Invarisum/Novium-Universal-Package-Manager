@@ -183,6 +183,11 @@ Using NUPM a little every day goes somewhere:
 
 - **Manifest** (`novium.json`) declares a project across 8 domains: `lang`,
   `cabi`, `model`, `dataset`, `crate`, `python`, `skill`, `hardware`.
+- **Agent skills install + activate:** the bundled registry ships
+  `novium_agent_skill` (`kind: skill`). `nupm install novium_agent_skill` puts
+  it in `.novium/skills/` and runs its declared `ecosystem.nupm.install` step,
+  which mirrors the operator skill into the project's agent files and memory
+  store; `mcp` skills still register in `.novium/mcp_registry.json`.
 - **Lockfile** (`novium.lock.json`) pins resolution deterministically —
   content-hashed, byte-reproducible, no timestamps.
 - **One global cache** (`~/.novium/pkg`) stores each package once and links it
