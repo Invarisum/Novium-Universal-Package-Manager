@@ -24,7 +24,7 @@ from typing import Any
 #: registry, using the correct domain handler (skill / dataset).
 _NOVIUM_ECOSYSTEM_SPECS: dict[str, tuple[str, str]] = {
     "agent-skill": ("skill", "Novium Agent skill"),
-    "dataset-compiler": ("dataset", "Novium RAG dataset compiler"),
+    "dataset-compiler": ("dataset", "Novium Dataset compiler"),
     # meta-spec: installs both agent-skill and dataset-compiler together
     "agent-improve": ("meta", "agent-improve"),
 }

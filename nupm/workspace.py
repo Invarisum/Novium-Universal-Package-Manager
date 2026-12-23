@@ -299,7 +299,7 @@ class WorkspaceManager:
         if tf_dir.is_dir():
             py_paths.append(str(tf_dir.resolve()))
         for extra in ("NoviumMind/noivum-mind main", "Novium Lifestyle/Gemma-Health-Edge--main",
-                      "Novium RAG dataset compiler", "Novium dataset ingester"):
+                      "Novium Dataset compiler", "Novium dataset ingester"):
             cand = (self.root / extra).resolve()
             if cand.is_dir() and str(cand) not in py_paths:
                 py_paths.append(str(cand))
