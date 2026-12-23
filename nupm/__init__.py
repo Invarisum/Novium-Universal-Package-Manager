@@ -17,6 +17,11 @@ import re
 _FALLBACK_VERSION = "1.4-l2"
 
 
+def _normalize_version(value: str) -> str:
+    """Map the PEP 440 local transport form (``1.4+l2``) to display form (``1.4-l2``)."""
+    return re.sub(r"\+l(\d+)$", r"-l\1", value)
+
+
 def _source_version() -> str:
     """Read the version from a source checkout without importing metadata.
 
@@ -40,8 +45,7 @@ def _source_version() -> str:
                         if value:
                             # PEP 440 requires a local version (``1.4+l2``) for
                             # the latest channel; the CLI displays ``1.4-l2``.
-                            value = re.sub(r"\+l(\d+)$", r"-l\1", value)
-                            return value
+                            return _normalize_version(value)
         except (OSError, UnicodeError):
             continue
     return ""
@@ -55,7 +59,7 @@ else:  # installed wheel: distribution metadata is authoritative
         from importlib.metadata import PackageNotFoundError
         from importlib.metadata import version as _pkg_version
 
-        __version__ = _pkg_version("novium-upm")
+        __version__ = _normalize_version(_pkg_version("novium-upm"))
     except PackageNotFoundError:
         __version__ = _FALLBACK_VERSION
 

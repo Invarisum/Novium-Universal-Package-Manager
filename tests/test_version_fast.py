@@ -53,3 +53,12 @@ def test_metadata_fallback_when_no_local_version(tmp_path):
         importlib.reload(nupm)
         assert nupm.__version__ == nupm._FALLBACK_VERSION
     importlib.reload(nupm)
+
+
+def test_metadata_version_is_normalized_for_display(tmp_path):
+    fake = tmp_path / "nupm" / "__init__.py"
+    with (mock.patch.object(nupm, "__file__", str(fake)),
+          mock.patch("importlib.metadata.version", return_value="1.4+l2")):
+        importlib.reload(nupm)
+        assert nupm.__version__ == "1.4-l2"
+    importlib.reload(nupm)
