@@ -2,13 +2,12 @@ name: Coverage (combined)
 
 # Single-platform runs cannot reach 100% branch coverage (platform-
 # exclusive edges), so merge the per-job .coverage artifacts from the
-# Linux, Windows and macOS workflows for the same commit and gate the
-# combined result at 100%. Triggered whenever any platform workflow
-# completes; the combine only runs once all three have a successful
-# run at the triggering commit (the last finisher's trigger does it).
+# Linux and Windows workflows for the same commit and gate the combined
+# result at 100%. Triggered whenever either platform workflow completes;
+# the combine runs once both have a successful run at the same commit.
 on:
   workflow_run:
-    workflows: ["CI", "CI (Linux)", "CI (macOS)"]
+    workflows: ["CI", "CI (Linux)"]
     types: [completed]
     branches: [main]
 
@@ -40,13 +39,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p coverage-artifacts
-          for wf in ci.yml ci-linux.yml ci-macos.yml; do
+          for wf in ci.yml ci-linux.yml; do
             run_id=$(gh run list --workflow "$wf" --branch main --status success --limit 20 \
               --json databaseId,headSha \
               --jq "[.[] | select(.headSha == env.TARGET_SHA)][0].databaseId // empty")
             if [ -z "$run_id" ]; then
               echo "No successful $wf run for $TARGET_SHA yet; skipping combine."
-              echo "(A later workflow_run trigger will retry once all three finish.)"
+              echo "(The other platform's workflow_run trigger will retry.)"
               exit 0
             fi
             gh run download "$run_id" --dir "coverage-artifacts/$wf"

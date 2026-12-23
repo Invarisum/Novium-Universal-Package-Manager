@@ -1,10 +1,8 @@
 name: CI (macOS)
 
+# macOS is opt-in only (Linux + Windows run on every push): arm64 runners
+# frequently fail to acquire hosted capacity and should not block main.
 on:
-  push:
-    branches: [main, master, dev6]
-  pull_request:
-    branches: [main, master, dev6]
   workflow_dispatch:
 
 env:
