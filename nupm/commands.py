@@ -19,6 +19,16 @@ import time
 from pathlib import Path
 from typing import Any
 
+#: Novium ecosystem shortcut install specs -> (kind, project directory name).
+#: Resolved straight from sibling workspace projects instead of the remote
+#: registry, using the correct domain handler (skill / dataset).
+_NOVIUM_ECOSYSTEM_SPECS: dict[str, tuple[str, str]] = {
+    "agent-skill": ("skill", "Novium Agent skill"),
+    "dataset-compiler": ("dataset", "Novium RAG dataset compiler"),
+    # meta-spec: installs both agent-skill and dataset-compiler together
+    "agent-improve": ("meta", "agent-improve"),
+}
+
 from .argflags import (  # noqa: F401  (re-exported for legacy callers)
     _add_common_install_flags,
     _add_frozen_flag,
@@ -1619,6 +1629,8 @@ def cmd_install(args: argparse.Namespace) -> int:
         if re.fullmatch(r"\d+(?:\.\d+){0,2}(?:[-_.]?(?:rc|a|b)\d+)?",
                         candidate.strip()):
             spec, version = name, candidate
+    if spec in _NOVIUM_ECOSYSTEM_SPECS:
+        return _install_novium_ecosystem_spec(spec, args, json_out)
     if spec and not from_file:
         installed = _install_external_tool(args, spec, version)
         if installed is not None:
@@ -1792,6 +1804,196 @@ def cmd_install(args: argparse.Namespace) -> int:
     if json_out and not flags["dry_run"]:
         print(_json.dumps({"ok": rc == 0, "action": "install"}))
     return rc
+
+
+# ---------------------------------------------------------------------------
+# Novium ecosystem shortcut installs: agent-skill, dataset-compiler, agent-improve
+# ---------------------------------------------------------------------------
+
+def _novium_workspace_root() -> Path:
+    """Resolve the Novium stack workspace root from this file's location.
+
+    File: <root>/Novium Universal Package Manager/nupm/commands.py
+    -> parents[2] = <root> (the "Novium software stack" workspace root).
+    """
+    return Path(__file__).resolve().parents[2]
+
+
+def _novium_ecosystem_project(spec: str) -> Path | None:
+    """Return the local project directory for an ecosystem spec, or None."""
+    kind, project_name = _NOVIUM_ECOSYSTEM_SPECS[spec]
+    project_path = _novium_workspace_root() / project_name
+    return project_path if project_path.is_dir() else None
+
+
+def _read_project_version(project_path: Path) -> str:
+    """Read ``version`` from a project's novium.json."""
+    meta = project_path / "novium.json"
+    if not meta.is_file():
+        return "0.0.0"
+    try:
+        data = json.loads(meta.read_text(encoding="utf-8-sig"))
+        return str(data.get("version", "0.0.0"))
+    except Exception:
+        return "0.0.0"
+
+
+def _install_novium_ecosystem_spec(
+    spec: str, args: argparse.Namespace, json_out: bool,
+) -> int:
+    """Install a Novium ecosystem package (agent-skill / dataset-compiler)
+    directly from its local workspace project, then optionally install both
+    when ``spec == "agent-improve"``.
+    """
+    if spec == "agent-improve":
+        rc1 = _install_novium_ecosystem_spec("agent-skill", args, json_out)
+        rc2 = _install_novium_ecosystem_spec("dataset-compiler", args, json_out)
+        if not json_out:
+            print(f"nupm install agent-improve: agent-skill rc={rc1}, "
+                  f"dataset-compiler rc={rc2}")
+        return 0 if (rc1 == 0 and rc2 == 0) else 1
+
+    if spec not in _NOVIUM_ECOSYSTEM_SPECS:
+        if not json_out:
+            print(f"nupm install: unknown ecosystem spec '{spec}'.",
+                  file=sys.stderr)
+        return 2
+
+    kind, _project_name = _NOVIUM_ECOSYSTEM_SPECS[spec]
+    project_path = _novium_ecosystem_project(spec)
+    if project_path is None:
+        if not json_out:
+            print(f"nupm install: {spec} project not found in workspace "
+                  f"({_novium_workspace_root()}).", file=sys.stderr)
+        return 1
+
+    version = _read_project_version(project_path)
+    p_dir = Path.cwd()
+
+    # --- Record dependency in the current project's novium.json -----------
+    m = NoviumManifest.load(p_dir)
+    source_str = str(project_path)
+    if kind == "skill":
+        m.skill_dependencies = [d for d in m.skill_dependencies
+                                if d.get("name") != spec]
+        m.skill_dependencies.append({
+            "name": spec, "version": f"^{version}", "source": source_str})
+    elif kind == "dataset":
+        m.dataset_dependencies = [d for d in m.dataset_dependencies
+                                  if d.get("name") != spec]
+        m.dataset_dependencies.append({
+            "name": spec, "version": f"^{version}", "source": source_str})
+    m.save(p_dir)
+
+    # --- Install via the domain handler -----------------------------------
+    node = ResolvedNode(
+        name=spec, version=SemVer.parse(version), kind=kind,
+        source=source_str, checksum="",
+        dependencies={}, options={"source": source_str})
+
+    cache = PackageCache()
+    proj_lock = p_dir / ".novium" / ".nupm-project.lock"
+    from .locking import FileLock as _FileLock
+    with _FileLock(proj_lock):
+        handler = get_handler(kind)
+        handler.install(node, p_dir, cache)
+
+    # --- Record in lockfile (merge with existing, never overwrite) --------
+    lock = Lockfile.load(p_dir) or Lockfile()
+    lock.packages[f"{kind}:{spec}"] = LockEntry(
+        name=spec, version=SemVer.parse(version), kind=kind,
+        source=source_str, checksum="",
+        dependencies={}, options={"source": source_str})
+    lock.save(p_dir)
+
+    # --- Post-install wiring (mcp_registry.json / datasets.json) ----------
+    try:
+        handler.post_install(p_dir, [node])
+    except Exception as exc:  # pragma: no cover - best effort
+        if not json_out:
+            print(f"warning: post_install for {spec} degraded: {exc}",
+                  file=sys.stderr)
+
+    # --- Materialize environment ------------------------------------------
+    try:
+        _materialize_environment(p_dir, json_out=json_out)
+    except Exception:  # pragma: no cover - best effort
+        pass
+
+    if not json_out:
+        print(f"[ok] Installed [{kind}] {spec} "
+              f"@{version} from {project_path}")
+        print(f"    -> {kind}s registered in {p_dir / '.novium'}")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Novium ecosystem shortcut one-off exec: agent-skill, dataset-compiler,
+# agent-improve  (run without installing to the project)
+# ---------------------------------------------------------------------------
+
+_ECOSYSTEM_ENTRY_CANDIDATES: tuple[str, ...] = (
+    "cli.py", "main.py", "app.py", "run", "start",
+    "bin/install.mjs", "bin/cli.py", "bin/main.py",
+)
+
+
+def _find_ecosystem_entrypoint(project_path: Path) -> Path | None:
+    """Find a runnable entrypoint inside an ecosystem project directory."""
+    for cand in _ECOSYSTEM_ENTRY_CANDIDATES:
+        p = project_path / cand
+        if p.is_file():
+            return p
+    # Fall back: any .py/.mjs/.js at root or in bin/
+    for sub in (".", "bin"):
+        d = project_path / sub
+        if not d.is_dir():
+            continue
+        for f in sorted(d.iterdir()):
+            if f.suffix.lower() in (".py", ".mjs", ".js"):
+                return f
+    return None
+
+
+def _x_novium_ecosystem_spec(
+    spec: str, args: argparse.Namespace, extra: list[str],
+) -> int:
+    """Run a Novium ecosystem package one-off (no project install).
+
+    Resolves the local workspace project, finds its entrypoint, and executes
+    it with ``extra`` forwarded. Returns the subprocess return code.
+    """
+    kind, _project_name = _NOVIUM_ECOSYSTEM_SPECS[spec]
+    project_path = _novium_ecosystem_project(spec)
+    if project_path is None:
+        print(f"nupm x: {spec} project not found in workspace "
+              f"({_novium_workspace_root()}).", file=sys.stderr)
+        return 1
+
+    entrypoint = _find_ecosystem_entrypoint(project_path)
+    if entrypoint is None:
+        print(f"nupm x: no executable entrypoint found in {project_path}",
+              file=sys.stderr)
+        return 1
+
+    import subprocess as _subprocess
+
+    suffix = entrypoint.suffix.lower()
+    if suffix == ".py":
+        cmd = ["python", str(entrypoint), *extra]
+    elif suffix in (".mjs", ".js"):
+        cmd = ["node", str(entrypoint), *extra]
+    else:
+        cmd = [str(entrypoint), *extra]
+
+    env = os.environ.copy()
+    print(f"nupm x: running {spec} -> {' '.join(cmd)}")
+    try:
+        result = _subprocess.run(cmd, env=env, cwd=str(project_path))
+    except FileNotFoundError as exc:
+        print(f"nupm x: could not run {entrypoint}: {exc}", file=sys.stderr)
+        return 1
+    return result.returncode
 
 
 def _ver_sort_key(v: str) -> tuple[int, SemVer]:
@@ -4037,6 +4239,18 @@ def cmd_x(args: argparse.Namespace) -> int:
         print(f"[dry-run] would fetch and run {spec_str}{suffix}")
         return 0
 
+    # --- Novium ecosystem shortcut x-specs --------------------------------
+    # `nupm x agent-skill` / `dataset-compiler` / `agent-improve` resolve
+    # straight from the sibling workspace projects (no project install).
+    if spec_str in _NOVIUM_ECOSYSTEM_SPECS:
+        _kind, _project_name = _NOVIUM_ECOSYSTEM_SPECS[spec_str]
+        if spec_str == "agent-improve":
+            # Run both one-off; report combined rc.
+            rc1 = _x_novium_ecosystem_spec("agent-skill", args, extra)
+            rc2 = _x_novium_ecosystem_spec("dataset-compiler", args, extra)
+            return 0 if (rc1 == 0 and rc2 == 0) else 1
+        return _x_novium_ecosystem_spec(spec_str, args, extra)
+
     cache = PackageCache()
 
     name, req, kind = parse_package_spec(spec_str)
@@ -4114,11 +4328,12 @@ def cmd_x(args: argparse.Namespace) -> int:
             pkg_dir = local_store_dir(tmp_project, entry.kind, entry.name,
                                       str(entry.version))
 
-        # Find an executable entrypoint.
+        # Find an executable entrypoint (.mjs/.js run via node, .py via python).
         entrypoint = None
         for cand in ("run", "start", "main", "app.py", "main.py", "cli.py",
                      "server.py", entry.name,
                      f"{entry.name}.exe", f"{entry.name}.cmd", f"{entry.name}.ps1",
+                     f"{entry.name}.mjs", f"{entry.name}.js",
                      "index.nom", "main.nom", "index.nom", "main.nom"):
             p = pkg_dir / cand
             if p.is_file():
@@ -4128,7 +4343,8 @@ def cmd_x(args: argparse.Namespace) -> int:
             for f in sorted(pkg_dir.iterdir()):
                 if not f.is_file() or f.name == ".novium-package.json":
                     continue
-                if _os.access(f, _os.X_OK) or f.suffix.lower() == ".py":
+                if f.suffix.lower() in (".py", ".mjs", ".js") \
+                        or _os.access(f, _os.X_OK):
                     entrypoint = f
                     break
         if entrypoint is None:
@@ -4138,9 +4354,13 @@ def cmd_x(args: argparse.Namespace) -> int:
 
         env = _os.environ.copy()
         env["PATH"] = str(pkg_dir / "bin") + _os.pathsep + env.get("PATH", "")
-        cmd = [str(entrypoint), *extra]
-        if entrypoint.suffix.lower() == ".py":
+        suffix = entrypoint.suffix.lower()
+        if suffix == ".py":
             cmd = ["python", str(entrypoint), *extra]
+        elif suffix in (".mjs", ".js"):
+            cmd = ["node", str(entrypoint), *extra]
+        else:
+            cmd = [str(entrypoint), *extra]
         try:
             result = _subprocess.run(cmd, env=env, cwd=pkg_dir)
         except FileNotFoundError as exc:
