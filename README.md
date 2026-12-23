@@ -14,6 +14,9 @@
 [![Release](https://img.shields.io/github/v/release/Invarisum/Novium-Universal-Package-Manager?label=latest%20release)](https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Invarisum/Novium-Universal-Package-Manager/total)](https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest)
 [![Website](https://img.shields.io/badge/Website-invarisum.pages.dev-brightgreen.svg)](https://invarisum.pages.dev)
+[![][WARNING]](https://github.com/Invarisum/Novium-Universal-Package-Manager/actions/workflows/ci.yml)
+  :warning: **Terminal color test is environment-dependent** — the `test_render_prompt_color` test checks for ANSI escape codes; it requires `NO_COLOR` unset and `TERM` set to a color-capable terminal (e.g., `xterm`). In CI runners with `NO_COLOR=1` or `TERM=dump`, the test renders plain text and will appear to fail. This is not a code bug.
+:warning: **Small-model testing constraint** — due to insufficient hardware and nearly zero budget, only 0.6B and 4B models were tested. Feedback and improvement ideas are welcome.
 
 **Turn a fresh Windows, Linux or macOS machine into a ready-to-code,
 local-AI development machine — and reuse one cache across projects.**
