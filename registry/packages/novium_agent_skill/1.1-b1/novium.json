@@ -28,7 +28,7 @@
       "opt_in": []
     },
     "bridge": {
-      "provider": "../Novium RAG dataset compiler",
+      "provider": "../Novium Dataset Compiler",
       "module": "rag_engine.agent_bridge",
       "contract": "compile_agent / recall / --outcome / --cycle; memory layout .novium/memory + .skill"
     }
