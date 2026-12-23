@@ -18,6 +18,7 @@ def test_canonical_forms():
     assert crv.canonical("1.4.0.dev3") == "1.4.0dev3"
     assert crv.canonical("v1.4-l2") == "1.4-l2"
     assert crv.canonical("1.4-l2") == "1.4-l2"
+    assert crv.canonical("1.4+l2") == "1.4-l2"
 
 
 def test_canonical_rejects_garbage():

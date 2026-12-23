@@ -12,6 +12,7 @@ A unified, multi-domain package manager engineered for the entire Novium softwar
 """
 
 import os
+import re
 
 _FALLBACK_VERSION = "1.4-l2"
 
@@ -37,6 +38,9 @@ def _source_version() -> str:
                     if line.startswith("version") and "=" in line:
                         value = line.split("=", 1)[1].strip().strip("\"'")
                         if value:
+                            # PEP 440 requires a local version (``1.4+l2``) for
+                            # the latest channel; the CLI displays ``1.4-l2``.
+                            value = re.sub(r"\+l(\d+)$", r"-l\1", value)
                             return value
         except (OSError, UnicodeError):
             continue

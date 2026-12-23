@@ -291,7 +291,8 @@ class TestVersionSource(unittest.TestCase):
         text = (REPO / "pyproject.toml").read_text(encoding="utf-8")
         m = re.search(r'^version = "([^"]+)"', text, re.MULTILINE)
         self.assertIsNotNone(m, "pyproject.toml must declare a version")
-        self.assertEqual(nupm.__version__, m.group(1))
+        # Packaging metadata uses PEP 440 local form (1.4+l2); CLI displays 1.4-l2.
+        self.assertEqual(nupm.__version__, m.group(1).replace("+l", "-l", 1))
 
     def test_version_flag(self):
         import contextlib as _cl

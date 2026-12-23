@@ -116,6 +116,7 @@ def test_semver_precedence_and_hash():
 def test_semver_latest_precedence():
     # -l{N} "latest" channel outranks a specific patch in the same major.minor.
     assert SemVer.parse("1.4-l2") > SemVer.parse("1.4.0")
+    assert SemVer.parse("1.4.0") < SemVer.parse("1.4-l2")
     assert SemVer.parse("1.4-l2") > SemVer.parse("1.4-l1")
     assert SemVer.parse("1.4-l1") > SemVer.parse("1.4.0")
     assert SemVer.parse("1.4-l2") == SemVer.parse("v1.4-l2")

@@ -51,14 +51,17 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     version = args.version
+    # Packaging metadata (pyproject/pixi) must be PEP 440 valid: the latest
+    # channel ``1.4-l2`` is expressed as the local version ``1.4+l2`` there.
+    pep440_version = re.sub(r"-l(\d+)$", r"+l\1", version)
     changes: list[str] = []
 
     pp = ROOT / "pyproject.toml"
-    if _replace(pp, r'(?m)^version = "[^"]+"', f'version = "{version}"'):
+    if _replace(pp, r'(?m)^version = "[^"]+"', f'version = "{pep440_version}"'):
         changes.append("pyproject.toml")
 
     pixi = ROOT / "pixi.toml"
-    if _replace(pixi, r'(?m)^version = "[^"]+"', f'version = "{version}"'):
+    if _replace(pixi, r'(?m)^version = "[^"]+"', f'version = "{pep440_version}"'):
         changes.append("pixi.toml")
 
     init = ROOT / "nupm" / "__init__.py"
@@ -102,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
 
     check = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "check_release_version.py"),
-         f"v{version}", version],
+         f"v{version}", pep440_version],
         capture_output=True, text=True, cwd=ROOT)
     if check.returncode != 0:
         print(check.stdout + check.stderr, file=sys.stderr)

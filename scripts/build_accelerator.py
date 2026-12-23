@@ -7,6 +7,7 @@ compiler is available, the build is skipped and NUPM works exactly as before.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,7 +23,8 @@ def project_version() -> str:
     body = text.split("[project]", 1)[-1].split("\n[", 1)[0]
     for line in body.splitlines():
         if line.strip().startswith("version"):
-            return line.split("=", 1)[1].strip().strip('"\'')
+            value = line.split("=", 1)[1].strip().strip('"\'')
+            return re.sub(r"\+l(\d+)$", r"-l\1", value)
     return "1.4-l2"
 
 

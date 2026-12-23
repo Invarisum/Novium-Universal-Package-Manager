@@ -25,11 +25,19 @@ ICON = ROOT / "docs" / "assets" / "logo-nupm.ico"
 _USE_CACHE = False
 
 
-def _version_tuple() -> tuple[int, int, int, int]:
-    """Numeric FILEVERSION quad from pyproject (``1.4.0b3`` -> ``(1, 4, 0, 3)``)."""
+def _project_version() -> str:
+    """Display version from pyproject (``1.4+l2`` -> ``1.4-l2``)."""
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     match = re.search(r'(?m)^version\s*=\s*"([^"]+)"', text)
-    nums = [int(n) for n in re.findall(r"\d+", match.group(1))] if match else []
+    if not match:
+        return ""
+    return re.sub(r"\+l(\d+)$", r"-l\1", match.group(1))
+
+
+def _version_tuple() -> tuple[int, int, int, int]:
+    """Numeric FILEVERSION quad from pyproject (``1.4.0b3`` -> ``(1, 4, 0, 3)``)."""
+    version = _project_version()
+    nums = [int(n) for n in re.findall(r"\d+", version)] if version else []
     nums = ([*nums, 0, 0, 0, 0])[:4]
     return (nums[0], nums[1], nums[2], nums[3])
 
@@ -77,9 +85,7 @@ def _write_version_file(name: str) -> Path:
     """
     quad_nums = _version_tuple()
     quad = "(" + ", ".join(str(n) for n in quad_nums) + ")"
-    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    match = re.search(r'(?m)^version\s*=\s*"([^"]+)"', text)
-    version = match.group(1) if match else ".".join(str(n) for n in quad_nums)
+    version = _project_version() or ".".join(str(n) for n in quad_nums)
     WORK.mkdir(parents=True, exist_ok=True)
     path = WORK / f"version-{name}.rc"
     path.write_text(

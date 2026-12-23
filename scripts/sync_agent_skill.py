@@ -78,7 +78,7 @@ def main() -> int:
     copy_payload(skill_dir, dest_root / version, version)
     if not args.no_registry:
         sys.path.insert(0, str(HERE))
-        import gen_registry  # noqa: PLC0415
+        import gen_registry
         return gen_registry.main()
     return 0
 

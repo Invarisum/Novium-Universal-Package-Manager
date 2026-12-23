@@ -12,7 +12,8 @@ import nupm
 
 def _pyproject_version() -> str:
     text = (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text(encoding="utf-8")
-    return re.search(r'(?m)^version\s*=\s*"([^"]+)"', text).group(1)  # type: ignore[union-attr]
+    raw = re.search(r'(?m)^version\s*=\s*"([^"]+)"', text).group(1)  # type: ignore[union-attr]
+    return raw.replace("+l", "-l", 1)
 
 
 def test_source_version_reads_pyproject():

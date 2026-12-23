@@ -271,7 +271,7 @@ def read_version(root: Path = ROOT) -> str:
     match = _VERSION_RE.search(body)
     if not match:
         raise ValueError("no [project] version found in pyproject.toml")
-    return match.group(1).strip()
+    return re.sub(r"\+l(\d+)$", r"-l\1", match.group(1).strip())
 
 
 def stage_tree(stage: Path, root: Path = ROOT) -> Path:

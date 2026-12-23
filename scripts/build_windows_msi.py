@@ -25,9 +25,12 @@ UPGRADE_CODE = "4A8D1F2E-6B7C-4D9E-8F3A-0B1C2D3E4F50"
 
 def project_version() -> str:
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    raw = str(data["project"]["version"])
-    match = re.match(r"^(\d+\.\d+\.\d+)", raw)
-    return match.group(1) if match else "1.0.0"
+    raw = re.sub(r"\+l(\d+)$", r"-l\1", str(data["project"]["version"]))
+    match = re.match(r"^(\d+)\.(\d+)(?:\.(\d+))?", raw)
+    if not match:
+        return "1.0.0"
+    major, minor, patch = match.groups()
+    return f"{major}.{minor}.{patch or 0}"
 
 
 def wix_exe() -> Path:

@@ -109,7 +109,7 @@ def read_version(root: Path = ROOT) -> str:
     match = _VERSION_RE.search(text)
     if not match:
         raise ValueError("could not read project version from pyproject.toml")
-    return match.group(1)
+    return re.sub(r"\+l(\d+)$", r"-l\1", match.group(1))
 
 
 def repo_url() -> str:
@@ -143,6 +143,7 @@ def nuspec_version(version: str) -> str:
     Python pre-releases like ``1.4.0b3``/``1.4.0rc1``/``1.4.0dev0`` must carry
     a hyphen in SemVer 2 (``1.4.0-b3``) for ``choco pack`` to accept them.
     """
+    version = re.sub(r"\+l(\d+)$", r"-l\1", version)
     return re.sub(r"""^(\d+\.\d+\.\d+)((?:a|b|rc|dev)\S*)$""",
                   r"\1-\2", version)
 

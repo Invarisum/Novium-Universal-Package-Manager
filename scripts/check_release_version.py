@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 _VERSION_RE = re.compile(
-    r"(\d+)\.(\d+)(?:\.(\d+))?(?:[-_.]?(rc|a|b|dev|l)(\d+))?"
+    r"(\d+)\.(\d+)(?:\.(\d+))?(?:[-_.+]?(rc|a|b|dev|l)(\d+))?"
 )
 
 

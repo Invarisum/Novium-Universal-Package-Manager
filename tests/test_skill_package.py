@@ -108,8 +108,8 @@ def test_install_activates_skill_in_consuming_project(tmp_path, monkeypatch, cap
 def test_skill_handler_activates_declared_command_and_skips_mcp(tmp_path, monkeypatch, capsys):
     from nupm.cache import PackageCache
     from nupm.handlers import get_handler
-    from nupm.resolver import ResolvedNode
     from nupm.manifest import SemVer
+    from nupm.resolver import ResolvedNode
 
     project = tmp_path / "proj"
     project.mkdir()
@@ -137,11 +137,123 @@ def test_skill_handler_activates_declared_command_and_skips_mcp(tmp_path, monkey
     assert "activated" in capsys.readouterr().out
 
 
+def test_skill_handler_skips_invalid_or_empty_activation_manifest(tmp_path):
+    from nupm.cache import PackageCache
+    from nupm.handlers import get_handler
+    from nupm.manifest import SemVer
+    from nupm.resolver import ResolvedNode
+
+    project = tmp_path / "proj"
+    project.mkdir()
+    cache = PackageCache(custom_root=tmp_path / "cache")
+    node = ResolvedNode(
+        name="demo_skill", version=SemVer(1, 0, 0), kind="skill", source="",
+        checksum="x", dependencies={}, options={"protocol": "agent-skills"},
+    )
+    handler = get_handler("skill")
+    dest = handler.install(node, project, cache)
+
+    handler.post_install(project, [node])  # no novium.json -> no activation
+    (dest / "novium.json").write_text("{not json", encoding="utf-8")
+    handler.post_install(project, [node])  # malformed JSON -> no activation
+    for spec in ({}, [], ""):
+        (dest / "novium.json").write_text(json.dumps({
+            "name": "demo_skill", "version": "1.0.0", "kind": "skill",
+            "ecosystem": {"nupm": {"install": spec}},
+        }), encoding="utf-8")
+        handler.post_install(project, [node])
+    # String form is split on whitespace into argv.
+    (dest / "novium.json").write_text(json.dumps({
+        "name": "demo_skill", "version": "1.0.0", "kind": "skill",
+        "ecosystem": {"nupm": {"install": f"{__import__('sys').executable} -c pass"}},
+    }), encoding="utf-8")
+    handler.post_install(project, [node])
+
+
+def test_skill_handler_warns_when_activation_subprocess_raises(tmp_path, monkeypatch, capsys):
+    from nupm.cache import PackageCache
+    from nupm.handlers import get_handler
+    from nupm.manifest import SemVer
+    from nupm.resolver import ResolvedNode
+
+    project = tmp_path / "proj"
+    project.mkdir()
+    cache = PackageCache(custom_root=tmp_path / "cache")
+    node = ResolvedNode(
+        name="demo_skill", version=SemVer(1, 0, 0), kind="skill", source="",
+        checksum="x", dependencies={}, options={"protocol": "agent-skills"},
+    )
+    handler = get_handler("skill")
+    dest = handler.install(node, project, cache)
+    (dest / "novium.json").write_text(json.dumps({
+        "name": "demo_skill", "version": "1.0.0", "kind": "skill",
+        "ecosystem": {"nupm": {"install": ["node", "x.js"]}},
+    }), encoding="utf-8")
+    import nupm.handlers.skill_handler as mod
+    monkeypatch.setattr(mod.shutil, "which", lambda name: name)
+    monkeypatch.setattr(mod.subprocess, "run",
+                        lambda *a, **k: (_ for _ in ()).throw(OSError("boom")))
+    handler.post_install(project, [node])
+    assert "activation failed: boom" in capsys.readouterr().err
+
+
+def test_skill_handler_warns_on_nonzero_exit(tmp_path, monkeypatch, capsys):
+    from nupm.cache import PackageCache
+    from nupm.handlers import get_handler
+    from nupm.manifest import SemVer
+    from nupm.resolver import ResolvedNode
+
+    project = tmp_path / "proj"
+    project.mkdir()
+    cache = PackageCache(custom_root=tmp_path / "cache")
+    node = ResolvedNode(
+        name="demo_skill", version=SemVer(1, 0, 0), kind="skill", source="",
+        checksum="x", dependencies={}, options={"protocol": "agent-skills"},
+    )
+    handler = get_handler("skill")
+    dest = handler.install(node, project, cache)
+    (dest / "novium.json").write_text(json.dumps({
+        "name": "demo_skill", "version": "1.0.0", "kind": "skill",
+        "ecosystem": {"nupm": {"install": ["node", "x.js"]}},
+    }), encoding="utf-8")
+    import nupm.handlers.skill_handler as mod
+    monkeypatch.setattr(mod.shutil, "which", lambda name: name)
+    monkeypatch.setattr(mod.subprocess, "run",
+                        lambda *a, **k: mod.subprocess.CompletedProcess(a, 3, "", "line1\nlast line\n"))
+    handler.post_install(project, [node])
+    assert "activation failed: last line" in capsys.readouterr().err
+    monkeypatch.setattr(mod.subprocess, "run",
+                        lambda *a, **k: mod.subprocess.CompletedProcess(a, 4, "", ""))
+    handler.post_install(project, [node])
+    assert "activation failed: exit 4" in capsys.readouterr().err
+
+
+def test_skill_handler_ignores_non_regular_source(tmp_path, monkeypatch):
+    from nupm.cache import PackageCache
+    from nupm.handlers import get_handler
+    from nupm.manifest import SemVer
+    from nupm.resolver import ResolvedNode
+
+    project = tmp_path / "proj"
+    project.mkdir()
+    cache = PackageCache(custom_root=tmp_path / "cache")
+    node = ResolvedNode(
+        name="weird_skill", version=SemVer(1, 0, 0), kind="skill",
+        source=str(tmp_path / "weird"), checksum="x", dependencies={},
+        options={"protocol": "agent-skills"},
+    )
+    monkeypatch.setattr("nupm.handlers.skill_handler.Path.exists", lambda self: True)
+    monkeypatch.setattr("nupm.handlers.skill_handler.Path.is_dir", lambda self: False)
+    monkeypatch.setattr("nupm.handlers.skill_handler.Path.is_file", lambda self: False)
+    dest = get_handler("skill").install(node, project, cache)
+    assert (dest / ".novium-package.json").exists()
+
+
 def test_skill_handler_warns_when_activator_missing(tmp_path, monkeypatch, capsys):
     from nupm.cache import PackageCache
     from nupm.handlers import get_handler
-    from nupm.resolver import ResolvedNode
     from nupm.manifest import SemVer
+    from nupm.resolver import ResolvedNode
 
     project = tmp_path / "proj"
     project.mkdir()

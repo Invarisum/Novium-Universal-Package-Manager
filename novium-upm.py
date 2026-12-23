@@ -19,6 +19,10 @@ if "--version" in sys.argv or "-V" in sys.argv:
                 line = line.strip()
                 if line.startswith("version") and "=" in line:
                     version = line.split("=", 1)[1].strip().strip("\"'")
+                    # PEP 440 local transport form (1.4+l2) -> display form (1.4-l2).
+                    channel = version.partition("+l")
+                    if channel[1] and channel[2].isdigit():
+                        version = f"{channel[0]}-l{channel[2]}"
                     break
     except OSError:
         pass
