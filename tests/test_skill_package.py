@@ -19,6 +19,30 @@ def _entry() -> dict:
     return versions["1.1-b1"]
 
 
+def test_sync_script_verifies_payload_drift(tmp_path):
+    from scripts import sync_agent_skill as sync
+
+    skill = tmp_path / "skill"
+    (skill / ".skill").mkdir(parents=True)
+    (skill / "novium.json").write_text('{"name":"demo","version":"1.0.0"}\n', encoding="utf-8")
+    (skill / ".skill" / "skill.md").write_text("operator\n", encoding="utf-8")
+    (skill / ".skill" / "__pycache__").mkdir()
+    (skill / ".skill" / "__pycache__" / "junk.pyc").write_bytes(b"junk")
+    pkg = tmp_path / "pkg"
+    sync.copy_payload(skill, pkg, "1.0.0")
+    assert not (pkg / ".skill" / "__pycache__").exists()
+    assert sync.verify_source_payload(skill, pkg) == []
+    (skill / ".skill" / "skill.md").write_text("changed\n", encoding="utf-8")
+    errors = sync.verify_source_payload(skill, pkg)
+    assert any("content mismatch" in err for err in errors)
+
+
+def test_bundled_package_self_check_passes():
+    from scripts import sync_agent_skill as sync
+
+    assert sync.check_package() == []
+
+
 def test_bundled_registry_ships_agent_skill_package():
     entry = _entry()
     assert entry["kind"] == "skill"

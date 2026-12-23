@@ -46,6 +46,11 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
@@ -98,3 +103,6 @@ jobs:
       # archives are explicitly un-ignored in .gitignore).
       - name: Bundled offline registry
         run: python novium-upm.py --registry registry search
+
+      - name: Bundled skill package integrity
+        run: python scripts/sync_agent_skill.py --check-package
