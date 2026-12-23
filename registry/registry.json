@@ -23185,7 +23185,7 @@
         },
         "protocol": "agent-skills",
         "python_dependencies": {},
-        "sha256": "d04c6976677f442d9754e6e76b470f33dafa0a6e2f7f29e5cfc06a3168889ea9",
+        "sha256": "febad361ffe50047de0b31732ad0b9e9805c3caf1315979e760c2659124cb626",
         "url": "pkgs/novium_agent_skill-1.1-b1.nupkg",
         "version": "1.1-b1"
       }

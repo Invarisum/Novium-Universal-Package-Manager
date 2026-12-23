@@ -37,6 +37,13 @@ def test_sync_script_verifies_payload_drift(tmp_path):
     assert any("content mismatch" in err for err in errors)
 
 
+def test_sync_script_canonicalizes_text_but_not_binary():
+    from scripts import sync_agent_skill as sync
+
+    assert sync.canonical_bytes(b"a\r\nb\r\n") == b"a\nb\n"
+    assert sync.canonical_bytes(b"bin\x00\r\n") == b"bin\x00\r\n"
+
+
 def test_bundled_package_self_check_passes():
     from scripts import sync_agent_skill as sync
 

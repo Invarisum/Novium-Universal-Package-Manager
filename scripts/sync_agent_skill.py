@@ -50,6 +50,17 @@ def _ignored(parts: tuple[str, ...]) -> bool:
     )
 
 
+def canonical_bytes(data: bytes) -> bytes:
+    """Normalize text payload line endings to LF; leave binaries untouched.
+
+    The archive is committed as a binary blob, so it must not depend on the
+    checkout's core.autocrlf setting; Git stores text as LF in the index.
+    """
+    if b"\x00" in data:
+        return data
+    return data.replace(b"\r\n", b"\n")
+
+
 def _options_bytes() -> bytes:
     # Agent Skills folder package: not an MCP server, so NUPM records it in
     # .novium/skills/ + activates it instead of advertising an MCP entry.
@@ -69,11 +80,11 @@ def source_payload(skill_dir: Path) -> dict[str, bytes]:
             rel = path.relative_to(skill_dir)
             if _ignored(rel.parts):
                 continue
-            files[rel.as_posix()] = path.read_bytes()
+            files[rel.as_posix()] = canonical_bytes(path.read_bytes())
     for name in INCLUDE_FILES:
         src = skill_dir / name
         if src.is_file():
-            files[name] = src.read_bytes()
+            files[name] = canonical_bytes(src.read_bytes())
     return files
 
 
@@ -82,7 +93,7 @@ def package_payload(pkg_dir: Path) -> dict[str, bytes]:
     if not pkg_dir.is_dir():
         return {}
     return {
-        path.relative_to(pkg_dir).as_posix(): path.read_bytes()
+        path.relative_to(pkg_dir).as_posix(): canonical_bytes(path.read_bytes())
         for path in sorted(pkg_dir.rglob("*"))
         if path.is_file()
     }
@@ -152,7 +163,7 @@ def verify_package_archive(pkg_dir: Path, name: str, version: str) -> list[str]:
     try:
         with zipfile.ZipFile(archive) as zf:
             actual = {
-                info.filename: zf.read(info)
+                info.filename: canonical_bytes(zf.read(info))
                 for info in zf.infolist()
                 if not info.is_dir()
             }

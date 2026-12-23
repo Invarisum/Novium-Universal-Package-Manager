@@ -59,7 +59,8 @@ check("11 specialist folders", folders.length === 11, String(folders.length));
 check("folders == novium.json specialists", JSON.stringify(folders) === JSON.stringify(declared));
 for (const name of folders) {
   const p = join(skillsDir, name, "SKILL.md");
-  const text = existsSync(p) ? readFileSync(p, "utf8") : "";
+  // Normalize CRLF so the frontmatter parser is checkout-line-ending agnostic.
+  const text = (existsSync(p) ? readFileSync(p, "utf8") : "").replace(/\r\n?/g, "\n");
   const m = text.match(/^---\n([\s\S]*?)\n---\n/);
   const fm = {};
   if (m) for (const line of m[1].split("\n")) {

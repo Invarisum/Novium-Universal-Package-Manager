@@ -98,12 +98,12 @@ def sync_mirrors(skill_text: str, root: Path) -> list:
     for rel, kind in MIRRORS:
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(render_mirror(kind, skill_text), encoding="utf-8")
+        path.write_text(render_mirror(kind, skill_text), encoding="utf-8", newline="\n")
         written.append(rel)
     for rel, line in IMPORT_MIRRORS:
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(line + "\n", encoding="utf-8")
+        path.write_text(line + "\n", encoding="utf-8", newline="\n")
         written.append(rel)
     return written
 
@@ -1006,15 +1006,15 @@ def main() -> int:
             # write only detected + universal
             written = []
             path = dst_root / "AGENTS.md"
-            path.write_text(render_mirror("copy", skill_text), encoding="utf-8"); written.append("AGENTS.md")
+            path.write_text(render_mirror("copy", skill_text), encoding="utf-8", newline="\n"); written.append("AGENTS.md")
             agent_specific = agent_map.get("agent_specific", {})
             for agent in found:
                 for rel, spec in agent_specific.get(agent, {}).items():
                     p = dst_root / rel; p.parent.mkdir(parents=True, exist_ok=True)
                     if spec.get("kind") == "import":
-                        p.write_text(spec.get("line", "@AGENTS.md") + "\n", encoding="utf-8")
+                        p.write_text(spec.get("line", "@AGENTS.md") + "\n", encoding="utf-8", newline="\n")
                     else:
-                        p.write_text(render_mirror(spec.get("kind", "copy"), skill_text), encoding="utf-8")
+                        p.write_text(render_mirror(spec.get("kind", "copy"), skill_text), encoding="utf-8", newline="\n")
                     written.append(rel)
         else:
             written = sync_mirrors(skill_text, dst_root)
@@ -1045,7 +1045,7 @@ def main() -> int:
                 skill_text += f"\n\n## AUTO-FIX: {tid}\n{fix}\n"
                 added.append((tid, fix))
         if added:
-            skill_path.write_text(skill_text, encoding="utf-8")
+            skill_path.write_text(skill_text, encoding="utf-8", newline="\n")
             print(f"✓ self-improved: added {len(added)} rule(s) to {args.skill_path}")
             for tid, fix in added:
                 print(f"  {tid}: {fix.splitlines()[0] if fix else ''}")
