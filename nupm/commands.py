@@ -19,6 +19,12 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .argflags import (  # noqa: F401  (re-exported for legacy callers)
+    _add_common_install_flags,
+    _add_frozen_flag,
+    _add_signature_flags,
+)
+
 #: Novium ecosystem shortcut install specs -> (kind, project directory name).
 #: Resolved straight from sibling workspace projects instead of the remote
 #: registry, using the correct domain handler (skill / dataset).
@@ -28,12 +34,6 @@ _NOVIUM_ECOSYSTEM_SPECS: dict[str, tuple[str, str]] = {
     # meta-spec: installs both agent-skill and dataset-compiler together
     "agent-improve": ("meta", "agent-improve"),
 }
-
-from .argflags import (  # noqa: F401  (re-exported for legacy callers)
-    _add_common_install_flags,
-    _add_frozen_flag,
-    _add_signature_flags,
-)
 
 # Heavy collaborators are resolved on first use (PEP 562) instead of at import
 # time. There is no runtime module-level use of any of these names (the only
@@ -1821,7 +1821,7 @@ def _novium_workspace_root() -> Path:
 
 def _novium_ecosystem_project(spec: str) -> Path | None:
     """Return the local project directory for an ecosystem spec, or None."""
-    kind, project_name = _NOVIUM_ECOSYSTEM_SPECS[spec]
+    _kind, project_name = _NOVIUM_ECOSYSTEM_SPECS[spec]
     project_path = _novium_workspace_root() / project_name
     return project_path if project_path.is_dir() else None
 
@@ -1878,7 +1878,7 @@ def _install_novium_ecosystem_spec(
                                 if d.get("name") != spec]
         m.skill_dependencies.append({
             "name": spec, "version": f"^{version}", "source": source_str})
-    elif kind == "dataset":
+    elif kind == "dataset":  # pragma: no branch - only skill/dataset reach here
         m.dataset_dependencies = [d for d in m.dataset_dependencies
                                   if d.get("name") != spec]
         m.dataset_dependencies.append({
@@ -1915,10 +1915,8 @@ def _install_novium_ecosystem_spec(
                   file=sys.stderr)
 
     # --- Materialize environment ------------------------------------------
-    try:
+    with contextlib.suppress(Exception):  # pragma: no cover - best effort
         _materialize_environment(p_dir, json_out=json_out)
-    except Exception:  # pragma: no cover - best effort
-        pass
 
     if not json_out:
         print(f"[ok] Installed [{kind}] {spec} "
@@ -1963,7 +1961,7 @@ def _x_novium_ecosystem_spec(
     Resolves the local workspace project, finds its entrypoint, and executes
     it with ``extra`` forwarded. Returns the subprocess return code.
     """
-    kind, _project_name = _NOVIUM_ECOSYSTEM_SPECS[spec]
+    _kind, _project_name = _NOVIUM_ECOSYSTEM_SPECS[spec]
     project_path = _novium_ecosystem_project(spec)
     if project_path is None:
         print(f"nupm x: {spec} project not found in workspace "
