@@ -14,7 +14,7 @@ A unified, multi-domain package manager engineered for the entire Novium softwar
 import os
 import re
 
-_FALLBACK_VERSION = "1.4-l2"
+_FALLBACK_VERSION = "1.4-l3"
 
 
 def _normalize_version(value: str) -> str:
