@@ -4,6 +4,8 @@ The 9pm GMT+8 stable push is three commands. Everything else (installers,
 brew/choco/deb artifacts, SHA256SUMS, GitHub Pages registry) is automated by
 the existing workflows.
 
+<!-- three commands to ship, three hours to recover if you skip the tests -->
+
 ## 1. Bump versions (one command)
 
 ```bash

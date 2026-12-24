@@ -1,5 +1,9 @@
 # Known issues & incomplete areas (v1.4)
 
+> *(listed here so we can pretend we're organized)*
+
+<!-- if it's not on this list, it's a feature now -->
+
 > Status: the stable v1.4 tag ships today; the items below are the honest
 > leftovers, none of which block the release.
 

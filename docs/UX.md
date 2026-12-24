@@ -3,6 +3,8 @@
 NUPM is designed to be quiet by default, obvious when something is wrong, and
 never to block waiting for input.
 
+> *(calm CLI = it doesn't scream at you, unlike your compiler)*
+
 ## Terminal theme (v1.4)
 
 Interactive output uses a compact, agentic-CLI style: a coral `✻` welcome

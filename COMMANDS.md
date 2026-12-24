@@ -5,6 +5,10 @@ This is the complete command reference. For installation and first steps see
 Arch) and uninstalling are covered in [docs/INSTALL.md](docs/INSTALL.md); for
 output/UX conventions see [docs/UX.md](docs/UX.md).
 
+> *(yes, all of these are real commands. no, you don't need to memorize them lah)*
+
+<!-- if you read the whole file, you get 50 EXP. just kidding, there is no EXP in markdown -->
+
 ```
 nupm [global flags] <command> [options]
 ```

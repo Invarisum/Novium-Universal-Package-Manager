@@ -5,6 +5,8 @@ never need `curl | bash` unless you want to. All commands below download from
 the [latest release](https://github.com/Invarisum/Novium-Universal-Package-Manager/releases/latest);
 every artifact has a SHA-256 in `SHA256SUMS`.
 
+> *(pick one channel lah, you don't need all seven)*
+
 ## Debian / Ubuntu (apt)
 
 Download the release `.deb` and install it with apt (this pulls in nothing

@@ -6,6 +6,10 @@ owns it, and the invariants that other code is allowed to rely on. The
 invariants are enforced by `tests/test_pillars.py`; if a change breaks a
 contract, that suite fails.
 
+> *(four pillars, like a table but harder to flip)*
+
+<!-- do not move the pillars. they are load-bearing. -->
+
 ```
 manifest / registry
         │
